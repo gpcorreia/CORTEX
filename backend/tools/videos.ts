@@ -16,9 +16,20 @@ import path from "node:path";
 import sharp from "sharp";
 
 const MAX_GIF_BYTES = 5 * 1024 * 1024;
-const ffmpegPath = createRequire(import.meta.url)("ffmpeg-static") as
-  | string
-  | null;
+const require = createRequire(import.meta.url);
+
+// Video conversion must not prevent unrelated HTTP endpoints from starting.
+function ffmpegBinary(): string {
+  let binary: string | null;
+  try {
+    binary = require("ffmpeg-static") as string | null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
+    throw new Error("FFmpeg local não está instalado. Instala as dependências com npm ci antes de converter vídeos.", { cause: error });
+  }
+  if (!binary) throw Error("FFmpeg local não está disponível nesta plataforma.");
+  return binary;
+}
 const profiles = [
   { width: 720, fps: 15, colours: 192, dither: 3 },
   { width: 600, fps: 12, colours: 160, dither: 3 },
@@ -44,7 +55,7 @@ export interface VideoGifReport {
 }
 
 function runFfmpeg(args: string[]) {
-  if (!ffmpegPath) throw Error("FFmpeg local não está disponível.");
+  const ffmpegPath = ffmpegBinary();
   return new Promise<void>((resolve, reject) => {
     const child = spawn(ffmpegPath, args, {
       windowsHide: true,

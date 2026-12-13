@@ -40,3 +40,13 @@ Desktop.ini
 
 # Accidental date-named files created at the workspace root
 /20??-??-??
+
+# Local investigation, scratch scripts and exported editor samples
+/.tmp-*
+/auditoria-funil-seccao-4/
+/workflow-test-report.md
+/knee.json
+/template.json
+/template.png
+/sales_page_1st_template.json
+*.bak

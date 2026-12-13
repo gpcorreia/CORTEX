@@ -6,23 +6,52 @@ O acesso visual está disponível em `/login`. Não existe página pública de r
 
 Iniciar com npm run dev e abrir http://127.0.0.1:1000 (ou a porta indicada no terminal). npm run build recompila o frontend e o Tailwind.
 
+### Deploy no Render
+
+Usar a raiz deste repositório como Root Directory, `npm ci --include=dev && npm run build` como Build Command e `npm start` como Start Command. O build precisa das ferramentas TypeScript/Tailwind; `tsx` é também uma dependência de execução porque o servidor arranca a partir de TypeScript. Definir `NODE_ENV=production` para escutar em `0.0.0.0`; a porta vem de `PORT`, fornecida pelo Render. Configurar as variáveis de ambiente das integrações no serviço, sem publicar `.env`.
+
+Incluir `package.json` e `package-lock.json` no mesmo commit das alterações do backend. `ffmpeg-static` pertence às dependências de produção e descarrega o binário adequado durante a instalação. O módulo só é carregado ao converter vídeos: se estiver em falta, essa operação reporta o erro sem impedir o arranque da API. Se o Render tiver uma instalação antiga em cache, usar **Clear build cache & deploy** depois de enviar o commit atualizado.
+
+## 04 — Composição e tradução
+
+A ação existente da secção 4 compõe as seis páginas a partir dos HTMLs de `funnelish-library/Templates/`. O HTML do concorrente serve apenas de dados editoriais. Advertorial e Sales Page são compostos antes da tradução dos campos; as quatro páginas restantes são cópias com as substituições de nomes autorizadas. A interface mostra apenas links para as páginas finais. O mesmo botão permite voltar a compor, reutilizando o cache de tradução.
+
+Os dados vêm dos parâmetros, da marca aprovada, da oferta guardada e de `funil/hero-offer.json`. Campos adicionais explícitos podem ser guardados em `run/product-profile.json`: `productName`, `storeName`, `colour`, `description`, `price` e `compareAtPrice`. Dados ou assets em falta são identificados por página/bloco. O CSS base dos templates está em `backend/public/core.min.css`. Duplicação, Save e Publish continuam fora da secção 4.
+
+A reconstrução guarda também o plano estrutural validado pela IA em `funil/composition/competitor-N.json`. As seis páginas finais ficam em `funil/preview/competitor-N/`. Depois da revisão no browser, `funil/approved-version.json` regista o fingerprint, os caminhos e os hashes exatos das páginas aprovadas. A secção 5 deve consumir esse manifesto; qualquer alteração posterior aos HTMLs ou aos parâmetros invalida a versão aprovada e exige nova revisão.
+
+O Product Research agent envia para `POST /api/product-research/candidates`, público e sem sessão, chave API ou header Origin. A validação do payload e a idempotência mantêm-se; a listagem e o envio para o coach exigem sessão admin. O contrato de receção, reach, idempotência, migration e exemplos está em `agents/references/product-research-agent.md`; a migration Supabase é `scripts/product_research_candidates_migration.sql`.
+
+O botão Send to Coach envia apenas os IDs selecionados para `/api/product-research/send-to-coach`. A configuração de escrita está em `backend/configs/spreadsheets.ts`; configurar `GOOGLE_SHEETS_CLIENT_EMAIL`, `GOOGLE_SHEETS_PRIVATE_KEY` e partilhar a sheet como Editor. Destino e separador podem ser definidos com `GOOGLE_SHEETS_SPREADSHEET_ID` e `GOOGLE_SHEETS_TAB_NAME`. O servidor preenche somente as oito colunas do coach, nas primeiras linhas completamente livres, sem aprovar produtos nem alterar TESTED.
+
+## 06 — Ads
+
+Em `/workflows/<produto>`, a secção Ads recebe Start Date, Start Time (00:00), Daily Budget (100) e Website URL. Colocar imagens numeradas em `ads/copy` e blocos `# 1` ou `# 2,3` com `CTA:`, `H:`, `PT:` e `END_AD` em `ads/creative_strategy.md`. Start Ads Workflow inicia imagens 4:5 e tradução com os prompts existentes. O Excel fica disponível assim que a tradução terminar, sem esperar pelas imagens. Não há publicação nem API da Meta.
+
+A conta usa EUR e Europe/Amsterdam, conforme decisão do utilizador. Alterar `ADS_ACCOUNT_CURRENCY` e `ADS_ACCOUNT_TIMEZONE` no `.env` ou no ambiente para outra conta. A moeda comercial dos textos vem dos parâmetros do produto. Os países vêm de `targetCountries`, quando presentes, ou do mercado da locale; não se acrescenta Bélgica automaticamente a um produto NL.
+
+Estado: `data/ads/<id>.json`. Inputs: `run/parameters-ads.json`. Logs: `run/ads.jsonl`. Cache e backups: `tmp/product-media-jobs/<id>/ads`. O mesmo botão retoma falhas, reutiliza blocos válidos e conserva correções manuais. Alterar apenas inputs de campanha não repete IA. `ADS_MODEL_CACHE_VERSION` permite invalidar o cache quando o modelo muda fora do `config.toml` do Codex.
+
+As referências estão em `agents/references/meta-ads/`. O exportador preserva os 422 cabeçalhos, usa orçamento de campanha e deixa IDs, media, página e pixel vazios. Destination Type e placements não são inventados: os exports fornecidos deixam estes valores indefinidos/vazios. A importação e os defaults finais de Website/Advantage+ necessitam de confirmação no Meta Ads Manager; não foram testados com campanhas reais. Geração e tradução foram verificadas com mocks, sem consumir créditos de IA.
+
 ## Utilização
 
-1. Em Product Research, escolher Preparar teste. Aceita 1–3 concorrentes; a sales page é obrigatória e o advertorial é opcional para cada concorrente. Também recebe idioma/mercado, moeda e branding. Com branding, marcar «Vou vender o mesmo produto do concorrente» permite guardar sem fotografia (`sameProduct: true`). A referência vem dos downloads; o produto é preservado e apenas a marca visível e o texto a localizar são editados. Um produto sem marca/texto a alterar fica intacto, sem geração de imagem. Se o produto for diferente, a fotografia continua obrigatória. Sem branding, a fotografia é opcional. Os registos antigos mantêm o comportamento anterior.
+1. Em Product Research, escolher Preparar teste. Aceita 1–3 concorrentes; a sales page é obrigatória e o advertorial é opcional para cada concorrente. Também recebe idioma/mercado, moeda e branding. Com branding, `symbol` controla explicitamente se o logo inclui um símbolo; quando é `false`, o logo contém apenas o nome e ™. Marcar «Vou vender o mesmo produto do concorrente» permite guardar sem fotografia (`sameProduct: true`). Quando existe uma fotografia enviada no input, essa fotografia é a referência autoritativa e tem prioridade sobre qualquer produto do concorrente. Sem fotografia, a referência vem dos downloads; o produto é preservado e apenas a marca visível e o texto a localizar são editados. Um produto sem marca/texto a alterar fica intacto, sem geração de imagem. Se o produto for diferente, a fotografia continua obrigatória. Sem branding, a fotografia é opcional. Os registos antigos mantêm o comportamento anterior.
 2. Guardar inputs só guarda. O modal mostra Start workflow e Agora não. Start workflow inicia/reabre a execução e navega para /workflows/<produto>.
 3. Workflows é o monitor: lista, pesquisa, estados, filtros e paginação. Cada execução tem uma página com sessões ligadas e estado atualizado.
-4. Download recolhe só imagens/GIFs úteis para as pastas copy. Ao terminar todas as páginas, o backend converte localmente as imagens estáticas para WebP e só depois pede revisão. Dimensões e transparência são preservadas, GIFs/animações e WebPs existentes ficam intactos. Os ficheiros originais convertidos ficam arquivados byte a byte em content/originals. Sem IA para download ou conversão. Podem correr até quatro produtos em paralelo, configurável por MAX_CONCURRENT_DOWNLOADS (1–8). O mesmo produto não pode descarregar duas vezes em simultâneo.
+4. Download recolhe imagens, GIFs/WebP animados e vídeos nativos úteis (MP4/WebM) para as pastas copy. Ao terminar todas as páginas, o backend converte localmente as imagens estáticas para WebP e os vídeos para GIFs completos até 5 MB antes de pedir revisão. Dimensões e transparência das imagens são preservadas; animações existentes ficam intactas. Os ficheiros originais convertidos ficam arquivados byte a byte em content/originals. Sem IA para download ou conversão. Podem correr até quatro produtos em paralelo, configurável por MAX_CONCURRENT_DOWNLOADS (1–8). O mesmo produto não pode descarregar duas vezes em simultâneo.
 5. Ao terminar, fica Pending validation. Com branding, colocar a seleção em advertorial/generator e content/generator e clicar Validar seleção e criar branding. Só estes ficheiros entram no trabalho de media. Sem branding, confirmar os downloads dispensa produto/master/edições e não chama IA.
 6. Com branding, a primeira chamada à IA sugere três marcas. Em alternativa, Guardar nome (sem IA) permite escolher uma marca própria. A marca escolhida cria um único logo SVG transparente em `brand/logo.svg` e um master transparente do produto com esse logo aplicado. O servidor compõe localmente as bundles escolhidas a partir desse master.
 7. O servidor mostra logo, master e bundles e aguarda validação humana. Só depois da aprovação o servidor inicia a edição das imagens selecionadas no generator, usando o logo e o master aprovados como referências. O backend importa os resultados, conserva backups e monta animações localmente. Falhas ficam pendentes sem repetição automática.
 
-O percurso tem 5 sessões: parâmetros, download, Brand & Media, Translation com versão local e revisão, e Funnelish. A última continua por implementar. Não existe uma sessão separada para revisão local nem é iniciada qualquer transferência.
+O percurso tem 5 sessões: parâmetros, download, Brand & Media, Translation com versão local e revisão, e Funnels. Na sessão Funnels, o formulário guarda nome do funil, slug, preço do produto e preço riscado antes de qualquer montagem ou publicação.
 
 8. O download também recolhe o HTML renderizado sanitizado, a ordem dos blocos e estilos desktop/mobile na mesma navegação das imagens, sem IA e sem scripts de tracking. Em produtos antigos sem essa recolha, usar Recolher estrutura em falta (sem IA); os projetos antigos não são migrados automaticamente.
-9. Depois de aprovar o download, a sessão Translation fica disponível mediante confirmação explícita do utilizador. Brand & Media não bloqueia a tradução: se estiver incompleto ou falhar, o erro continua visível e as imagens pendentes podem ficar vazias na versão local, mas os textos podem ser traduzidos. A IA recebe só blocos únicos de texto e a referência integral de tradução; cache por idioma, moeda, marca, texto e versão da prompt evita repetir o que já está traduzido. Retomas guardam os blocos válidos mesmo se outros falharem. Não são feitas traduções reais durante testes.
-10. Na mesma sessão Translation, abrir as páginas fornecidas (sales page e, quando existir, advertorial), alternar Desktop/Mobile e clicar Aprovar tradução e versão local. O HTML é montado por código com as imagens locais e a ênfase original. Scripts, integrações e fontes externas não são executados; elementos dinâmicos e diferenças visuais ficam assinalados para revisão. Questões factuais, como taxas de câmbio em falta, bloqueiam os blocos afetados em vez de serem inventadas. A aprovação não publica nem transfere.
+9. Depois de aprovar o download e concluir Brand & Media, a sessão Translation fica disponível mediante confirmação explícita do utilizador. O servidor reconstrói o HTML/CSS sanitizado com os media finais e aplica Poppins (18 px no texto e 26 px nos títulos), com prioridade ao layout mobile. A IA recebe só blocos únicos de texto e a referência integral de tradução; cache por idioma, moeda, marca, texto e versão da prompt evita repetir o que já está traduzido. Retomas guardam os blocos válidos mesmo se outros falharem. Não são feitas traduções reais durante testes.
+10. Na mesma sessão Translation, abrir as páginas fornecidas (sales page e, quando existir, advertorial), alternar Desktop/Mobile e clicar Aprovar tradução e versão local. O HTML é montado por código com as imagens locais, a ênfase original e a fonte Poppins instalada localmente. Scripts, integrações e fontes do concorrente não são executados; elementos dinâmicos e diferenças visuais ficam assinalados para revisão. A aprovação não publica nem transfere.
+11. Na sessão Funnels, preencher nome do funil, slug, preço do produto e preço riscado e clicar Guardar inputs do funil. O servidor guarda `funil/inputs.json` no projeto, com preços decimais em texto e um `savedAt`. Guardar não duplica o funil nem altera Funnelish; a montagem e a configuração da slug serão implementadas depois.
 
-Na tradução, o servidor classifica por código headlines e grupos compactos de cinco benefícios/garantias do checkout. A IA recebe essa função juntamente com o texto: headlines devem procurar caber em até cinco linhas mobile e USPs numa linha a 390 px, sempre sem remover factos, alterar números ou inventar promessas. O preview preserva o CSS computado, cores, caixas, ênfase e nomes de fontes recolhidos. Ficheiros de fontes externas não são executados nem arquivados nesta fase; quando não existem localmente, o browser usa fallback e a limitação permanece visível para revisão.
+Na tradução, o servidor classifica por código headlines e grupos compactos de cinco benefícios/garantias do checkout. A IA recebe essa função juntamente com o texto: headlines devem procurar caber em até cinco linhas mobile e USPs numa linha a 390 px, sempre sem remover factos, alterar números ou inventar promessas. O preview preserva o CSS computado, cores, caixas e ênfase recolhidos, aplicando Poppins localmente em toda a tipografia traduzida.
 
 Ficheiros: funil/copy/competitor-N/{advertorial,content}/{page.json,page.html,styles.css}; funil/traducao/competitor-N/{advertorial,content}.json; funil/preview/competitor-N/{advertorial,content}.html. Estado em data/translations e cache de texto em tmp/product-media-jobs/<id>/translation. A reprodução local é uma base visual sanitizada, não um arquivo executável das integrações do concorrente. A referência de tradução permanece byte a byte intacta.
 
@@ -57,9 +86,11 @@ Downloads em paralelo; tarefas de IA numa fila única para controlar recursos. C
 - backend/services/workflowMonitor.ts: representação do percurso e transições.
 - backend/services/branding.ts: aprovação do master e adaptações.
 - backend/services/funnelCapture.ts: estrutura, HTML sanitizado e estilos recolhidos na visita de media.
-- backend/services/translationContext.ts: pré-condições e fingerprint textual da tradução, deliberadamente independentes de Brand & Media.
+- backend/services/translationContext.ts: pré-condições e fingerprint textual da tradução, executada depois de Brand & Media.
+- backend/services/funnelPresentation.ts: contrato tipográfico Poppins e regras responsivas da reconstrução local.
 - backend/services/siteTranslation.ts: tradução por blocos, cache, montagem das versões locais e aprovação.
 - backend/services/funnelPreview.ts: aplicação de texto com validação de estrutura e referências locais.
+- backend/services/funnelInputs.ts: validação e gravação dos quatro inputs da sessão Funnels em `funil/inputs.json`.
 - backend/controllers/translationController.ts: endpoints da sessão Translation, previews e ficheiros locais.
 - backend/tools/images.ts: conversão local para WebP após download e importação das imagens geradas, sem IA.
 - backend/services/animation.ts: frames, zonas estáticas, cache e montagem local de GIF/WebP animado.
@@ -80,11 +111,14 @@ npm run build e npm test. Tests de branding usam adaptadores falsos, sem geraç�
 
 ```dotenv
 SHOPIFY_SHOP_DOMAIN=nome-da-loja.myshopify.com
+SHOPIFY_CLIENT_ID=
+SHOPIFY_CLIENT_SECRET=
+# Fallback opcional; deixar vazio quando se usa client credentials.
 SHOPIFY_ADMIN_ACCESS_TOKEN=
 SHOPIFY_API_VERSION=2026-10
 ```
 
-É necessário um token Admin API com `read_orders`, não apenas API key/client secret. Consultas além dos 60 dias exigem acesso `read_all_orders`. Referências oficiais: [tokens](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens), [orders](https://shopify.dev/docs/api/admin-graphql/latest/queries/orders), [permissões de histórico](https://shopify.dev/docs/api/admin-graphql/latest/objects/Order).
+A app tem de estar instalada na loja e ter `read_orders`; consultas além dos 60 dias exigem `read_all_orders`. Para uma app usada numa loja da mesma organização, o backend troca automaticamente `SHOPIFY_CLIENT_ID` e `SHOPIFY_CLIENT_SECRET` por um token de aproximadamente 24 horas, guarda-o apenas em memória e renova-o antes de expirar. Não é necessário copiar o token temporário para o `.env`. `SHOPIFY_ADMIN_ACCESS_TOKEN` permanece apenas como fallback para instalações antigas. Referências oficiais: [client credentials](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant), [tokens](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens), [orders](https://shopify.dev/docs/api/admin-graphql/latest/queries/orders), [permissões de histórico](https://shopify.dev/docs/api/admin-graphql/latest/objects/Order).
 
 `GET /api/shopify/orders?from=2026-11-01&to=2026-11-05` lê 50 encomendas por página; continuar com `after=pageInfo.endCursor` enquanto `hasNextPage`. A resposta é para revisão e não importa registos. Não inclui nomes, emails ou moradas dos clientes. Linhas de encomenda são limitadas a 100 e indicam `hasNextPage`, sem truncagem silenciosa para importação.
 
