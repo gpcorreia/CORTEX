@@ -1,3 +1,4 @@
+import { atomicWrite } from "./atomicWrite.js";
 import {
   mkdir,
   readdir,
@@ -19,7 +20,9 @@ import { adaptAnimation } from "./animation.js";
 import sharp from "sharp";
 import { ensureSourceBackup, rasterLogoReference } from "./mediaSources.js";
 import { importGeneratedImage, convertImageToWebp } from "../tools/images.js";
+import { normalizeTrademarkLogo } from "../tools/logo.js";
 import { prepareProductReference, productEditPolicy } from "./productReference.js";
+import { logWorkflowEvent } from "./workflowRun.js";
 export interface SelectedAsset {
   path: string;
   source: string;
@@ -43,6 +46,7 @@ export interface BrandState {
     | "awaiting_brand_creation"
     | "preparing"
     | "awaiting_approval"
+    | "ready_for_media"
     | "adapting"
     | "completed"
     | "needs_attention"
@@ -98,9 +102,15 @@ async function save(state: BrandState, paths: JobPaths) {
   const text = JSON.stringify(state, null, 2);
   const write = (writes.get(file) ?? Promise.resolve())
     .catch(() => {})
-    .then(() => writeFile(file, text));
+    .then(() => atomicWrite(file, text));
   writes.set(file, write);
   await write;
+  const media = await getMediaJob(state.productId, paths);
+  if (media?.projectPath) {
+    const event = state.status === "failed" ? "failed" : state.status === "completed" ? "completed" : state.status === "preparing" || state.status === "adapting" ? "started" : "progress";
+    void logWorkflowEvent(media.projectPath, "branding-media", event, state.message).catch(() => undefined);
+    if (state.status === "failed") void logWorkflowEvent(media.projectPath, "branding-media", "recovery-needed", state.message).catch(() => undefined);
+  }
 }
 export async function getBrandState(
   id: string,
@@ -134,7 +144,7 @@ export async function getBrandState(
       const media = await getMediaJob(id, paths);
       state.draftAvailable = Boolean(
         media?.projectPath &&
-        (await draftFiles(media.projectPath, state.revision)),
+        (await recoverableDraftFiles(media.projectPath, state.revision)),
       );
     }
     return state;
@@ -151,12 +161,53 @@ async function draftFiles(project: string, revision: number) {
     if (!(await lstat(safeFile(project, logo))).isFile()) return null;
     if (!(await lstat(safeFile(project, master))).isFile())
       return null;
-    if (imageFormat(await readFile(safeFile(project, master))) !== "webp")
+    const masterBytes = await readFile(safeFile(project, master));
+    if (imageFormat(masterBytes) !== "webp") return null;
+    const metadata = await sharp(masterBytes).metadata();
+    if (
+      (metadata.width ?? 0) < 512 ||
+      (metadata.height ?? 0) < 512 ||
+      metadata.hasAlpha !== true
+    )
       return null;
+    const alpha = (await sharp(masterBytes).ensureAlpha().stats()).channels[3];
+    if (alpha.min > 12 || alpha.max < 243) return null;
     return { logo, master };
   } catch {
     return null;
   }
+}
+
+async function recoverableDraftFiles(project: string, revision: number) {
+  const logo = "brand/logo.svg";
+  const master = `brand/product-master-r${revision}.webp`;
+  try {
+    if (!(await lstat(safeFile(project, logo))).isFile()) return null;
+    if (!(await lstat(safeFile(project, master))).isFile()) return null;
+    if (!imageFormat(await readFile(safeFile(project, master)))) return null;
+    return { logo, master };
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeDraftFiles(project: string, revision: number) {
+  const candidate = await recoverableDraftFiles(project, revision);
+  if (!candidate) return null;
+  await normalizeTrademarkLogo(safeFile(project, candidate.logo));
+  const masterFile = safeFile(project, candidate.master);
+  const masterBytes = await readFile(masterFile);
+  if (imageFormat(masterBytes) !== "webp")
+    await writeFile(
+      masterFile,
+      await sharp(masterBytes).webp({ lossless: true }).toBuffer(),
+    );
+  const normalized = await draftFiles(project, revision);
+  if (!normalized)
+    throw Error(
+      "O product master tem de ter pelo menos 512x512 e fundo verdadeiramente transparente.",
+    );
+  return normalized;
 }
 
 async function manualBrandReference(project: string) {
@@ -190,7 +241,7 @@ export async function reviewBrandDraft(id: string, paths = jobPaths) {
     )
       throw Error("Os parâmetros mudaram. Valida novamente o branding.");
     await unchanged(media.projectPath, state.selection);
-    const files = await draftFiles(media.projectPath, state.revision);
+    const files = await normalizeDraftFiles(media.projectPath, state.revision);
     if (!files)
       throw Error("O logo ou o produto guardado está em falta ou é inválido.");
     Object.assign(state, files);
@@ -327,116 +378,6 @@ export async function skipBranding(id: string, paths = jobPaths) {
   await save(state, paths);
   return state;
 }
-async function prepareBrandInternal(
-  id: string,
-  quantities: unknown,
-  paths = jobPaths,
-  deps = defaults,
-) {
-  return prepareBrandPreviewInternal(id, quantities, paths, deps);
-/* legacy batch implementation retained below while existing in-progress states are read
-  if (queued.has(id))
-    throw Error("Este workflow já tem uma tarefa de IA em curso.");
-  const media = await getMediaJob(id, paths);
-  if (!media?.projectPath || media.status !== "approved")
-    throw Error("Valida primeiro a seleção de imagens.");
-  const record = await readInputs(paths.inputsDir, id),
-    inputs = validateInputs(record?.inputs);
-  if (!inputs.createBrand) return skipBranding(id, paths);
-  const previous = await getBrandState(id, paths),
-    selection = await snapshot(media.projectPath);
-  if (
-    !previous?.selectedNameId ||
-    (!(
-      previous.nameSource === "user" &&
-      previous.selectedNameId === "custom" &&
-      normalizeBrandName(previous.brandName) === previous.brandName
-    ) &&
-      !previous.nameOptions?.some(
-        (option) =>
-          option.id === previous.selectedNameId &&
-          option.name === previous.brandName,
-      ))
-  )
-    throw Error("Escolhe primeiro uma das três marcas propostas.");
-  if (previous.inputHash !== digest(JSON.stringify(inputs)))
-    throw Error("Os parâmetros mudaram. Pede novas opções de marca.");
-  if (!selection.length)
-    throw Error(
-      "Coloca as imagens escolhidas nas pastas generator aplicáveis antes de validar.",
-    );
-  const state: BrandState = {
-    productId: id,
-    status: "queued",
-    revision: (previous?.revision ?? 0) + 1,
-    brandName: previous?.brandName ?? "",
-    nameOptions: previous.nameOptions,
-    selectedNameId: previous.selectedNameId,
-    nameSource: previous.nameSource,
-    logoReference: previous.logoReference,
-    logo: "",
-    master: "",
-    bundleQuantities: [],
-    bundles: [],
-    selection,
-    inputHash: digest(JSON.stringify(inputs)),
-    message:
-      "Branding na fila. Os downloads de outros produtos podem continuar.",
-    notes: [],
-    usage: previous?.usage ?? null,
-    approvedAt: null,
-    updatedAt: new Date().toISOString(),
-  };
-  state.mode = "batch";
-  state.approvedAt = new Date().toISOString();
-  await save(state, paths);
-  enqueue(id, async () => {
-    try {
-      state.status = "adapting";
-      state.message = "A aplicar a marca à seleção num único pedido de IA.";
-      await save(state, paths);
-      const cache = path.join(paths.root, "tmp/product-media-jobs", id, "brand-batch-r" + state.revision);
-      const prepared = await prepareBatchImages(media.projectPath!, selection, cache);
-      const reference = inputs.productImage
-        ? await prepareProductReference(media.projectPath!, state.revision, inputs, media.assets ?? [], selection)
-        : "";
-      const prompt = await renderPrompt(paths, "batch", {
-        BRAND_NAME: state.brandName, PRODUCT_POLICY: productEditPolicy(inputs),
-        REFERENCE: reference, LOCALE: inputs.locale, CURRENCY: inputs.currency,
-        EDITS: JSON.stringify(prepared.images),
-        TRANSLATION: await readFile(path.join(paths.root, "agents/references/translation-prompt.md"), "utf8"),
-      });
-      const response = await deps.task(prompt, media.projectPath!,
-        path.join(paths.root, "agents/references/brand-batch.schema.json"), true);
-      addUsage(state, response.usage);
-      await unchanged(media.projectPath!, selection);
-      await writeFile(path.join(cache, "result.json"), JSON.stringify(response.result));
-      state.notes = Array.isArray(response.result.notes) ? response.result.notes : [];
-      if (!Array.isArray(response.result.edits)) throw Error("Resultados das imagens em falta.");
-      const edits: BatchEdit[] = response.result.edits;
-      for (const asset of state.selection) {
-        try {
-          await importBatchAsset(media.projectPath!, asset, state.revision, cache, prepared, edits, deps.importImage);
-          await save(state, paths);
-          if (asset.output !== asset.path) await unlink(safeFile(media.projectPath!, asset.path));
-        } catch (error) {
-          asset.error = (error as Error).message;
-          state.notes.push(asset.path + ": " + asset.error);
-        }
-      }
-      state.status = state.selection.every((asset) => asset.status === "completed") ? "completed" : "needs_attention";
-      state.message = state.status === "completed"
-        ? "Marca aplicada às imagens selecionadas. Resultados prontos para revisão."
-        : "Há imagens pendentes; os originais e resultados recebidos estão guardados. Sem nova chamada automática.";
-    } catch (error) {
-      state.status = "failed";
-      state.message = (error as Error).message;
-    } finally { await save(state, paths); }
-  });
-  return state;
-*/
-}
-
 async function prepareBrandPreviewInternal(
   id: string,
   quantities: unknown,
@@ -490,12 +431,28 @@ async function prepareBrandPreviewInternal(
     try {
       state.status = "preparing";
       await save(state, paths);
-      const reference = await manualBrandReference(media.projectPath!);
+      // The uploaded input image is the authoritative product reference.
+      // Files manually placed in brand are only a fallback when no upload exists.
+      const reference = inputs.productImage
+        ? await prepareProductReference(
+            media.projectPath!,
+            revision,
+            inputs,
+            media.assets ?? [],
+            selection,
+          )
+        : await manualBrandReference(media.projectPath!);
       const logo = "brand/logo.svg";
       const master = `brand/product-master-r${revision}.webp`;
       const prompt = await renderPrompt(paths, "branding", {
         REFERENCE: safeFile(media.projectPath!, reference),
         BRAND_NAME_RULE: `Use exactly ${state.brandName}™ in the logo.`,
+        SYMBOL_POLICY: inputs.symbol
+          ? "Include one compact, professional product-related symbol integrated into or immediately beside the wordmark."
+          : "Do not create, draw or include any icon, emblem, leaf, shape, pictogram or product-related symbol. The logo must contain only the exact brand name and a tightly attached ™.",
+        REFERENCE_POLICY: inputs.productImage
+          ? "The supplied REFERENCE is the user-uploaded product photograph and is the authoritative visual source. Build the master from this exact product; do not imitate or substitute any competitor product from other project images."
+          : "Build the master from the supplied approved REFERENCE and preserve that exact product.",
         PRODUCT_CONTEXT: String(record?.productName ?? ""),
         LOGO_TARGET: safeFile(media.projectPath!, logo),
         MASTER_TARGET: safeFile(media.projectPath!, master),
@@ -507,17 +464,20 @@ async function prepareBrandPreviewInternal(
         true,
       );
       addUsage(state, response.usage);
-      if (response.result?.status !== "completed")
-        throw Error("A criação do logo precisa de revisão antes de continuar.");
-      const masterFile = safeFile(media.projectPath!, master);
-      const masterBytes = await readFile(masterFile);
-      if (imageFormat(masterBytes) !== "webp") {
-        const normalized = masterFile + ".normalizing";
-        await sharp(masterBytes).webp({ lossless: true }).toFile(normalized);
-        await rename(normalized, masterFile);
+      // Os ficheiros são a fonte de verdade. Uma resposta textual imperfeita
+      // não deve invalidar um logo e master que foram efetivamente criados.
+      const files = await normalizeDraftFiles(media.projectPath!, revision);
+      if (!files) {
+        const missing: string[] = [];
+        try { await readFile(safeFile(media.projectPath!, logo)); } catch { missing.push("logo.svg"); }
+        try { await readFile(safeFile(media.projectPath!, master)); } catch { missing.push(`product-master-r${revision}.webp`); }
+        const detail = Array.isArray(response.result?.notes)
+          ? response.result.notes.filter((note: unknown) => typeof note === "string").join(" ")
+          : "";
+        throw Error(
+          `A IA não criou ${missing.join(" e ") || "os ficheiros de branding"} no destino esperado.${detail ? ` ${detail}` : ""}`,
+        );
       }
-      const files = await draftFiles(media.projectPath!, revision);
-      if (!files) throw Error("O logo ou o produto transparente não foram criados nos destinos esperados.");
       state.logo = files.logo;
       state.master = files.master;
       state.bundles = await deps.bundles(
@@ -539,348 +499,6 @@ async function prepareBrandPreviewInternal(
   return state;
 }
 
-async function approveBrandInternal(
-  id: string,
-  quantities: unknown,
-  paths = jobPaths,
-  deps = defaults,
-  retry = false,
-) {
-  if (queued.has(id)) throw Error("Já existe uma tarefa para este workflow.");
-  const state = await getBrandState(id, paths),
-    media = await getMediaJob(id, paths);
-  if (
-    !state ||
-    (!retry && state.status !== "awaiting_approval") ||
-    (retry &&
-      (!state.approvedAt ||
-        !["failed", "needs_attention"].includes(state.status))) ||
-    !media?.projectPath
-  )
-    throw Error("O branding ainda não está pronto para aprovação.");
-  if (
-    !Array.isArray(quantities) ||
-    !quantities.length ||
-    quantities.some((n) => !Number.isInteger(n) || n < 1 || n > 12)
-  )
-    throw Error("Confirma as quantidades reais das ofertas (1 a 12 unidades).");
-  const record = await readInputs(paths.inputsDir, id),
-    inputs = validateInputs(record?.inputs);
-  if (digest(JSON.stringify(inputs)) !== state.inputHash)
-    throw Error("Os parâmetros mudaram. Volta a validar o branding.");
-  await unchanged(media.projectPath, state.selection);
-  const artifactHashes = {
-    logo: digest(await readFile(safeFile(media.projectPath, state.logo))),
-    master: digest(await readFile(safeFile(media.projectPath, state.master))),
-  };
-  if (
-    retry &&
-    (!state.approvedHashes ||
-      state.approvedHashes.logo !== artifactHashes.logo ||
-      state.approvedHashes.master !== artifactHashes.master)
-  )
-    throw Error(
-      "O logo ou o master aprovado mudou. É necessária nova validação.",
-    );
-  state.approvedHashes = artifactHashes;
-  const bundleQuantities = [...new Set<number>(quantities)];
-  if (
-    !state.bundles.length ||
-    JSON.stringify(state.bundleQuantities) !== JSON.stringify(bundleQuantities)
-  ) {
-    state.bundleQuantities = bundleQuantities;
-    state.bundles = await deps.bundles(
-      media.projectPath,
-      state.master,
-      state.bundleQuantities,
-      state.revision,
-    );
-    state.status = "awaiting_approval";
-    state.message = "Bundles prontos. Revê o logo e as bundles antes de iniciar a adaptação das imagens.";
-    await save(state, paths);
-    return state;
-  }
-  state.bundleQuantities = bundleQuantities;
-  state.approvedAt ??= new Date().toISOString();
-  state.status = "queued";
-  state.message = "Marca aprovada. A preparar bundles locais e adaptações.";
-  await save(state, paths);
-  enqueue(id, async () => {
-    try {
-      state.status = "adapting";
-      await save(state, paths);
-      for (const asset of state.selection.filter((a) => a.status !== "completed")) {
-        await ensureSourceBackup(media.projectPath!, asset);
-        asset.action = "both";
-      }
-      await save(state, paths);
-      if (!state.bundles.length)
-        state.bundles = await deps.bundles(
-          media.projectPath!,
-          state.master,
-          state.bundleQuantities,
-          state.revision,
-        );
-      await save(state, paths);
-      const edits = state.selection.filter(
-        (a) => a.action !== "keep" && a.status !== "completed",
-      );
-      for (const asset of state.selection.filter((a) => a.action === "keep")) {
-        asset.status = "completed";
-        asset.output = asset.path;
-      }
-      if (edits.length) {
-        const translation = edits.some(
-          (a) => a.action === "translate" || a.action === "both",
-        )
-          ? await readFile(
-              path.join(paths.root, "agents/references/translation-prompt.md"),
-              "utf8",
-            )
-          : "";
-
-        const editOne = async (
-          source: string,
-          target: string,
-          cwd: string,
-          asset: SelectedAsset,
-          frame?: { index: number; total: number },
-        ) => {
-          const logoReference = await rasterLogoReference(
-            media.projectPath!,
-            state.logo,
-            path.join(paths.root, "tmp/product-media-jobs", id, "references"),
-          );
-          asset.attempts = (asset.attempts ?? 0) + 1;
-          await save(state, paths);
-          const canvas = await sharp(
-            await readFile(
-              frame ? source : safeFile(media.projectPath!, asset.source),
-            ),
-          ).metadata();
-          const prompt = await renderPrompt(paths, "adaptation", {
-            PRODUCT_POLICY: productEditPolicy(inputs),
-            BRAND_NAME: state.brandName,
-            LOGO: logoReference,
-            MASTER: safeFile(media.projectPath!, state.master),
-            LOCALE: inputs.locale,
-            TRANSLATION: translation,
-            EDITS: JSON.stringify([
-              {
-                path: source,
-                source: frame
-                  ? source
-                  : safeFile(media.projectPath!, asset.source),
-                action: asset.action,
-                animated: false,
-                outputTarget: target,
-                width: canvas.width,
-                height: canvas.height,
-                authorizedAttempt: true,
-                attemptNumber: asset.attempts,
-                sourceHash: frame ? undefined : asset.hash,
-                ...(frame ? { frame } : {}),
-              },
-            ]),
-            SUFFIX: "-branded-r" + state.revision + ".webp",
-            FINALIZE_HELPER: path.join(
-              paths.root,
-              "scripts/finalize-brand-image.mjs",
-            ),
-          });
-          const response = await deps.task(
-            prompt,
-            cwd,
-            path.join(
-              paths.root,
-              "agents/references/adaptation-result.schema.json",
-            ),
-            true,
-            (text) => {
-              state.message = `${asset.path}${frame ? ` · frame ${frame.index + 1}/${frame.total}` : ""}: ${text}`;
-              void save(state, paths).catch(() => {});
-            },
-          );
-          addUsage(state, response.usage);
-          state.notes.push(...(response.result.notes ?? []));
-          await unchanged(media.projectPath!, state.selection);
-          const result = response.result.edits?.find(
-            (r: any) => r.path === source,
-          );
-          if (
-            result?.status !== "completed" ||
-            typeof result.output !== "string"
-          )
-            throw Error(
-              response.result.notes?.join(" · ") ||
-                "A ferramenta deixou esta imagem pendente.",
-            );
-          const generated = path.resolve(cwd, String(result.output));
-          if (generated !== target) {
-            if (!frame) {
-              asset.generatedSource = generated;
-              await save(state, paths);
-            }
-            await (deps.importImage ?? importGeneratedImage)(
-              generated,
-              target,
-              frame ? source : safeFile(media.projectPath!, asset.source),
-            );
-          }
-          return true;
-        };
-        // One independent task per static image. Animations run only after all static work is done.
-        for (const asset of [...edits].sort(
-          (a, b) => Number(a.animated) - Number(b.animated),
-        )) {
-          try {
-            if (
-              asset.animated &&
-              state.selection.some(
-                (a) => !a.animated && a.status !== "completed",
-              )
-            ) {
-              asset.error = "A aguardar a conclusão das imagens estáticas.";
-              await save(state, paths);
-              continue;
-            }
-            if (await ensureSourceBackup(media.projectPath!, asset))
-              state.notes.push(
-                `${asset.path}: cópia de origem reposta localmente a partir do original aprovado.`,
-              );
-            delete asset.error;
-            state.message = `A adaptar ${asset.path}. Imagens concluídas: ${state.selection.filter((a) => a.status === "completed").length}/${state.selection.length}.`;
-            await save(state, paths);
-            const output =
-              asset.path.slice(0, -path.extname(asset.path).length) +
-              `-branded-r${state.revision}.${asset.animated ? asset.format : "webp"}`;
-            const target = safeFile(media.projectPath!, output);
-            let exists = false;
-            try {
-              await lstat(target);
-              exists = true;
-            } catch (e) {
-              if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-            }
-            if (!exists) {
-              if (!asset.animated && asset.generatedSource) {
-                await (deps.importImage ?? importGeneratedImage)(
-                  asset.generatedSource,
-                  target,
-                  safeFile(media.projectPath!, asset.source),
-                );
-              } else if (asset.animated) {
-                const fingerprint = digest(
-                  JSON.stringify({
-                    hash: asset.hash,
-                    approved: state.approvedHashes,
-                    locale: inputs.locale,
-                    action: asset.action,
-                  }),
-                );
-                const workDir = path.join(
-                  paths.root,
-                  "tmp/product-media-jobs",
-                  id,
-                  `animation-r${state.revision}-${fingerprint.slice(0, 24)}`,
-                );
-                await adaptAnimation(
-                  safeFile(media.projectPath!, asset.source),
-                  target,
-                  workDir,
-                  (source, destination, index, total) =>
-                    editOne(source, destination, workDir, asset, {
-                      index,
-                      total,
-                    }),
-
-                );
-              } else
-                await editOne(asset.path, target, media.projectPath!, asset);
-            }
-            await unchanged(media.projectPath!, state.selection);
-            if (
-              digest(
-                await readFile(safeFile(media.projectPath!, state.logo)),
-              ) !== state.approvedHashes!.logo ||
-              digest(
-                await readFile(safeFile(media.projectPath!, state.master)),
-              ) !== state.approvedHashes!.master
-            )
-              throw Error(
-                "O logo ou master aprovado foi alterado durante a adaptação.",
-              );
-            if (
-              path.posix.dirname(output) !== path.posix.dirname(asset.path) ||
-              state.selection.some((a) => a.path === output) ||
-              !path.basename(output).includes(`-branded-r${state.revision}`)
-            )
-              throw Error("A edição devolveu um destino inválido.");
-            const bytes = await readFile(safeFile(media.projectPath!, output)),
-              format = imageFormat(bytes);
-            if (
-              !format ||
-              (!asset.animated && format !== "webp") ||
-              (asset.animated &&
-                (!animationInfo(bytes, format).animated ||
-                  format !== asset.format ||
-                  animationInfo(bytes, format).frameCount !==
-                    asset.frameCount)) ||
-              !output.toLowerCase().endsWith("." + format)
-            )
-              throw Error("A edição tem formato ou animação inválidos.");
-            const before = await sharp(
-              await readFile(safeFile(media.projectPath!, asset.source)),
-              { animated: true },
-            ).metadata();
-            const after = await sharp(bytes, { animated: true }).metadata();
-            if (
-              before.width !== after.width ||
-              (before.pageHeight ?? before.height) !==
-                (after.pageHeight ?? after.height) ||
-              (asset.animated &&
-                (JSON.stringify(before.delay) !== JSON.stringify(after.delay) ||
-                  (before.loop ?? 1) !== (after.loop ?? 1)))
-            )
-              throw Error(
-                "A edição alterou as dimensões, os tempos ou a repetição do original.",
-              );
-            asset.output = output;
-            asset.status = "completed";
-            delete asset.error;
-            // Persist completion before removing the selected input: an interrupted run can resume safely.
-            await save(state, paths);
-            await unlink(safeFile(media.projectPath!, asset.path));
-          } catch (e) {
-            asset.error = (e as Error).message;
-            state.notes.push(`${asset.path}: ${asset.error}`);
-            await save(state, paths);
-            if (
-              /usage limit|quota exceeded|insufficient credits|rate.limit|not logged in/i.test(
-                asset.error,
-              )
-            )
-              break;
-          }
-        }
-      }
-      state.status = state.selection.every((a) => a.status === "completed")
-        ? "completed"
-        : "needs_attention";
-      state.message =
-        state.status === "completed"
-          ? "Branding e imagens selecionadas concluídos."
-          : "Há imagens pendentes. Consulta as notas; os originais estão preservados.";
-    } catch (e) {
-      state.status = "failed";
-      state.message = (e as Error).message;
-    } finally {
-      await save(state, paths);
-    }
-  });
-  return state;
-}
-
 async function renderPrompt(
   paths: JobPaths,
   file: string,
@@ -892,7 +510,7 @@ async function renderPrompt(
   const fields: Record<string, string[]> = {
     names: ["CONTEXT"],
     batch: ["BRAND_NAME", "PRODUCT_POLICY", "REFERENCE", "LOGO", "MASTER", "LOCALE", "CURRENCY", "EDITS"],
-    branding: ["REFERENCE", "BRAND_NAME_RULE", "PRODUCT_CONTEXT", "LOGO_TARGET", "MASTER_TARGET"],
+    branding: ["REFERENCE", "BRAND_NAME_RULE", "SYMBOL_POLICY", "REFERENCE_POLICY", "PRODUCT_CONTEXT", "LOGO_TARGET", "MASTER_TARGET"],
     adaptation: ["PRODUCT_POLICY", "BRAND_NAME", "LOGO", "MASTER", "LOCALE", "EDITS"],
   };
   const data = Object.fromEntries(fields[file].map((key) => {
@@ -902,9 +520,9 @@ async function renderPrompt(
   }));
   const instructions: Record<string, string> = {
     names: "Suggest exactly three distinct, single-word brand names: one product adaptation and two creative related names. Do not create files or images.",
-    branding: "Create the chosen transparent SVG logo at LOGO_TARGET as one clean, premium wordmark in a single coherent typeface. Use one compact professional symbol clearly related to PRODUCT_CONTEXT and integrate it into the wordmark where suitable, such as a refined letter detail, or position it immediately beside the wordmark. The symbol must read as part of the brand, never as an oversized or detached illustration, and the result must remain balanced and legible at small sizes. Write the exact brand name and place ™ tightly against the upper-right edge of the final letter: its left edge must be no more than 0.08em from the final visible glyph, optically attached to the wordmark rather than floating as a separate element, and proportionally small but legible. Include no other wording. Crop the SVG viewBox tightly around the complete symbol, wordmark and ™ with small visually equal padding on every side; never leave a large transparent tail after moving or resizing an element, and center the complete logo inside that final canvas. Then create one transparent product master at MASTER_TARGET from REFERENCE, preserving the exact product and professionally replacing only the visible original branding with that exact final SVG logo. The symbol, wordmark, typeface, proportions and exact tight ™ placement on the master must match LOGO_TARGET. Do not edit generator media, create bundles, suggest names, validate results, wait for approval, or request fields other than the stated Data.",
-    batch: "Edit the complete supplied EDITS selection in this single operation. Use LOGO and MASTER as the approved visual references. Apply the exact BRAND_NAME only where branding belongs, follow PRODUCT_POLICY, translate visible source-language text to LOCALE using the Translation reference, and preserve product facts, composition, dimensions, transparency and animation-frame consistency. Return keep only when an image genuinely needs no branding or text change; otherwise return an actual generated output path for every edit. Do not approve, retry, create bundles, change workflow state, or communicate with the user.",
-    adaptation: "Edit only the supplied EDITS. Use LOGO and MASTER as visual references when needed; never create a new logo, master or bundle. Preserve dimensions, transparency, product facts and animation properties. Return an actual generated output path for each completed edit.",
+    branding: "Create the chosen transparent SVG logo at LOGO_TARGET as one clean, premium wordmark in a single coherent typeface. Obey SYMBOL_POLICY exactly for the standalone logo; never add a symbol when it forbids one, and always include the requested symbol when it requires one. Derive a coherent premium logo colour from the dominant accent colour of REFERENCE, preserving sufficient contrast. Write the exact brand name and place ™ tightly against the upper-right edge of the final letter: its left edge must be no more than 0.08em from the final visible glyph, optically attached to the wordmark rather than floating as a separate element, and proportionally small but legible. Include no other wording. Crop the SVG viewBox tightly around the complete wordmark and ™, plus the symbol only when requested, with small visually equal padding on every side; never leave a large transparent tail, and center the complete logo inside that final canvas. Then obey REFERENCE_POLICY and use the available image-editing capability to create one transparent product master at MASTER_TARGET from REFERENCE while preserving the exact referenced product. Never use another project image as a product substitute. Replace visible competitor branding with the approved brand name and never place ™ on product packaging, a product master, a bundle or an edited product occurrence. Use expert conversion-focused visual judgement to decide whether the standalone logo's symbol improves the product's recognition, hierarchy and premium appearance; include the symbol on the product only when it genuinely fits the packaging, otherwise use the brand name alone. If the authoritative reference product is genuinely unbranded, keep it unbranded and do not add the logo anywhere on the product. Never create HTML, browser, canvas, download or conversion helper files as a substitute for the requested product master. When a replacement is required, the product wordmark must match LOGO_TARGET's name, typeface, proportions and colour while omitting ™. Do not edit generator media, create bundles, suggest names, validate results, wait for approval, or request fields other than the stated Data.",
+    batch: "Edit the complete supplied EDITS selection in this single operation. Treat every EDITS path as an isolated source-to-output unit: the output for a path must derive only from that same path, and must never borrow a scene, layout, text block, product, offer or ingredient section from another edit in the batch. Read only from source and write every generated result exclusively to that edit's exact outputTarget. Never overwrite, rename, delete or otherwise modify path or source. Use LOGO and MASTER only as approved visual references, never as replacement compositions. Replace branding only when competitor branding is visibly present in that same source image; if its product is genuinely unbranded, preserve it unbranded and never add BRAND_NAME or LOGO to it. Follow PRODUCT_POLICY, translate visible source-language text to LOCALE using the Translation reference, and preserve each source's product facts, composition, dimensions, transparency and animation-frame consistency. Return keep only when an image genuinely needs no branding or text change; otherwise return that edit's outputTarget as the generated output. Do not approve, retry, create bundles, change workflow state, or communicate with the user.",
+    adaptation: "Edit only the supplied EDITS. Use LOGO and MASTER as visual references when needed; never create a new logo, master or bundle. Replace branding only where competitor branding is visibly present in the source; preserve genuinely unbranded products without adding any logo or brand. Preserve dimensions, transparency, product facts and animation properties. Return an actual generated output path for each completed edit.",
   };
   return template.trim() + "\nOperation: " + file + "\nInstruction: " +
     instructions[file] + "\nData: " +
@@ -925,7 +543,7 @@ async function approveBrandBatchInternal(
   if (
     !state ||
     !media?.projectPath ||
-    (!retry && state.status !== "awaiting_approval") ||
+    (!retry && !["awaiting_approval", "ready_for_media"].includes(state.status)) ||
     (retry && (!state.approvedAt || !["failed", "needs_attention"].includes(state.status)))
   )
     throw Error("O branding ainda não está pronto para aprovação.");
@@ -946,7 +564,7 @@ async function approveBrandBatchInternal(
     master: digest(await readFile(safeFile(media.projectPath, state.master))),
   };
   if (
-    retry &&
+    (retry || state.status === "ready_for_media") &&
     (!state.approvedHashes ||
       state.approvedHashes.logo !== artifactHashes.logo ||
       state.approvedHashes.master !== artifactHashes.master)
@@ -1316,7 +934,7 @@ export async function createBrandFromChosenName(
     const state = await getBrandState(id, paths);
     if (state?.status !== "awaiting_brand_creation")
       throw Error("Guarda primeiro o nome da marca.");
-    return prepareBrandInternal(id, quantities, paths, deps);
+    return prepareBrandPreviewInternal(id, quantities, paths, deps);
   });
 }
 

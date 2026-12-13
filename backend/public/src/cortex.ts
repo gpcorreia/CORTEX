@@ -1,6 +1,7 @@
 ﻿import {
   cortexData,
   totals,
+  recentDailyStats,
   threeDayDecision,
   type CortexData,
   type Campaign,
@@ -73,9 +74,13 @@ const table = (headers: string[], rows: string[]) =>
 const row = (...cells: string[]) =>
   `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
 const button = (action: string, text: string, cls = "", id = "") =>
-  `<button type="button" class="${cls}" ${data?.readOnly && !["select", "orders", "retry", "refresh", "new-product", "new-campaign", "deactivate-campaign", "import-orders", "add-spend", "new-expense", "edit-expense", "deactivate-expense"].includes(action) ? 'disabled title="Edição na Supabase disponível numa próxima fase"' : ""} data-action="${action}" ${id ? `data-id="${esc(id)}"` : ""}>${text}</button>`;
-function kpis(t: ReturnType<typeof totals>, ber = false) {
-  return `<div class="kpi-grid ${ber ? "six" : ""}">${[["Revenue", t.incomplete ? "Por confirmar" : money(t.revenue), "research"], ["Ad Spend", money(t.spend), "campaigns"], ["COGS", t.incomplete ? "Por confirmar" : t.incomplete ? "Por confirmar" : money(t.cogs), "expenses"], ["Profit", t.incomplete ? "Por confirmar" : t.incomplete ? "Por confirmar" : profit(t.profit), "expenses"], ["ROAS", t.incomplete ? "Por confirmar" : ratio(t.roas), "dashboard"], ...(ber ? [["BER", t.incomplete ? "Por confirmar" : ratio(t.ber), "workflow"]] : [])].map(([label, value, glyph]) => `<div class="panel kpi"><span class="kpi-icon">${icon(glyph)}</span><div><span class="muted">${label}</span><b>${value}</b></div></div>`).join("")}</div>`;
+  `<button type="button" class="${cls}" ${data?.readOnly && !["select", "orders", "retry", "refresh", "new-product", "new-campaign", "deactivate-campaign", "import-orders", "add-spend", "new-expense", "edit-expense", "deactivate-expense", "new-goal"].includes(action) ? 'disabled title="Edição na Supabase disponível numa próxima fase"' : ""} data-action="${action}" ${id ? `data-id="${esc(id)}"` : ""}>${text}</button>`;
+function kpis(
+  t: ReturnType<typeof totals>,
+  ber = false,
+  monthlySubscriptions?: number,
+) {
+  return `<div class="kpi-grid ${ber || monthlySubscriptions !== undefined ? "six" : ""}">${[["Revenue", t.incomplete ? "Por confirmar" : money(t.revenue), "research"], ["Ad Spend", money(t.spend), "campaigns"], ["COGS", t.incomplete ? "Por confirmar" : money(t.cogs), "expenses"], ["Profit", t.incomplete ? "Por confirmar" : profit(t.profit), "expenses"], ["ROAS", t.incomplete ? "Por confirmar" : ratio(t.roas), "dashboard"], ...(monthlySubscriptions !== undefined ? [["Subscrições / mês", money(monthlySubscriptions), "expenses"]] : []), ...(ber ? [["BER", t.incomplete ? "Por confirmar" : ratio(t.ber), "workflow"]] : [])].map(([label, value, glyph]) => `<div class="panel kpi"><span class="kpi-icon">${icon(glyph)}</span><div><span class="muted">${label}</span><b>${value}</b></div></div>`).join("")}</div>`;
 }
 function dates(campaigns: Campaign[]) {
   return [
@@ -127,6 +132,8 @@ function header() {
   const title =
     page === "dashboard"
       ? "Dashboard Geral"
+      : page === "goals"
+        ? "Objetivos"
       : page === "campaigns"
         ? "Campanhas"
         : "Despesas";
@@ -134,9 +141,18 @@ function header() {
     ? `${button("import-orders", "Importar orders Shopify", "header-action-secondary")}${button("new-product", "+ Novo Produto", "header-action-secondary")}${button("new-campaign", "+ Nova Campanha", "accent")}`
     : page === "expenses"
       ? button("new-expense", "+ Nova Despesa", "accent")
+      : page === "goals"
+        ? button("new-goal", "+ Novo Objetivo", "accent")
       : "";
   const refresh = page === "dashboard" ? "" : button("refresh", "Atualizar", "header-refresh");
-  return `<header class="page-header"><div><span class="page-kicker">Cortex intelligence</span><h1>${title}</h1><p>${page === "dashboard" ? "Visão global do teu e-commerce" : page === "campaigns" ? "Gere as tuas campanhas, acompanha resultados e analisa as encomendas." : "Controla os custos e as subscrições do teu negócio."}</p></div>${refresh || createActions ? `<div class="header-actions">${refresh ? `<div class="header-utility-actions">${refresh}</div>` : ""}${createActions ? `<div class="header-create-actions">${createActions}</div>` : ""}</div>` : ""}</header><div class="demo-note"><span class="online-dot"></span> ${data.source ? `Supabase · Dados reais em leitura <span>· Atualizado ${new Date(data.loadedAt!).toLocaleTimeString("pt-PT")} · Shopify ${data.shopify?.configured ? "configurado" : "por configurar"}</span>` : "Modo demonstração <span>· Dados fictícios · Alterações guardadas nesta sessão do navegador</span>"}</div>`;
+  const description = page === "dashboard"
+    ? "Visão global do teu e-commerce"
+    : page === "goals"
+      ? "Acompanha os marcos de revenue que fazem o negócio avançar."
+      : page === "campaigns"
+        ? "Gere as tuas campanhas, acompanha resultados e analisa as encomendas."
+        : "Controla os custos e as subscrições do teu negócio.";
+  return `<header class="page-header"><div><span class="page-kicker">Cortex intelligence</span><h1>${title}</h1><p>${description}</p></div>${refresh || createActions ? `<div class="header-actions">${refresh ? `<div class="header-utility-actions">${refresh}</div>` : ""}${createActions ? `<div class="header-create-actions">${createActions}</div>` : ""}</div>` : ""}</header><div class="demo-note"><span class="online-dot"></span> ${data.source ? `Supabase · Dados reais <span>· Atualizado ${new Date(data.loadedAt!).toLocaleTimeString("pt-PT")} · Shopify ${data.shopify?.configured ? "configurado" : "por configurar"}</span>` : "Modo demonstração <span>· Dados fictícios · Alterações guardadas nesta sessão do navegador</span>"}</div>`;
 }
 function periodControls(compact = false) {
   return `<div class="date-range ${compact ? "compact" : ""}"><label><span>De</span><input type="date" id="date-from" value="${from}" aria-label="Data inicial"></label><span class="date-arrow">→</span><label><span>Até</span><input type="date" id="date-to" value="${to}" aria-label="Data final"></label></div>`;
@@ -163,9 +179,13 @@ function decisionFor(c: Campaign, through: string) {
 }
 function reviewCard(c: Campaign) {
   const r = threeDayDecision(c, to, data.asOf || to);
+  const days = recentDailyStats(c, to, 3);
+  const average = (value: number) => days.length ? value / days.length : 0;
+  const averageRevenue = average(r.revenue);
+  const averageProfit = average(r.profit);
   return card(
-    "Decisão · últimos 3 dias completos",
-    `<div class="decision-summary">${decisionFor(c, to)}<span>${date(r.from)} – ${date(r.to)}</span><b>ROAS: ${r.incomplete ? "Por confirmar" : ratio(r.roas)}</b><b>Profit: ${r.incomplete ? "Por confirmar" : money(r.profit)}</b></div><p class="section-note">${esc(r.reason)} SCALE: limite por definir. O dia em curso não entra nesta decisão.</p>`,
+    `Resumo · últimos ${days.length || 0} dias disponíveis (máximo 3)`,
+    `<div class="recent-summary"><div class="recent-summary-top"><div class="decision-summary">${decisionFor(c, to)}<span>${days.length ? `${date(r.from)} – ${date(r.to)}` : "Sem dados"}</span></div><div class="recent-summary-results"><span><small>ROAS</small><b>${r.incomplete ? "Por confirmar" : ratio(r.roas)}</b></span><span><small>Profit total</small><b class="positive">${r.incomplete ? "Por confirmar" : money(r.profit)}</b></span></div></div><dl class="summary compact-summary"><div><dt>Revenue médio/dia</dt><dd>${days.length ? money(averageRevenue) : "—"}</dd></div><div><dt>Profit médio/dia</dt><dd>${days.length ? money(averageProfit) : "—"}</dd></div><div><dt>Dias incluídos</dt><dd>${days.length}</dd></div></dl><p class="section-note">${esc(r.reason)} A evolução diária abaixo mantém todos os dias da campanha.</p></div>`,
   );
 }
 function dashboard() {
@@ -207,8 +227,11 @@ function dashboard() {
     investment = t.spend + t.cogs + expenses,
     net = t.profit - expenses,
     progress = investment ? Math.min(100, (t.revenue / investment) * 100) : 0;
+  const monthlySubscriptions = data.expenseSummary?.monthlySubscriptionsEur ?? data.expenses
+    .filter((expense) => expense.type === "Subscription" && (!expense.status || expense.status === "active"))
+    .reduce((sum, expense) => sum + expense.amount / (expense.frequency === "Yearly" ? 12 : 1), 0);
   const chartTools = `<div class="chart-tools">${periodControls(true)}${button("refresh", "Atualizar", "chart-refresh")}</div>`;
-  return `${kpis(t)}<div class="overview-grid">${card(`Profit acumulado ${chartTools}`, chart(data.campaigns), "chart-panel")}${card("Break-even do negócio", t.incomplete ? '<p class="empty-state">Break-even por confirmar: faltam valores no histórico. Consulta os avisos abaixo.</p>' : `<dl class="summary"><div><dt>Investimento total</dt><dd>${money(investment)}</dd></div><div><dt>Despesas operacionais</dt><dd>${money(expenses)}</dd></div><div><dt>Profit líquido</dt><dd>${profit(net)}</dd></div><div><dt>Falta recuperar</dt><dd>${money(Math.max(0, -net))}</dd></div></dl><div class="progress-row"><progress max="100" value="${progress}"></progress><b>${progress.toFixed(1)}%</b></div><div class="callout"><b>${net >= 0 ? "Break-even atingido" : "A recuperar investimento"}</b><p>${net >= 0 ? "A receita cobre todos os custos do período." : `Faltam ${money(-net)} para atingir o break-even.`}</p></div>`, "break-even-panel")}</div>${card(`Campanhas recentes ${data.readOnly ? '<a class="button" href="/campaigns">Ver campanhas</a>' : '<a class="accent button" href="/campaigns?demo=1&new=1">+ Nova campanha</a>'}`, table(["Produto / Campanha", "Início", "Status", "Ad Spend", "Revenue", "COGS", "Profit", "ROAS", "Decisão 3 dias"], campaignRows()), "data-panel campaigns-table")}`;
+  return `${kpis(t, false, monthlySubscriptions)}<div class="overview-grid">${card(`Profit acumulado ${chartTools}`, chart(data.campaigns), "chart-panel")}${card("Break-even do negócio", t.incomplete ? '<p class="empty-state">Break-even por confirmar: faltam valores no histórico. Consulta os avisos abaixo.</p>' : `<dl class="summary"><div><dt>Investimento total</dt><dd>${money(investment)}</dd></div><div><dt>Despesas operacionais</dt><dd>${money(expenses)}</dd></div><div><dt>Profit líquido</dt><dd>${profit(net)}</dd></div><div><dt>Falta recuperar</dt><dd>${money(Math.max(0, -net))}</dd></div></dl><div class="progress-row"><progress max="100" value="${progress}"></progress><b>${progress.toFixed(1)}%</b></div><div class="callout"><b>${net >= 0 ? "Break-even atingido" : "A recuperar investimento"}</b><p>${net >= 0 ? "A receita cobre todos os custos do período." : `Faltam ${money(-net)} para atingir o break-even.`}</p></div>`, "break-even-panel")}</div>${card(`Campanhas recentes ${data.readOnly ? '<a class="button" href="/campaigns">Ver campanhas</a>' : '<a class="accent button" href="/campaigns?demo=1&new=1">+ Nova campanha</a>'}`, table(["Produto / Campanha", "Início", "Status", "Ad Spend", "Revenue", "COGS", "Profit", "ROAS", "Decisão 3 dias"], campaignRows()), "data-panel campaigns-table")}`;
 }
 function orderTable(c: Campaign, compact = false) {
   const orders = c.orders.filter((o) => o.date >= from && o.date <= to);
@@ -375,16 +398,36 @@ function campaigns() {
 }
 function expenses() {
   const filtered = data.expenses;
+  const transactions = data.expenseTransactions ?? [];
+  const expenseById = new Map(filtered.map((expense) => [expense.id, expense]));
   const monthly = data.expenses
       .filter(
         (e) =>
           e.type === "Subscription" && (!e.status || e.status === "active"),
       )
       .reduce((s, e) => s + e.amount / (e.frequency === "Yearly" ? 12 : 1), 0),
-    one = filtered
-      .filter((e) => e.type === "One-time")
-      .reduce((s, e) => s + e.amount, 0);
-  return `<div class="expense-summary">${card("Subscrições · equivalente mensal", `<div class="budget-value">${money(monthly)}</div><p class="muted">Todas as subscrições; valores anuais divididos por 12.</p>`)}${card("Investimento pontual acumulado", `<div class="budget-value">${money(one)}</div><p class="muted">Todas as despesas pontuais registadas.</p>`)}${card("Total acumulado", `<div class="budget-value">${money(filtered.reduce((s, e) => s + e.amount, 0))}</div><p class="muted">Todas as despesas registadas até hoje.</p>`)}</div>${card(
+    one = transactions
+      .filter((transaction) => expenseById.get(transaction.expenseId)?.type === "One-time")
+      .reduce((sum, transaction) => sum + transaction.amount, 0),
+    realized = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
+  const transactionHistory = card(
+    "Histórico de cobranças",
+    table(
+      ["Data", "Despesa", "Categoria", "Valor", "Origem"],
+      transactions.map((transaction) => {
+        const expense = expenseById.get(transaction.expenseId);
+        return row(
+          date(transaction.date),
+          `<b>${esc(expense?.name || "Despesa removida")}</b>`,
+          esc(expense?.category || "—"),
+          money(transaction.amount),
+          transaction.source === "automatic" ? "Automática" : "Manual",
+        );
+      }),
+    ),
+    "data-panel expense-history-table",
+  );
+  return `<div class="expense-summary">${card("Subscrições · equivalente mensal", `<div class="budget-value">${money(monthly)}</div><p class="muted">Todas as subscrições; valores anuais divididos por 12.</p>`)}${card("Investimento pontual acumulado", `<div class="budget-value">${money(one)}</div><p class="muted">Cobranças pontuais já registadas no histórico.</p>`)}${card("Total realizado", `<div class="budget-value">${money(realized)}</div><p class="muted">Todas as cobranças efetivamente registadas até hoje.</p>`)}</div>${card(
     "Despesas e Subscrições",
     table(
       [
@@ -419,13 +462,29 @@ function expenses() {
       ),
     ),
     "data-panel expenses-table",
-  )}`;
+  )}${transactionHistory}`;
+}
+function goals() {
+  const goals = data.goals ?? [];
+  const best = data.goalSummary?.bestDay ?? { date: null, revenueEur: 0 };
+  const next = data.goalSummary?.nextGoal ?? goals.find((goal) => goal.status === "active") ?? null;
+  const achieved = goals.filter((goal) => goal.status === "achieved").length;
+  const progress = next ? Math.min(100, (best.revenueEur / next.targetEur) * 100) : 100;
+  const milestones = goals.length
+    ? `<div class="goal-roadmap">${goals.map((goal, index) => {
+        const complete = goal.status === "achieved";
+        return `<article class="goal-milestone ${complete ? "achieved" : index === achieved ? "current" : "locked"}"><div class="goal-marker">${complete ? "✓" : index + 1}</div><div class="goal-card"><span>${complete ? "Objetivo alcançado" : index === achieved ? "Próximo objetivo" : "Próximo marco"}</span><strong>${money(goal.targetEur)} num dia</strong>${complete ? `<p>Alcançado a <b>${date(goal.achievedOn!)}</b> com ${money(goal.achievedValueEur ?? goal.targetEur)} de revenue.</p>` : `<p>${index === achieved ? `Faltam ${money(Math.max(0, goal.targetEur - best.revenueEur))} face ao teu melhor dia.` : "Fica disponível depois do marco anterior."}</p>`}</div></article>`;
+      }).join("")}</div>`
+    : '<p class="empty-state">Ainda não existem objetivos. Cria o teu primeiro marco de revenue diário.</p>';
+  return `<section class="goal-hero"><div><span>Melhor dia de revenue</span><strong>${money(best.revenueEur)}</strong><p>${best.date ? `Registado a ${date(best.date)}.` : "Ainda sem vendas registadas."}</p></div><div class="goal-next"><span>${next ? "A caminho do próximo marco" : "Todos os objetivos alcançados"}</span><strong>${next ? money(next.targetEur) : "Parabéns"}</strong><div class="goal-progress"><i style="width:${progress.toFixed(1)}%"></i></div><small>${progress.toFixed(0)}% concluído</small></div></section>${card("A tua evolução", milestones, "goals-panel")}`;
 }
 function render() {
   root.innerHTML =
     header() +
     (page === "dashboard"
       ? dashboard()
+      : page === "goals"
+        ? goals()
       : page === "campaigns"
         ? campaigns()
         : expenses());
@@ -448,7 +507,7 @@ function render() {
         `<ul class="data-notes">${warnings.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`,
       ),
     );
-  document.title = `${page === "dashboard" ? "Dashboard" : page === "campaigns" ? "Campanhas" : "Despesas"} — Cortex VPL Server`;
+  document.title = `${page === "dashboard" ? "Dashboard" : page === "goals" ? "Objetivos" : page === "campaigns" ? "Campanhas" : "Despesas"} — Cortex VPL Server`;
 }
 function toast(message: string) {
   document.querySelector("#cortex-toast")!.textContent = message;
@@ -802,6 +861,30 @@ function expenseForm(e?: Expense) {
   select.onchange = toggle;
   toggle();
 }
+function goalForm() {
+  modal(
+    "Novo Objetivo",
+    field(
+      "Revenue num único dia (€)",
+      "target",
+      "",
+      "number",
+      'required min="1" max="100000000" step=".01" placeholder="Ex.: 5000"',
+    ),
+    async (form) => {
+      const target = Number(form.get("target"));
+      if (!Number.isFinite(target) || target <= 0) return false;
+      await apiRequest("/api/goals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_eur: target }),
+      });
+      toast("Objetivo criado com sucesso.");
+      await load();
+      return true;
+    },
+  );
+}
 document.addEventListener("click", (event) => {
   const target = event.target as Node;
   document
@@ -871,6 +954,7 @@ root.addEventListener("click", async (e) => {
     render();
   }
   if (action === "new-expense") expenseForm();
+  if (action === "new-goal") goalForm();
   if (action === "edit-expense")
     expenseForm(data.expenses.find((e) => e.id === id));
   if (action === "deactivate-expense") {

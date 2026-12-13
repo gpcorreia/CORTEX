@@ -7,9 +7,10 @@ import { getOrdersfromShopify } from "../controllers/orders.controller.js";
 import { getCommerce } from "../controllers/commerce.controller.js";
 import { handleCampaignCreation, handleCampaignDeactivation, handleCampaingDailyStatus } from "../controllers/campaign.controller.js";
 import { getProducts, handleProductCreation } from "../controllers/product.controllers.js";
-import { handleExpenseCreation, handleGetAllExpenses } from "../controllers/expense.controller.js";
+import { handleExpenseCreation, handleExpenseDeactivation, handleExpenseTransactionSync, handleExpenseUpdate, handleGetAllExpenses } from "../controllers/expense.controller.js";
 import { handleSignup, handleLogin, handleLogout } from "../controllers/auth.controller.js";
 import { protectAdmin } from "../middlewares/auth.middleware.js";
+import { handleGetGoals, handleGoalCreation } from "../controllers/goal.controller.js";
 
 // settings/provider stay in the signature because createApp supplies the same
 // API-route factory dependencies used by the existing application routes.
@@ -26,12 +27,26 @@ export function apiRoutes(
   router.post("/signup", handleSignup);
   router.post("/login", handleLogin);
   router.post("/logout", handleLogout);
+
+  // Public liveness endpoint for the external Product Research agent.
+  // Keep the response deliberately stable so the agent can verify transport
+  // without needing an admin session or depending on application internals.
+  router.get("/product-research/health", (_req, res) => {
+    res.status(200).json({ status: 200 });
+  });
+
+  router.get("/product-research/competitors-urls", controller.getCompetitorsUrls);
+  // Public ingestion endpoint for the external AI; payload validation stays in the controller.
+  router.post("/product-research/candidates", controller.receiveCandidates);
+
   router.use(protectAdmin);
 
 
   router.get("/status", controller.getStatus);
   router.get("/commerce", getCommerce);
   router.get("/research", controller.getResearch);
+  router.get("/product-research/candidates", controller.listCandidates);
+  router.post("/product-research/send-to-coach", controller.sendToCoach);
   router.get("/inputs/:id", controller.getInputs);
   router.post("/inputs/:id", controller.saveInputs);
   router.get("/shopify/orders", getOrdersfromShopify);
@@ -47,8 +62,18 @@ export function apiRoutes(
   
   // Expenses
   router.post("/expenses", handleExpenseCreation);
-  router.get("/expenses/getall", handleGetAllExpenses);
+  router.patch("/expenses/:id", handleExpenseUpdate);
+  router.patch("/expenses/:id/deactivate", handleExpenseDeactivation);
+  router.get("/expenses", handleGetAllExpenses);
+  router.post("/expenses/transactions/sync", handleExpenseTransactionSync);
 
+  // Goals
+  router.get("/goals", handleGetGoals);
+  router.post("/goals", handleGoalCreation);
+
+
+  // Product Research exclusions will be added as a separate authenticated
+  // integration route once the agent payload and storage contract are defined.
 
   return router;
 }

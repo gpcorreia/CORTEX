@@ -2,11 +2,17 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { adaptAnimation } from "./animation.js";
+import { adaptAnimation, MAX_ANIMATION_PIXELS } from "./animation.js";
 import { importGeneratedImage } from "../tools/images.js";
 import type { SelectedAsset } from "./branding.js";
 
-export interface BatchImage { path: string; source: string; width: number; height: number }
+export interface BatchImage {
+  path: string;
+  source: string;
+  outputTarget: string;
+  width: number;
+  height: number;
+}
 export interface BatchEdit { path: string; output: string | null; status: "completed" | "keep" | "pending" }
 
 // Animations expose only their first composited frame to the single agent request.
@@ -16,21 +22,43 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
   const images: BatchImage[] = [];
   const frames = new Map<string, BatchImage[]>();
   await mkdir(cache, { recursive: true });
+  const agentWork = path.join(project, ".media-work", path.basename(cache));
+  await mkdir(agentWork, { recursive: true });
   for (const asset of selection) {
     const source = path.resolve(project, asset.source);
     const bytes = await readFile(source);
     const meta = await sharp(bytes, { animated: true }).metadata();
+    const outputTarget = path.join(
+      agentWork,
+      "generated",
+      `${createHash("sha256").update(asset.path).digest("hex").slice(0, 24)}.webp`,
+    );
+    await mkdir(path.dirname(outputTarget), { recursive: true });
     if (!asset.animated) {
-      images.push({ path: asset.path, source, width: meta.width!, height: meta.height! });
+      images.push({
+        path: asset.path,
+        source,
+        outputTarget,
+        width: meta.width!,
+        height: meta.height!,
+      });
       continue;
     }
     const count = meta.pages ?? 1, width = meta.width!, height = meta.pageHeight ?? meta.height!;
-    if (width * height * count > 128_000_000) throw Error("Animação demasiado grande.");
+    if (width * height * count > MAX_ANIMATION_PIXELS)
+      throw Error(`Animação demasiado grande: ${asset.path} (${width}×${height}×${count} frames).`);
     const raw = await sharp(bytes, { page: 0, pages: 1 }).ensureAlpha().raw().toBuffer();
     const hash = createHash("sha256").update(raw).digest("hex");
-    const file = path.join(cache, `${hash}.webp`);
+    const file = path.join(agentWork, "frames", `${hash}.webp`);
+    await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, await sharp(raw, { raw: { width, height, channels: 4 } }).webp({ lossless: true }).toBuffer());
-    const entry = { path: `${asset.path}#0`, source: file, width, height };
+    const entry = {
+      path: `${asset.path}#0`,
+      source: file,
+      outputTarget,
+      width,
+      height,
+    };
     images.push(entry);
     frames.set(asset.path, Array.from({ length: count }, () => entry));
   }
@@ -62,7 +90,11 @@ export async function importBatchAsset(
     if (edit.status === "keep") await writeFile(destination, await readFile(entry.source));
     else {
       if (typeof edit.output !== "string" || !edit.output) throw Error("Ficheiro gerado em falta.");
-      await importImage(path.resolve(project, edit.output), destination, entry.source);
+      const generated = path.resolve(project, edit.output);
+      const assigned = path.resolve(entry.outputTarget);
+      if (generated !== assigned)
+        throw Error("A IA devolveu um ficheiro diferente do outputTarget autorizado.");
+      await importImage(generated, destination, entry.source, [path.dirname(assigned)]);
     }
   };
   if (asset.animated) {
@@ -73,7 +105,7 @@ export async function importBatchAsset(
           throw Error("A alteração não pertence a uma região estática da animação.");
         await importEntry(entries[0], destination);
         return true;
-      });
+      }, undefined, false, true);
   } else await importEntry(entries[0], target);
   asset.action = "both";
   asset.output = output;

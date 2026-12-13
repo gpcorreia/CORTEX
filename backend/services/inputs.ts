@@ -8,6 +8,7 @@ export interface CompetitorInput {
 export interface Inputs {
   competitors: CompetitorInput[];
   createBrand: boolean;
+  symbol?: boolean;
   sameProduct?: boolean;
   productImage: string | null;
   locale: string;
@@ -50,6 +51,8 @@ export function validateInputs(value: unknown): Inputs {
   });
   if (typeof v.createBrand !== "boolean")
     throw new Error("Escolhe a opção de branding.");
+  if (v.symbol !== undefined && typeof v.symbol !== "boolean")
+    throw new Error("Escolhe se a marca deve ter símbolo.");
   if (
     typeof v.locale !== "string" ||
     ![
@@ -124,6 +127,8 @@ export function validateInputs(value: unknown): Inputs {
   return {
     competitors,
     createBrand: v.createBrand,
+    // Saved records created before this option preserve the previous behaviour.
+    symbol: v.symbol === undefined ? true : v.symbol,
     ...(v.createBrand && v.sameProduct === true ? { sameProduct: true } : {}),
     productImage,
     locale: v.locale,

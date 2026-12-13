@@ -12,6 +12,7 @@ export async function codexTask(
   writable: boolean,
   progress: (message: string) => void = () => {},
 ) {
+  const timeoutMs = 10 * 60 * 1000;
   const auth = await cliStatus();
   if (!auth.subscriptionReady) throw new Error(auth.message);
   const executable = await findCodex();
@@ -48,10 +49,23 @@ export async function codexTask(
       );
       let buffer = "",
         last = "",
-        error = "",
+        failed = false,
         usage: TokenUsage | null = null;
+      let settled = false;
+      const timeout = setTimeout(() => {
+        settled = true;
+        child.kill();
+        reject(new Error("A tarefa Codex excedeu o tempo limite de 10 minutos."));
+      }, timeoutMs);
+      const finish = (action: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        action();
+      };
       child.stdin.on("error", () => {});
       child.stdin.end(prompt);
+      child.stdout.setEncoding("utf8");
       child.stdout.on("data", (data) => {
         buffer += data.toString();
         const lines = buffer.split("\n");
@@ -64,7 +78,7 @@ export async function codexTask(
               event.item?.type === "agent_message"
             ) {
               last = String(event.item.text);
-              if (!last.trim().startsWith("{")) progress(last.slice(0, 500));
+              
             }
             if (event.type === "turn.completed" && event.usage) {
               usage = {
@@ -77,27 +91,32 @@ export async function codexTask(
                   (usage?.outputTokens ?? 0) + event.usage.output_tokens,
               };
             }
-            if (event.type === "error" || event.type === "turn.failed")
-              error = String(
-                event.message ?? event.error?.message ?? "Falha no Codex",
-              ).slice(0, 1500);
+            if (event.type === "turn.failed") failed = true;
           } catch {}
         }
       });
-      child.stderr.on("data", (data) => {
-        error = (error + data.toString()).slice(-2000);
-      });
-      child.on("error", reject);
-      child.on("close", () => {
+      child.stderr.resume();
+      child.on("error", () => finish(() => reject(new Error("Não foi possível iniciar o processo Codex."))));
+      child.on("close", (code, signal) => {
+        if (buffer.trim()) {
+          try {
+            const event = JSON.parse(buffer);
+            if (event.type === "item.completed" && event.item?.type === "agent_message")
+              last = String(event.item.text);
+          } catch { /* incomplete output is handled below */ }
+        }
+        if (failed || code !== 0) {
+          finish(() => reject(new Error("Falhou a tarefa Codex (" + (signal ?? code) + ").")));
+          return;
+        }
         try {
-          resolve({ result: JSON.parse(last), usage });
+          finish(() => resolve({ result: JSON.parse(last), usage }));
         } catch {
-          reject(
+          finish(() => reject(
             new Error(
-              error ||
-                "O Codex terminou sem resultado. Não foi gasto processamento em novas tentativas.",
+              "O Codex terminou sem resultado. Não foi gasto processamento em novas tentativas.",
             ),
-          );
+          ));
         }
       });
     },

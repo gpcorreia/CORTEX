@@ -16,6 +16,11 @@ export function requireSameOrigin(
   res: Response,
   next: NextFunction,
 ) {
+  // Public AI ingestion is server-to-server and does not require a browser Origin.
+  if (req.method === "POST" && /^\/api\/product-research\/candidates\/?$/i.test(req.path)) {
+    next();
+    return;
+  }
   if (!stateChangingMethods.has(req.method)) {
     next();
     return;

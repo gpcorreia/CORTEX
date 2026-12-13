@@ -1,14 +1,17 @@
+import { atomicWrite } from "./atomicWrite.js";
+import { logWorkflowEvent, writeRunParameters } from "./workflowRun.js";
 ﻿import { mkdir, readFile, writeFile, access, readdir } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { workspaceRoot, config } from "../config.js";
 import { readInputs, validateInputs, type Inputs } from "./inputs.js";
 import { convertProjectImagesToWebp } from "../tools/images.js";
+import { convertProjectVideosToGifs } from "../tools/videos.js";
 import { savePageCapture } from "./funnelCapture.js";
 import {
   discoverMedia,
   downloadMedia,
-  imageFormat,
+  mediaFormat,
   animationInfo,
   type DownloadedMedia,
 } from "./mediaCollector.js";
@@ -58,9 +61,12 @@ export async function persistJob(job: MediaJob, paths = jobPaths) {
     content = JSON.stringify(job, null, 2);
   const pending = (writes.get(file) ?? Promise.resolve())
     .catch(() => {})
-    .then(() => writeFile(file, content));
+    .then(() => atomicWrite(file, content));
   writes.set(file, pending);
   await pending;
+  if (job.projectPath) {
+    await logWorkflowEvent(job.projectPath, "download", job.status === "failed" ? "failed" : job.status === "awaiting_review" || job.status === "approved" ? "completed" : "progress", job.summary);
+  }
 }
 export async function getMediaJob(
   id: string,
@@ -214,6 +220,8 @@ export async function startDownload(
                 `${slug(name)}-${inputs.locale.toLowerCase()}`,
               );
         await structure(job.projectPath);
+        await writeRunParameters(job.projectPath, record.inputs);
+        await logWorkflowEvent(job.projectPath, "download", "started", "Download iniciado.");
         if (previous?.projectPath === job.projectPath) {
           for (const asset of previous.assets) {
             try {
@@ -300,8 +308,34 @@ export async function startDownload(
           }
         }
         job.summary =
-          "Download concluído. A converter imagens estáticas para WebP localmente, sem IA.";
+          "Download concluído. A converter imagens estáticas para WebP e vídeos para GIF localmente, sem IA.";
         await persistJob(job, paths);
+        const videoConversion = await convertProjectVideosToGifs(
+          job.projectPath,
+          job.assets,
+        );
+        for (const asset of job.assets) {
+          const converted = videoConversion.converted.find(
+            (item) => item.source === asset.original,
+          );
+          if (converted)
+            Object.assign(asset, {
+              original: converted.output,
+              downloadedOriginal: converted.archivedOriginal,
+              downloadedHash: converted.sourceHash,
+              hash: converted.hash,
+              format: "gif",
+              width: converted.width,
+              height: converted.height,
+              animated: true,
+              frameCount: converted.frameCount,
+            });
+        }
+        job.limitations.push(
+          ...videoConversion.failures.map(
+            (message) => "Conversão vídeo/GIF: " + message,
+          ),
+        );
         const conversion = await convertProjectImagesToWebp(job.projectPath);
         for (const asset of job.assets) {
           const converted = conversion.converted.find(
@@ -328,10 +362,11 @@ export async function startDownload(
         job.phase = "review";
         job.status = "awaiting_review";
         job.reviewVersion = (previous?.reviewVersion ?? 0) + 1;
-        job.summary = `${job.assets.length} imagens guardadas; ${conversion.converted.length} convertidas localmente para WebP; ${job.assets.filter((a) => a.animated).length} animações (GIF/WebP) preservadas.${job.limitations.length ? " " + job.limitations.length + " limitações; consulta os detalhes." : ""} Revê as pastas copy, apaga o que não queres e confirma o OK.`;
+        job.summary = `${job.assets.length} ficheiros de media guardados; ${conversion.converted.length} imagens convertidas localmente para WebP; ${videoConversion.converted.length} vídeos convertidos localmente para GIF até 5 MB; ${job.assets.filter((a) => a.animated).length} animações preservadas.${job.limitations.length ? " " + job.limitations.length + " limitações; consulta os detalhes." : ""} Revê as pastas copy, apaga o que não queres e confirma o OK.`;
       } catch (e) {
         job.status = "failed";
         job.summary = (e as Error).message;
+        if (job.projectPath) await logWorkflowEvent(job.projectPath, "download", "recovery-needed", job.summary);
       } finally {
         try {
           await persistJob(job, paths);
@@ -358,7 +393,7 @@ export async function approveMedia(id: string, paths = jobPaths) {
       if (!entry.isFile()) continue;
       const relative = `${page}/copy/${entry.name}`;
       const bytes = await readFile(path.join(directory, entry.name));
-      const format = imageFormat(bytes);
+      const format = mediaFormat(bytes);
       if (!format) continue;
       const digest = createHash("sha256").update(bytes).digest("hex");
       const known = original.get(relative);
@@ -383,11 +418,11 @@ export async function approveMedia(id: string, paths = jobPaths) {
   }
   if (!kept.length)
     throw new Error(
-      "Não há imagens nas pastas copy. Mantém pelo menos uma antes de confirmar.",
+      "Não há ficheiros de media nas pastas copy. Mantém pelo menos um antes de confirmar.",
     );
   job.assets = kept;
   job.status = "approved";
-  job.summary = `Revisão confirmada: ${kept.length} imagens/GIFs. A fase de IA será implementada depois.`;
+  job.summary = `Revisão confirmada: ${kept.length} imagens, animações ou vídeos. A fase de IA será implementada depois.`;
   await writeFile(
     path.join(job.projectPath, "content/manifest.json"),
     JSON.stringify(kept, null, 2),

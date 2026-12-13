@@ -4,6 +4,10 @@ import { competitorsFromProducts, type Product } from "../services/research.js";
 import { readInputs, saveInputs, validateInputs } from "../services/inputs.js";
 import { getMediaJob } from "../services/mediaJobs.js";
 import { isBrandBusy } from "../services/branding.js";
+import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearchCandidates } from "../repositories/product.repository.js";
+import { payloadHash, validateCandidatePayload } from "../services/productResearchCandidates.js";
+import { getCoachCandidates } from "../repositories/product.repository.js";
+import { sendToCoach } from "../services/sendToCoach.js";
 
 type ControllerRequest = Request<any>;
 const WORKFLOW_ID = /^[a-f0-9]{24}$/;
@@ -14,7 +18,7 @@ export class ProductResearchController {
   constructor(private readonly settings: typeof config, private readonly products: () => Promise<Product[]>) {}
 
   getStatus = (_req: ControllerRequest, res: Response) => {
-    res.json({ app: "ecomm-workspace", inputSchema: 5, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "sameProduct", "locale", "currency"] });
+    res.json({ app: "ecomm-workspace", inputSchema: 6, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "symbol", "sameProduct", "locale", "currency"] });
   };
 
   getResearch = async (_req: ControllerRequest, res: Response, next: NextFunction) => {
@@ -41,5 +45,48 @@ export class ProductResearchController {
       try { res.json(await saveInputs(this.settings.dataDir, product.id, validateInputs(req.body), product.name)); }
       catch (error) { res.status(400).json({ error: (error as Error).message }); }
     } catch (error) { next(error); }
+  };
+
+  getCompetitorsUrls = async (_req: ControllerRequest, res: Response, next: NextFunction) => {
+    try {
+      const competitorsUrls = await getCompetitorsUrls();
+      res.json({ competitorsUrls });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  receiveCandidates = async (req: ControllerRequest, res: Response, next: NextFunction) => {
+    try {
+      const payload = validateCandidatePayload(req.body);
+      const result = await ingestProductResearchCandidates(payload, payloadHash(payload));
+      res.status(200).json(result);
+    } catch (error) {
+      const typed = error as Error & { code?: string };
+      if (typed.code === "RUN_ID_CONFLICT") { res.status(409).json({ error: typed.message }); return; }
+      if (typed.message.includes("deve") || typed.message.includes("obrigatório") || typed.message.includes("inválido") || typed.message.includes("products")) { res.status(400).json({ error: typed.message }); return; }
+      next(error);
+    }
+  };
+
+  listCandidates = async (req: ControllerRequest, res: Response, next: NextFunction) => {
+    try {
+      const sort = String(req.query.sort ?? "recent");
+      if (!(["recent", "reach_asc", "reach_desc"] as string[]).includes(sort)) { res.status(400).json({ error: "Ordenação inválida." }); return; }
+      const date = req.query.date === undefined ? undefined : String(req.query.date);
+      if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { res.status(400).json({ error: "Data inválida." }); return; }
+      res.json({ candidates: await getProductResearchCandidates(sort as "recent" | "reach_asc" | "reach_desc", date) });
+    } catch (error) { next(error); }
+  };
+
+  sendToCoach = async (req: ControllerRequest, res: Response, next: NextFunction) => {
+    try {
+      const ids: unknown = req.body?.candidateIds;
+      if (!Array.isArray(ids) || !ids.length || ids.length>50 || ids.some(id=>typeof id!=="string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))) {
+        res.status(400).json({error:"Seleciona entre 1 e 50 produtos válidos."}); return;
+      }
+      const candidates = await getCoachCandidates([...new Set(ids as string[])]);
+      res.json(await sendToCoach(candidates));
+    } catch(error) { next(error); }
   };
 }

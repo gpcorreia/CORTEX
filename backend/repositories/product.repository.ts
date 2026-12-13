@@ -1,4 +1,5 @@
 import { supabase } from "../configs/supabase.js";
+import type { CandidateInput, CandidatePayload } from "../services/productResearchCandidates.js";
 
 type Product = {
   id: string;
@@ -139,3 +140,70 @@ export async function getProductsCostsByIds(
   if (error) throw new Error(`Erro ao buscar custos dos produtos: ${error.message}`);
   return (data ?? []) as ProductCostById[];
 }
+
+export async function getCompetitorsUrls(): Promise<string[]> {
+  const { data, error } = await supabase.from("product_research").select("competitor_url");
+  if (error) throw new Error(`Erro ao buscar URLs dos concorrentes: ${error.message}`);
+  return [...new Set((data ?? []).map(item => item.competitor_url)
+    .filter((url): url is string => typeof url === "string" && url.trim().length > 0))];
+}
+
+export async function getCoachCandidates(ids: string[]) {
+  const {data,error}=await supabase.from("product_research")
+    .select("id,name,competitor_url,meta_ads_library_url,ad_started_on,reach_value,market,summary,selection_reason,reach_scope")
+    .eq("origin","agent").eq("status","pending_review").in("id",ids);
+  if(error)throw Error(`Erro ao ler os produtos selecionados: ${error.message}`);
+  if(data?.length!==ids.length)throw Object.assign(Error("Um dos produtos selecionados não existe ou já não está pendente. Atualiza a lista."),{status:409});
+  return data;
+}
+
+export async function ingestProductResearchCandidates(payload: CandidatePayload, hash: string) {
+  const existing = await supabase.from("product_research").select("payload_hash").eq("run_id", payload.runId).limit(1);
+  if (existing.error) throw new Error(`Erro ao verificar pesquisa existente: ${existing.error.message}`);
+  if (existing.data?.length) {
+    if (existing.data[0].payload_hash !== hash) throw Object.assign(new Error("runId já foi usado com conteúdo diferente."), { code: "RUN_ID_CONFLICT" });
+    const previous = await supabase.from("product_research").select("id,name,competitor_url").eq("run_id", payload.runId);
+    if (previous.error) throw new Error(`Erro ao ler pesquisa existente: ${previous.error.message}`);
+    return { runId: payload.runId, receivedCount: payload.products.length, createdCount: previous.data?.length ?? 0, skippedCount: 0, created: previous.data ?? [], skipped: [] };
+  }
+  const normalized = payload.products.map(item => normalizeUrlForDb(item.competitorUrl));
+  const duplicateRows = normalized.length ? await supabase.from("product_research").select("normalized_competitor_url").in("normalized_competitor_url", normalized) : { data: [], error: null };
+  if (duplicateRows.error) throw new Error(`Erro ao verificar duplicados: ${duplicateRows.error.message}`);
+  const duplicateSet = new Set((duplicateRows.data ?? []).map(row => row.normalized_competitor_url));
+  const skipped = payload.products.filter((_, index) => duplicateSet.has(normalized[index])).map(item => ({ url: item.competitorUrl, reason: "duplicate_competitor_url" }));
+  const rows = payload.products.filter((_, index) => !duplicateSet.has(normalized[index])).map((item: CandidateInput, index) => ({
+    run_id: payload.runId, payload_hash: hash, researched_at: payload.researchedAt, ad_started_on: item.adStartedOn ? `${item.adStartedOn}T00:00:00.000Z` : null, origin: "agent", status: "pending_review", name: item.name, brand: item.brand, category: item.category,
+    product_name: item.name, canonical_product_url: item.competitorUrl, landing_page_url: item.salesPageUrl ?? item.competitorUrl, ad_url: item.metaAdsLibraryUrl ?? item.competitorUrl, ad_active: true, creative_format: "unknown", competitor_url: item.competitorUrl, normalized_competitor_url: normalized[index], advertorial_url: item.advertorialUrl, sales_page_url: item.salesPageUrl, meta_ads_library_url: item.metaAdsLibraryUrl, image_url: item.imageUrl, market: item.market, language: item.language,
+    price_amount: item.price?.amount ?? null, price_currency: item.price?.currency ?? null, ad_id: item.reach?.adId ?? "unknown", reach_value: item.reach?.value ?? null, reach_source_url: item.reach?.sourceUrl ?? null, reach_observed_at: item.reach?.observedAt ?? null, reach_period_start: item.reach?.periodStart ?? null, reach_period_end: item.reach?.periodEnd ?? null, reach_scope: item.reach?.scope ?? null, reach_ad_id: item.reach?.adId ?? null,
+    summary: item.summary, selection_reason: item.selectionReason, angles: item.angles, evidence: item.evidence,
+  }));
+  if (!rows.length) return { runId: payload.runId, receivedCount: payload.products.length, createdCount: 0, skippedCount: skipped.length, created: [], skipped };
+  const inserted = await supabase.from("product_research").insert(rows).select("id,name,competitor_url");
+  if (inserted.error) throw new Error(`Erro ao guardar candidatos: ${inserted.error.message}`);
+  return { runId: payload.runId, receivedCount: payload.products.length, createdCount: inserted.data?.length ?? 0, skippedCount: skipped.length, created: inserted.data ?? [], skipped };
+}
+
+export async function getProductResearchCandidates(sort: "recent" | "reach_asc" | "reach_desc" = "recent", date?: string) {
+  let query = supabase.from("product_research").select("*").eq("origin", "agent").eq("status", "pending_review");
+  if (date) {
+    const start = new Date(`${date}T00:00:00.000Z`);
+    const end = new Date(start.getTime() + 86400000);
+    query = query.gte("researched_at", start.toISOString()).lt("researched_at", end.toISOString());
+  }
+  if (sort === "reach_asc") query = query.order("reach_value", { ascending: true, nullsFirst: false });
+  else if (sort === "reach_desc") query = query.order("reach_value", { ascending: false, nullsFirst: false });
+  else query = query.order("researched_at", { ascending: false });
+  const { data, error } = await query;
+  if (error) throw new Error(`Erro ao listar candidatos: ${error.message}`);
+  return data ?? [];
+}
+
+function normalizeUrlForDb(value: string) {
+  const parsed = new URL(value);
+  parsed.hash = "";
+  for (const key of [...parsed.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$|msclkid$)/i.test(key)) parsed.searchParams.delete(key);
+  parsed.hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+  return parsed.href;
+}
+    

@@ -9,6 +9,7 @@ export type FrameEditor = (
   index: number,
   total: number,
 ) => Promise<boolean>;
+export const MAX_ANIMATION_PIXELS = 160_000_000;
 export interface StaticRegion {
   left: number;
   top: number;
@@ -33,6 +34,7 @@ export async function adaptAnimation(
   edit: FrameEditor,
   review?: AnimationReviewer,
   useAllEdits = false,
+  allowLocalizedOverlay = false,
 ) {
   const original = await readFile(source);
   const meta = await sharp(original, { animated: true }).metadata();
@@ -41,21 +43,21 @@ export async function adaptAnimation(
     height = meta.pageHeight ?? meta.height!;
   if (count < 2 || !["gif", "webp"].includes(meta.format!))
     throw Error("Animação GIF/WebP válida em falta.");
-  if (width * height * count > 128_000_000)
+  if (width * height * count > MAX_ANIMATION_PIXELS)
     throw Error(
       "Animação demasiado grande para processamento local nesta execução.",
     );
   const delay = Array.from({ length: count }, (_, i) => meta.delay?.[i] ?? 100);
   const loop = meta.loop ?? 1;
   await mkdir(workDir, { recursive: true });
-  const rawFrames: Buffer[] = [],
+  const rawHashes: string[] = [],
     frames: string[] = [];
   for (let index = 0; index < count; index++) {
     const raw = await sharp(original, { page: index, pages: 1 })
       .ensureAlpha()
       .raw()
       .toBuffer();
-    rawFrames.push(raw);
+    rawHashes.push(hash(raw));
     const frame = path.join(workDir, `frame-${index}.webp`);
     await writeFile(
       frame,
@@ -129,18 +131,23 @@ export async function adaptAnimation(
         region.top + region.height > height
       )
         throw Error("Zona de edição fora dos limites da animação.");
-      for (const frame of rawFrames.slice(1))
+      const firstRaw = await sharp(await readFile(frames[0]))
+        .ensureAlpha().raw().toBuffer();
+      for (const file of frames.slice(1)) {
+        const frame = await sharp(await readFile(file))
+          .ensureAlpha().raw().toBuffer();
         for (let y = region.top; y < region.top + region.height; y++) {
           const start = (y * width + region.left) * 4;
           if (
             !frame
               .subarray(start, start + region.width * 4)
-              .equals(rawFrames[0].subarray(start, start + region.width * 4))
+              .equals(firstRaw.subarray(start, start + region.width * 4))
           )
             throw Error(
               "A zona indicada move-se na animação. É necessário rever o plano antes de gerar imagens.",
             );
         }
+      }
     }
     await writeFile(planFile, JSON.stringify(plannedRegions));
   }
@@ -149,7 +156,8 @@ export async function adaptAnimation(
   let invariantMask: Uint8Array | null = null;
   let patch: Buffer | null = null;
   for (let index = 0; index < count; index++) {
-    const sourceRaw = rawFrames[index];
+    const sourceRaw = await sharp(await readFile(frames[index]))
+      .ensureAlpha().raw().toBuffer();
     if (index > 0 && invariantMask && patch) {
       const pixels = Buffer.from(sourceRaw);
       applyPatch(pixels, patch, invariantMask);
@@ -191,6 +199,10 @@ export async function adaptAnimation(
       const editedRaw = await sharp(result).ensureAlpha().raw().toBuffer();
       const mask = new Uint8Array(width * height);
       let changed = 0,
+        left = width,
+        top = height,
+        right = -1,
+        bottom = -1,
         invariant = true;
       for (let p = 0; p < mask.length; p++) {
         const x = p % width,
@@ -225,14 +237,28 @@ export async function adaptAnimation(
               )
             : 255;
           changed++;
+          left = Math.min(left, x);
+          top = Math.min(top, y);
+          right = Math.max(right, x);
+          bottom = Math.max(bottom, y);
         }
       }
       if (!changed)
         throw Error(
           "O frame editado não contém alterações; animação não marcada como concluída.",
         );
+      // Tiny corner wordmarks can sit over moving footage. Apply only their
+      // changed pixels to every frame, leaving all other animation untouched.
+      const localizedOverlay = allowLocalizedOverlay &&
+        changed <= mask.length * 0.01 &&
+        (right - left + 1) * (bottom - top + 1) <= mask.length * 0.02 &&
+        bottom < height * 0.2 &&
+        (left < width * 0.25 || right > width * 0.75);
+      if (localizedOverlay) invariant = true;
       // Reuse ONE edit only when every changed pixel is constant throughout the complete source animation.
-      for (const frame of rawFrames.slice(1)) {
+      for (const file of localizedOverlay ? [] : frames.slice(1)) {
+        const frame = await sharp(await readFile(file))
+          .ensureAlpha().raw().toBuffer();
         for (let p = 0; p < mask.length; p++)
           if (
             mask[p] &&
@@ -261,7 +287,7 @@ export async function adaptAnimation(
     }
   }
   if (
-    new Set(rawFrames.map(hash)).size > 1 &&
+    new Set(rawHashes).size > 1 &&
     new Set(editedFrames.map(hash)).size < 2
   )
     throw Error("A edição removeu o movimento da animação.");

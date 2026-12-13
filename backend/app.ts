@@ -1,5 +1,6 @@
 ﻿import express from "express";
-import { config } from "./config.js";
+import { config, workspaceRoot } from "./config.js";
+import path from "node:path";
 import { loadResearch, type Product } from "./services/research.js";
 import { apiRoutes } from "./routes/api.routes.js";
 import { pageRoutes } from "./routes/page.routes.js";
@@ -21,6 +22,13 @@ export function createApp(
   });
   app.use(requireSameOrigin);
   app.use(express.json({ limit: "8mb" }));
+  app.use(
+    "/assets/fonts/poppins",
+    express.static(
+      path.join(workspaceRoot, "node_modules/@fontsource/poppins/files"),
+      { immutable: true, maxAge: "1y", index: false },
+    ),
+  );
   app.use("/api", apiRoutes(settings, provider));
   app.use("/api", protectAdmin, workflowRoutes(provider));
   app.use("/api", protectAdmin, monitorRoutes(provider));

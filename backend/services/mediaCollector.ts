@@ -14,6 +14,7 @@ export interface Candidate {
   role: MediaRole;
   width: number;
   height: number;
+  kind?: "image" | "video";
 }
 export interface PageMedia {
   capture?: PageCapture;
@@ -60,8 +61,10 @@ export function originalImageUrl(source: string, base: string) {
   const url = new URL(source, base);
   if (!["http:", "https:"].includes(url.protocol)) return "";
   if (
-    url.hostname === "img.funnelish.com" &&
-    /\.(?:gif|webp|png|jpe?g|avif)$/i.test(url.pathname)
+    (url.hostname === "img.funnelish.com" &&
+      /\.(?:gif|webp|png|jpe?g|avif)$/i.test(url.pathname)) ||
+    (url.hostname === "videos.funnelish.com" &&
+      /\.(?:mp4|webm|mov)$/i.test(url.pathname))
   )
     url.search = "";
   return url.href;
@@ -150,11 +153,27 @@ export function imageFormat(bytes: Buffer): string | null {
     return "avif";
   return null;
 }
+export function mediaFormat(bytes: Buffer): string | null {
+  const image = imageFormat(bytes);
+  if (image) return image;
+  if (
+    bytes.length >= 12 &&
+    bytes.toString("ascii", 4, 8) === "ftyp" &&
+    /(?:mp4|iso|avc|dash|m4v)/i.test(bytes.toString("ascii", 8, 32))
+  )
+    return "mp4";
+  if (bytes.length >= 4 && bytes.toString("hex", 0, 4) === "1a45dfa3")
+    return "webm";
+  return null;
+}
 export function imageAllowed(candidate: Candidate) {
   return (
     candidate.width >= 120 &&
     candidate.height >= 100 &&
-    !/\.(?:svg|json|js|css|mp4|webm|mov|lottie)(?:[?#]|$)/i.test(candidate.url)
+    !/\.(?:svg|json|js|css|lottie)(?:[?#]|$)/i.test(candidate.url) &&
+    (candidate.kind === "video"
+      ? /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(candidate.url)
+      : !/\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(candidate.url))
   );
 }
 export async function discoverMedia(url: string): Promise<PageMedia> {
@@ -165,7 +184,7 @@ export async function discoverMedia(url: string): Promise<PageMedia> {
     });
     await page.route("**/*", (r) => {
       const type = r.request().resourceType();
-      return ["media", "font"].includes(type) ||
+      return type === "font" ||
         /google-analytics|googletagmanager|connect\.facebook\.net/.test(
           r.request().url(),
         )
@@ -180,6 +199,7 @@ export async function discoverMedia(url: string): Promise<PageMedia> {
         role: "product" | "section" | "review";
         width: number;
         height: number;
+        kind: "image" | "video";
       }[] = [];
       const ignored =
         /favicon|emoji|payment[-_ ]?icon|flag[-_ ]|trustbadge|loader|spinner|avatar|logo/i;
@@ -188,6 +208,7 @@ export async function discoverMedia(url: string): Promise<PageMedia> {
         source: string,
         width: number,
         height: number,
+        kind: "image" | "video" = "image",
       ) {
         if (
           !source ||
@@ -220,7 +241,7 @@ export async function discoverMedia(url: string): Promise<PageMedia> {
           : /product|gallery|carousel|slider/i.test(context)
             ? "product"
             : "section";
-        assets.push({ url: normalized, role, width, height });
+        assets.push({ url: normalized, role, width, height, kind });
       }
       for (const image of document.images) {
         const bounds = image.getBoundingClientRect();
@@ -271,6 +292,16 @@ export async function discoverMedia(url: string): Promise<PageMedia> {
             gallery ? Math.max(120, bounds.width) : bounds.width,
             gallery ? Math.max(100, bounds.height) : bounds.height,
           );
+      }
+      for (const video of document.querySelectorAll("video")) {
+        const bounds = video.getBoundingClientRect();
+        const source =
+          video.getAttribute("data-src") ||
+          video.getAttribute("src") ||
+          video.currentSrc ||
+          video.querySelector("source")?.getAttribute("src");
+        if (source)
+          append(video, source, bounds.width, bounds.height, "video");
       }
       // Large section backgrounds can be product/review media too; CSS files themselves are never saved.
       for (const node of document.querySelectorAll(
@@ -375,6 +406,7 @@ export async function downloadMedia(
       if (
         mime &&
         !mime.startsWith("image/") &&
+        !mime.startsWith("video/") &&
         !mime.startsWith("application/octet-stream") &&
         !mime.startsWith("binary/octet-stream")
       )
@@ -384,12 +416,13 @@ export async function downloadMedia(
       if (!response.body) throw new Error("Resposta vazia.");
       for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
         size += chunk.length;
-        if (size > 20 * 1024 * 1024)
-          throw new Error("Imagem superior a 20 MB.");
+        const limit = candidate.kind === "video" ? 100 : 20;
+        if (size > limit * 1024 * 1024)
+          throw new Error(`Ficheiro superior a ${limit} MB.`);
         chunks.push(chunk);
       }
       const bytes = Buffer.concat(chunks);
-      const format = imageFormat(bytes);
+      const format = mediaFormat(bytes);
       if (!format) throw new Error("Formato não suportado.");
       const hash = createHash("sha256").update(bytes).digest("hex");
       if (hashes.has(hash)) continue;
@@ -418,7 +451,7 @@ export async function downloadMedia(
         status: "downloaded",
       });
       onProgress(
-        `${assets.length} imagens guardadas · ${page === "content" ? "Sales Page" : "Advertorial"}`,
+        `${assets.length} ficheiros guardados · ${page === "content" ? "Sales Page" : "Advertorial"}`,
       );
     } catch (e) {
       failures.push(`${candidate.url}: ${(e as Error).message}`);

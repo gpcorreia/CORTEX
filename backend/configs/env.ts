@@ -16,6 +16,16 @@ function setting(name: string): string {
   }
 }
 export const env = {
+  get sheetsScriptUrl() { return setting("GOOGLE_SHEETS_SCRIPT_URL"); },
+  get sheetsScriptToken() { return setting("GOOGLE_SHEETS_SCRIPT_TOKEN"); },
+  get sheetsSpreadsheetId() { return setting("GOOGLE_SHEETS_SPREADSHEET_ID"); },
+  get sheetsTabName() { return setting("GOOGLE_SHEETS_TAB_NAME"); },
+  get sheetsClientEmail() { return setting("GOOGLE_SHEETS_CLIENT_EMAIL"); },
+  get sheetsPrivateKey() { return setting("GOOGLE_SHEETS_PRIVATE_KEY").replace(/\\n/g, "\n"); },
+  get adsAccountCurrency() { return setting("ADS_ACCOUNT_CURRENCY") || "EUR"; },
+  get adsAccountTimeZone() { return setting("ADS_ACCOUNT_TIMEZONE") || "Europe/Amsterdam"; },
+  get adsModelCacheVersion() { return setting("ADS_MODEL_CACHE_VERSION") || "configured-codex-v1"; },
+  get productResearchApiKey() { return setting("PRODUCT_RESEARCH_API_KEY"); },
   get supabaseUrl() {
     return setting("SUPABASE_URL");
   },
@@ -27,6 +37,12 @@ export const env = {
   },
   get shopifyToken() {
     return setting("SHOPIFY_ADMIN_ACCESS_TOKEN");
+  },
+  get shopifyClientId() {
+    return setting("SHOPIFY_CLIENT_ID");
+  },
+  get shopifyClientSecret() {
+    return setting("SHOPIFY_CLIENT_SECRET");
   },
   get shopifyVersion() {
     return setting("SHOPIFY_API_VERSION") || "2026-10";

@@ -57,6 +57,22 @@ export interface Expense {
   notes?: string;
   status?: string;
 }
+export interface ExpenseTransaction {
+  id: string;
+  expenseId: string;
+  date: string;
+  amount: number;
+  status: string;
+  source: string;
+}
+export interface Goal {
+  id: string;
+  metric: "daily_revenue";
+  targetEur: number;
+  status: "active" | "achieved";
+  achievedOn: string | null;
+  achievedValueEur: number | null;
+}
 export interface CortexData {
   campaigns: Campaign[];
   expenses: Expense[];
@@ -67,6 +83,16 @@ export interface CortexData {
   warnings?: string[];
   unattributedOrders?: Order[];
   expenseSchedule?: { expenseId: string; date: string; amount: number }[];
+  expenseTransactions?: ExpenseTransaction[];
+  expenseSummary?: {
+    monthlySubscriptionsEur: number;
+    realizedExpensesEur: number;
+  };
+  goals?: Goal[];
+  goalSummary?: {
+    bestDay: { date: string | null; revenueEur: number };
+    nextGoal: Goal | null;
+  };
   shopify?: { configured: boolean; apiVersion: string };
 }
 const campaign = (
@@ -182,8 +208,20 @@ async function api<T>(url: string): Promise<T> {
 }
 export const cortexData = {
   async load(): Promise<CortexData> {
-    if (new URLSearchParams(location.search).get("demo") !== "1")
-      return api<CortexData>("/api/commerce");
+    if (new URLSearchParams(location.search).get("demo") !== "1") {
+      const commerce = await api<CortexData>("/api/commerce");
+      if (location.pathname !== "/goals") return commerce;
+      const overview = await api<{
+        goals: Goal[];
+        bestDay: { date: string | null; revenueEur: number };
+        nextGoal: Goal | null;
+      }>("/api/goals");
+      return {
+        ...commerce,
+        goals: overview.goals,
+        goalSummary: { bestDay: overview.bestDay, nextGoal: overview.nextGoal },
+      };
+    }
     const raw = sessionStorage.getItem("cortex-demo-v1");
     return raw ? (JSON.parse(raw) as CortexData) : structuredClone(seed);
   },
@@ -242,6 +280,15 @@ export function shiftDate(date: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+/** Rolling window for reporting: use up to three available daily stats, including today. */
+export function recentDailyStats(c: Campaign, through: string, limit = 3): DailyStat[] {
+  return (c.daily ?? [])
+    .filter((stat) => stat.date <= through && stat.date >= c.start && stat.hasSpendRecord)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limit)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
 function legacyThreeDayDecision(c: Campaign, end: string, today: string) {
   const through = end >= today ? shiftDate(today, -1) : end,
     start = shiftDate(through, -2);
@@ -268,12 +315,8 @@ function legacyThreeDayDecision(c: Campaign, end: string, today: string) {
 }
 
 export function threeDayDecision(c: Campaign, end: string, today: string) {
-  const through = end >= today ? shiftDate(today, -1) : end;
-  const stats = (c.daily ?? [])
-    .filter((stat) => stat.date >= c.start && stat.date <= through && stat.hasSpendRecord)
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 3)
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const through = end;
+  const stats = recentDailyStats(c, through, 3);
   const from = stats[0]?.date ?? shiftDate(through, -2);
   const totalsForStats = stats.reduce(
     (total, stat) => ({
@@ -297,7 +340,9 @@ export function threeDayDecision(c: Campaign, end: string, today: string) {
     units: null,
   };
   let action: "KEEP" | "KILL" | "AGUARDAR" | "REVER" = "AGUARDAR";
-  let reason = "Sao necessarios 3 Daily Stats completos, com investimento registado.";
+  let reason = stats.length
+    ? "Resultados disponíveis; são necessários 3 Daily Stats completos para uma decisão KEEP/KILL."
+    : "Sem Daily Stats disponíveis para o período.";
 
   if (stats.length === 3) {
     if (metrics.incomplete || metrics.estimated) {
@@ -311,5 +356,5 @@ export function threeDayDecision(c: Campaign, end: string, today: string) {
     }
   }
 
-  return { action, reason, from, to: stats.at(-1)?.date ?? through, ...metrics };
+  return { action, reason, from, to: stats.at(-1)?.date ?? through, days: stats.length, ...metrics };
 }

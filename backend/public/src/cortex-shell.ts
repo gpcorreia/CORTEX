@@ -1,5 +1,6 @@
 const icons: Record<string, string> = {
   dashboard: '<path d="M4 20V10h4v10m4 0V4h4v16m4 0V7h2v13"/>',
+  goals: '<path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-5 6-6"/><path d="m16 6 2 2 3-3"/>',
   campaigns: '<path d="m4 10 15-6v16L4 14Zm0 0H2v4h2m3 1 2 7h4l-2-6"/>',
   expenses: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
   research: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
@@ -15,7 +16,7 @@ if (sidebar) {
     `<a href="${href}" ${location.pathname === href || ((href === "/workflows" || href === "/campaigns") && location.pathname.startsWith(href + "/")) ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${label}</span></a>`;
   sidebar.id = "cortex-navigation";
   sidebar.setAttribute("aria-label", "Navegação principal");
-  sidebar.innerHTML = `<div class="sidebar-heading"><a class="cortex-brand" href="/dashboard"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M24 9c-6-9-15-1-12 5-9 0-10 13-5 16-3 9 9 15 17 9V9Zm0 0c6-9 15-1 12 5 9 0 10 13 5 16 3 9-9 15-17 9"/><path d="M16 12v8l-5 4m5 10 3-6m13-16v8l5 4m-5 10-3-6M24 18h-5m5 15h5"/></svg><span>Cortex VPL Server<small>The Brain</small></span></a><button class="sidebar-close" type="button" aria-label="Fechar menu">×</button></div><nav><p>E-commerce</p>${link("/dashboard", "Dashboard", "dashboard")}${link("/campaigns", "Campanhas", "campaigns")}${link("/expenses", "Despesas", "expenses")}<p>Workspace</p>${link("/research", "Product Research", "research")}${link("/competitors", "Competitors", "competitors")}${link("/workflows", "Workflow", "workflow")}</nav><div class="sidebar-footer"><span><span class="online-dot"></span> Centro de operações</span><button class="sidebar-logout" type="button">Terminar sessão</button></div>`;
+  sidebar.innerHTML = `<div class="sidebar-heading"><a class="cortex-brand" href="/dashboard"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M24 9c-6-9-15-1-12 5-9 0-10 13-5 16-3 9 9 15 17 9V9Zm0 0c6-9 15-1 12 5 9 0 10 13 5 16 3 9-9 15-17 9"/><path d="M16 12v8l-5 4m5 10 3-6m13-16v8l5 4m-5 10-3-6M24 18h-5m5 15h5"/></svg><span>Cortex VPL Server<small>The Brain</small></span></a><button class="sidebar-close" type="button" aria-label="Fechar menu">×</button></div><nav><p>E-commerce</p>${link("/dashboard", "Dashboard", "dashboard")}${link("/goals", "Objetivos", "goals")}${link("/campaigns", "Campanhas", "campaigns")}${link("/expenses", "Despesas", "expenses")}<p>Workspace</p>${link("/research", "Product Research", "research")}${link("/competitors", "Competitors", "competitors")}${link("/workflows", "Workflow", "workflow")}</nav><div class="sidebar-footer"><span><span class="online-dot"></span> Centro de operações</span><button class="sidebar-logout" type="button">Terminar sessão</button></div>`;
 
   const mobileHeader = document.createElement("header");
   mobileHeader.className = "mobile-app-bar";

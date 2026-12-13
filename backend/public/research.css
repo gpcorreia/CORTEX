@@ -1,0 +1,50 @@
+.cortex .research-page { padding:28px 24px 48px; background:radial-gradient(ellipse at 32% 5%,#21103066,transparent 58%),#0e091a; }
+.research-page .research-header { gap:24px; align-items:center; margin-bottom:30px; }
+.research-page .research-header h1 { font-size:clamp(28px,2.4vw,40px); line-height:1.15; letter-spacing:-.035em; font-weight:750; }
+.research-page .research-header p { color:#c6a0ee; font-size:18px; letter-spacing:0; margin-top:7px; }
+.research-page .research-controls { align-items:center; gap:12px; flex-shrink:0; }
+.research-page .research-controls input { height:47px; font-size:15px; padding:10px 14px; border-color:#694187; background:linear-gradient(130deg,#23142f,#180e23); }
+.research-page .research-controls button { min-height:47px; border-radius:9px; }
+.research-page #agent-refresh { width:43px; padding:0; font-size:24px; background:#23152f; border-color:#5a3c70; color:#d5b9ef; }
+.research-page #agent-send { display:flex; align-items:center; justify-content:center; gap:6px; background:linear-gradient(110deg,#962aff,#6e14ef); border:1px solid #aa5cff; box-shadow:0 4px 18px #7814ee24; font-size:15px; padding:10px 18px; color:white; white-space:nowrap; }
+.research-page #agent-send svg { width:23px; height:23px; margin-right:5px; }
+.research-page #agent-send span { color:inherit; font-size:inherit; }
+.research-page #agent-send:disabled { opacity:.5; cursor:not-allowed; }
+.research-page #agent-notice:empty { display:none; }
+.research-page .discovery-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
+.research-page .discovery-card { padding:28px 16px 13px; border:1px solid #634179; border-radius:14px; background:linear-gradient(120deg,#24162f,#160e20); box-shadow:0 8px 26px #05010925; }
+.research-page .discovery-card.is-selected { border-color:#ad33ff; box-shadow:0 0 0 2px #a32aff,0 0 22px #8b24ef28; }
+.research-page .discovery-check { appearance:none; top:11px; left:15px; z-index:1; width:21px; height:21px; margin:0; border:1.5px solid #cdbdd8; border-radius:5px; background:#20132b; display:grid; place-content:center; }
+.research-page .discovery-check:checked { background:linear-gradient(135deg,#b446ff,#7621eb); border-color:#c680ff; }
+.research-page .discovery-check:checked::after { content:'✓'; color:white; font-size:16px; font-weight:800; line-height:1; }
+.research-page .discovery-check:focus-visible { outline:3px solid #d5abff; outline-offset:3px; }
+.research-page .discovery-top { display:grid; grid-template-columns:42% minmax(0,1fr); align-items:start; gap:14px; }
+.research-page .discovery-image { width:100%; height:auto; aspect-ratio:1; align-self:start; border-radius:11px; background:radial-gradient(circle at 50% 30%,#44314f,#2b1d37); border:1px solid #ffffff0d; }
+.research-page .discovery-image img { display:block; width:100%;height:100%;object-fit:cover; }
+.research-page .discovery-image>span { display:flex; align-items:center; flex-direction:column; gap:9px; color:#bba5cb; font-size:11px; }
+.research-page .discovery-image>span::before { content:'◇'; font-size:34px; color:#9276aa; }
+.research-page .discovery-info h2 { font-size:15px; line-height:1.25; font-weight:700; letter-spacing:-.02em; margin:0; }
+.research-page .discovery-info p { margin:5px 0 0; font-size:12px; line-height:1.3; color:#d6c9e2; }
+.research-page .discovery-flags { height:22px; display:flex; align-items:center; gap:9px; margin:7px 0; }
+.market-flag { display:inline-block; width:24px; height:16px; border-radius:3px; box-shadow:inset 0 0 0 1px #ffffff20; }
+.market-flag-nl { background:linear-gradient(#ae1c28 33.33%,#fff 33.33% 66.66%,#21468b 66.66%); }
+.market-flag-be { background:linear-gradient(90deg,#171717 33.33%,#fdda24 33.33% 66.66%,#ef3340 66.66%); }
+.research-page .discovery-reach { gap:7px; align-items:center; }
+.research-page .discovery-info small { font-size:11px;line-height:1.4; }
+.research-page .discovery-reach strong { font-size:25px;line-height:1.05;letter-spacing:-.025em; }
+.research-page .discovery-status { font-size:10px; padding:4px 8px; color:#b7f5bf; background:#184c25; }
+.research-page .discovery-duration { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:10px 0 9px; margin-top:10px; font-size:11px; line-height:1.3; color:#d4c6df; }
+.research-page .discovery-reason { padding:9px 10px; border-radius:7px; gap:9px; background:linear-gradient(110deg,#4b2d6466,#42265388); }
+.research-page .discovery-reason>span { font-size:22px; }
+.research-page .discovery-reason>div { min-width:0; }
+.research-page .discovery-reason b { font-size:12px; margin-bottom:3px; }
+.research-page .discovery-reason p { font-size:12px; line-height:1.35; min-height:32px; }
+.research-page .discovery-card footer { gap:8px; margin-top:10px; }
+.research-page .discovery-card footer a { font-size:11px; padding:6px 9px; border-radius:6px; border-color:#694580; background:#140b2144; line-height:1.2; }
+.research-page .discovery-card footer a:hover { background:#67329155; border-color:#c380ef; }
+.research-page .discovery-details { font-size:12px; padding:5px 0 5px 4px; }
+.research-page #agent-empty { padding:60px 20px; border:1px dashed #543469; border-radius:14px; text-align:center; color:#c2aad6; }
+@media(min-width:1650px) { .research-page .discovery-grid { grid-template-columns:repeat(3,minmax(0,1fr)); max-width:1600px; } }
+@media(max-width:1250px) { .research-page .discovery-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .research-page .research-header { flex-direction:column;align-items:flex-start; } }
+@media(max-width:680px) { .cortex .research-page { padding:22px 16px; } .research-page .research-header { margin-bottom:24px;gap:18px; } .research-page .research-header h1 { font-size:28px; } .research-page .research-header p { font-size:14px; } .research-page .research-controls { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 43px; gap:10px; } .research-page .research-controls label { grid-column:auto;min-width:0; } .research-page .research-controls input { width:100%;min-width:0; } .research-page #agent-send { grid-column:1/-1; } .research-page .discovery-grid { grid-template-columns:1fr;gap:16px; } .research-page .discovery-card { padding:28px 14px 13px; } }
+@media(prefers-reduced-motion:reduce) { .research-page * { transition:none; } }
