@@ -1,0 +1,38 @@
+{
+  "page": "upsell-purchase",
+  "reference_url": "https://www.louvidian.com/Template/Upsell-Checkout-1-1796731171272969",
+  "title": "Upsell-Purchase",
+  "bytes": 30761,
+  "sha256": "89f59969f7178f055354af4a311306719bb6beed50acd2f5389e8fabd8b9cf00",
+  "section_ids": [
+    "383733"
+  ],
+  "visible_markup_actions": [
+    "#yes-link-4615146",
+    "#no-link"
+  ],
+  "referenced_urls": [
+    "https://fonts.gstatic.com",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z11lFc-K.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1JlFc-K.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJbecmNE.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJfecg.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJnecmNE.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3-UBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3CUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3GUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3KUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3OUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3iUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3yUBA.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMawCUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMaxKUBGEe.woff2",
+    "https://img.funnelish.com",
+    "https://img.funnelish.com/58528/606884/1730331577-symbol.png?auto=webp&fit=bounds&width=40&height=40",
+    "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+    "https://pixel.wetracked.io/funnel/init.js",
+    "https://www.louvidian.com/core.min.css",
+    "https://www.louvidian.com/core.min.js"
+  ]
+}

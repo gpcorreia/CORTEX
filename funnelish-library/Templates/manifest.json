@@ -1,0 +1,44 @@
+[
+  {
+    "page": "advertorial",
+    "reference_url": "https://www.louvidian.com/Template/advertorial",
+    "title": "DESCRIBE_ADV_ARTICLE",
+    "bytes": 127784,
+    "sha256": "b8d8e461319545d2f3fcbaba1ec6b47115f85b32008f1d23c4e6edf5ab667088"
+  },
+  {
+    "page": "sales-page",
+    "reference_url": "https://www.louvidian.com/Template/SalesPage",
+    "title": "ProductName™ Product | Function/Promise + Pain-point solution - Realistic Time Frame!",
+    "bytes": 251701,
+    "sha256": "fa435b82db118e53b9163df1590273aa6013011d6e778f9446ca5594990f831c"
+  },
+  {
+    "page": "checkout",
+    "reference_url": "https://www.louvidian.com/Template/Checkout-1796731171238778",
+    "title": "Checkout",
+    "bytes": 133410,
+    "sha256": "4dd26fcdf5e36f17d34545be483d9e85ac1a2236c2d97890bbc1a0de1d7dadc6"
+  },
+  {
+    "page": "upsell-thank-you",
+    "reference_url": "https://www.louvidian.com/Template/upsell-thankyou-1796731171293857",
+    "title": "Thank you page 1",
+    "bytes": 27572,
+    "sha256": "405ea00a6fbaf1fc1f61187b1446ed8299f9279f0673162cc22e7a59f393dccb"
+  },
+  {
+    "page": "upsell-purchase",
+    "reference_url": "https://www.louvidian.com/Template/Upsell-Checkout-1-1796731171272969",
+    "title": "Upsell-Purchase",
+    "bytes": 30761,
+    "sha256": "89f59969f7178f055354af4a311306719bb6beed50acd2f5389e8fabd8b9cf00"
+  },
+  {
+    "page": "thank-you",
+    "reference_url": "https://www.louvidian.com/Template/thank-you-page1-1782411752924892-1796731171286737",
+    "title": "Thank you page",
+    "bytes": 26561,
+    "sha256": "4d5a5e1c20691cce71cd928485d08cbfdf1c53ee610f7b725b69c4e4e7d81c1d"
+  }
+]

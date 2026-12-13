@@ -8,4 +8,8 @@ Recebe configuração, identidade aprovada, links das duas páginas, o mapa dos 
 
 Traduz todos os blocos solicitados com identificadores estáveis, preservando significado, tom, estrutura e intensidade. Reutiliza traduções repetidas e termos da media. Separa substituições autorizadas de marca das afirmações factuais que precisam de confirmação. Não inventar conteúdo para lacunas.
 
-Entrega mapa original/tradução por página e secção, glossário, adaptações culturais/conversões e self-check. Regista omissões ou incompatibilidades fora da copy. Não construir páginas nem condensar claims silenciosamente para caber num template.
+Entrega mapa original/tradução por página e secção, glossário, adaptações culturais/conversões, self-check, proofreading nativo e relatório dos quatro passes de confiança: Match, Pay, Local e Proofread. A meta é uma experiência coerente, local, transparente e confiável, sem inventar provas. No proofreading, lista cada erro real com a linha original, o motivo e a linha corrigida; não reescreve linhas corretas nem transforma a revisão numa nova etapa de copywriting. Regista omissões ou incompatibilidades fora da copy. Não construir páginas nem condensar claims silenciosamente para caber num template.
+
+## Regra obrigatória de mobile
+
+No preview mobile, o título inicial do advertorial e todos os headlines devem ter no máximo cinco linhas renderizadas. Se excederem, encurtar apenas o título/headline, preservando pain point, emoção, foco e factos. Não intensificar claims sem validação; marcar com `*` qualquer formulação que precise de confirmação factual ou de compliance.
