@@ -18,7 +18,7 @@ export function pageRoutes(publicDir: string) {
   );
   router.get("/competitors", protectAdminPage, controller.competitors);
   router.get(
-    ["/dashboard", "/campaigns", "/campaigns/:id", "/expenses"],
+    ["/dashboard", "/goals", "/campaigns", "/campaigns/:id", "/expenses"],
     protectAdminPage,
     controller.cortex,
   );

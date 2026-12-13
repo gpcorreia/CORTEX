@@ -1,3 +1,4 @@
+import { atomicWrite } from "./atomicWrite.js";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -15,10 +16,13 @@ import {
 import {
   assetKey,
   localProjectFile,
-  renderPreview,
   validateBlock,
 } from "./funnelPreview.js";
+import { renderComposedPage } from "./templateComposition.js";
+import type { FinalPage } from "./templateComposition.js";
 import { buildTranslationContext } from "./translationContext.js";
+import { logWorkflowEvent } from "./workflowRun.js";
+import { compositionPrompt, validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
 
 export interface TranslationState {
   productId: string;
@@ -28,7 +32,7 @@ export interface TranslationState {
   notes: string[];
   pages: {
     competitor: number;
-    page: "advertorial" | "content";
+    page: FinalPage;
     output: string;
   }[];
   assets: Record<string, string>;
@@ -39,6 +43,14 @@ export interface TranslationState {
   updatedAt: string;
   approvedAt: string | null;
   previewHashes?: Record<string, string>;
+  competitors?: number[];
+}
+export interface ApprovedTranslationVersion {
+  productId: string;
+  fingerprint: string;
+  approvedAt: string;
+  pages: TranslationState["pages"];
+  previewHashes: Record<string, string>;
 }
 const starting = new Set<string>();
 const accesses = new Map<string, Promise<unknown>>();
@@ -80,7 +92,90 @@ const targetCountries: Record<string, string> = {
   "fi-FI": "Finland",
   "pl-PL": "Poland",
 };
+const targetCityExamples: Record<string, string> = {
+  "nl-NL": "Amsterdam, Rotterdam, Utrecht, Den Haag",
+  "nl-BE": "Antwerpen, Gent, Leuven, Brugge",
+  "en-GB": "London, Manchester, Birmingham, Leeds",
+  "en-US": "New York, Chicago, Austin, Seattle",
+  "en-CA": "Toronto, Vancouver, Ottawa, Calgary",
+  "en-AU": "Sydney, Melbourne, Brisbane, Perth",
+  "de-DE": "Berlin, Hamburg, München, Köln",
+  "de-AT": "Wien, Graz, Linz, Salzburg",
+  "de-CH": "Zürich, Bern, Basel, Luzern",
+  "fr-FR": "Paris, Lyon, Bordeaux, Lille",
+  "fr-BE": "Bruxelles, Liège, Namur, Mons",
+  "fr-CA": "Montréal, Québec, Laval, Gatineau",
+  "es-ES": "Madrid, Barcelona, Valencia, Sevilla",
+  "it-IT": "Roma, Milano, Torino, Bologna",
+  "pt-PT": "Lisboa, Porto, Braga, Coimbra",
+  "pt-BR": "São Paulo, Rio de Janeiro, Curitiba, Belo Horizonte",
+  "sv-SE": "Stockholm, Göteborg, Malmö, Uppsala",
+  "da-DK": "København, Aarhus, Odense, Aalborg",
+  "nb-NO": "Oslo, Bergen, Trondheim, Stavanger",
+  "fi-FI": "Helsinki, Tampere, Turku, Oulu",
+  "pl-PL": "Warszawa, Kraków, Wrocław, Gdańsk",
+};
 const key = (id: string) => "translation:" + id;
+
+async function ensureCompositionPlans(
+  id: string,
+  ctx: Awaited<ReturnType<typeof buildTranslationContext>>,
+  paths: JobPaths,
+  task: typeof codexTask,
+) {
+  const directory = path.join(ctx.project, "funil", "composition");
+  await mkdir(directory, { recursive: true });
+  for (const competitor of [...new Set(ctx.captured.map(page => page.competitor))]) {
+    const captures = ctx.captured.filter(page => page.competitor === competitor);
+    const file = path.join(directory, `competitor-${competitor}.json`);
+    try {
+      validateCompositionPlan(JSON.parse(await readFile(file, "utf8")), captures);
+      continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof Error)) throw error;
+    }
+    await mkdir(path.join(paths.root, "tmp/product-media-jobs", id, "composition"), { recursive: true });
+    const response = await task(
+      compositionPrompt(captures),
+      path.join(paths.root, "tmp/product-media-jobs", id, "composition"),
+      path.join(paths.root, "agents/references/composition-plan.schema.json"),
+      false,
+    );
+    const rawPlan = response.result as any;
+    if (!captures.some(page => page.page === "advertorial")) rawPlan.pages.advertorial = { sections: [] };
+    if (!captures.some(page => page.page === "content")) rawPlan.pages.content = { sections: [] };
+    const plan = validateCompositionPlan(rawPlan, captures);
+    await atomicWrite(file, JSON.stringify(plan, null, 2) + "\n");
+  }
+}
+/** Ads use the existing translation instructions and structured task adapter. */
+export async function translateAdsCopy(
+  root: string, cwd: string, locale: string, currency: string, brand: string,
+  blocks: { id: string; source: string; kind: string; role: string }[],
+  context: string, task: typeof codexTask = codexTask,
+) {
+  const [rules, template] = await Promise.all([
+    readFile(path.join(root, "agents/references/translation-prompt.md"), "utf8"),
+    readFile(path.join(root, "agents/prompts/03-translation-execution.md"), "utf8"),
+  ]);
+  const values: Record<string,string> = { LOCALE:locale, COUNTRY:targetCountries[locale]??locale,
+    TARGET_CITIES:targetCityExamples[locale]??locale, CURRENCY:currency, BRAND:brand, RULES:rules, BLOCKS:JSON.stringify(blocks) };
+  const prompt = template.replace(/\{\{([A-Z_]+)\}\}/g, (_m,k)=>values[k]??"") +
+    "\nOperation context (current user requirements): " + context;
+  const response = await task(prompt, cwd, path.join(root,"agents/references/site-translation.schema.json"), false);
+  const result: unknown = response.result;
+  if (!result || typeof result!=="object") throw Error("Resposta de tradução inválida.");
+  const output=result as {translations?:{id:string;text:string}[];issues?:{blocking:boolean;message:string}[]};
+  if(!Array.isArray(output.translations)||!Array.isArray(output.issues)||output.issues.some(i=>i.blocking))
+    throw Error("A tradução contém problemas de aplicabilidade ou resposta incompleta.");
+  const translated = new Map<string,string>();
+  for(const entry of output.translations) {
+    if(typeof entry.id!=="string"||typeof entry.text!=="string"||!entry.text.trim()||translated.has(entry.id)||!blocks.some(b=>b.id===entry.id))throw Error("Blocos de tradução inválidos ou duplicados.");
+    translated.set(entry.id,entry.text);
+  }
+  if(translated.size!==blocks.length)throw Error("Faltam blocos na tradução.");
+  return { translated, usage:response.usage };
+}
 const statePath = (id: string, paths: JobPaths) => {
   if (!/^[a-f0-9]{24}$/.test(id)) throw Error("Identificador inválido.");
   return path.join(path.dirname(paths.stateDir), "translations", id + ".json");
@@ -95,6 +190,12 @@ async function save(state: TranslationState, paths: JobPaths) {
     await writeFile(temp, content);
     await rename(temp, file);
   });
+  const media = await getMediaJob(state.productId, paths);
+  if (media?.projectPath) {
+    const event = state.status === "failed" ? "failed" : state.status === "completed" ? "completed" : state.status === "running" ? "started" : "progress";
+    void logWorkflowEvent(media.projectPath, "translation", event, state.message).catch(() => undefined);
+    if (state.status === "failed") void logWorkflowEvent(media.projectPath, "translation", "recovery-needed", state.message).catch(() => undefined);
+  }
 }
 export async function getTranslationState(
   id: string,
@@ -175,7 +276,9 @@ export async function translationInfo(id: string, paths = jobPaths) {
   let inputError = "",
     fingerprint = "";
   try {
-    fingerprint = (await buildTranslationContext(id, paths)).fingerprint;
+    fingerprint = (
+      await buildTranslationContext(id, paths, state?.competitors)
+    ).fingerprint;
   } catch (e) {
     inputError = (e as Error).message;
   }
@@ -211,18 +314,16 @@ export async function startTranslation(
   id: string,
   paths = jobPaths,
   task: typeof codexTask = codexTask,
+  competitors?: number[],
 ) {
   if (starting.has(id) || isAiWorkQueued(key(id)))
     throw Error("A tradução já está na fila ou em execução.");
   starting.add(id);
   try {
-    const ctx = await buildTranslationContext(id, paths),
+    let ctx = await buildTranslationContext(id, paths, competitors),
       previous = await getTranslationState(id, paths);
-    if (
-      previous?.fingerprint === ctx.fingerprint &&
-      ["awaiting_review", "completed"].includes(previous.status)
-    )
-      return previous;
+    await ensureCompositionPlans(id, ctx, paths, task);
+    ctx = await buildTranslationContext(id, paths, competitors);
     const rules = await readFile(
       path.join(paths.root, "agents/references/translation-prompt.md"),
       "utf8",
@@ -276,6 +377,10 @@ export async function startTranslation(
       usage: previous?.usage ?? null,
       updatedAt: new Date().toISOString(),
       approvedAt: null,
+      competitors:
+        competitors && competitors.length > 0
+          ? [...new Set(competitors)].sort((a, b) => a - b)
+          : undefined,
     };
     await save(state, paths);
     enqueueAiWork(key(id), async () => {
@@ -285,12 +390,19 @@ export async function startTranslation(
         const pending = [...unique].filter(([k]) => cache[k] === undefined);
         state.cachedBlocks = unique.size - pending.length;
         state.translatedBlocks = state.cachedBlocks;
+        // Keep each response small enough to contain one translation for every
+        // requested id. A character-only limit allowed very large batches with
+        // hundreds of blocks, which could produce a valid-looking but truncated
+        // JSON response and leave the whole session at 0 completed blocks.
+        const maxBatchChars = 8000;
+        const maxBatchBlocks = 40;
         while (pending.length) {
           const batch: typeof pending = [];
           let size = 0;
           while (
             pending.length &&
-            (size + pending[0][1].source.length <= 20000 || !batch.length)
+            batch.length < maxBatchBlocks &&
+            (size + pending[0][1].source.length <= maxBatchChars || !batch.length)
           ) {
             const item = pending.shift()!;
             batch.push(item);
@@ -308,6 +420,8 @@ export async function startTranslation(
           const values: Record<string, string> = {
             LOCALE: ctx.inputs.locale,
             COUNTRY: targetCountries[ctx.inputs.locale] ?? ctx.inputs.locale,
+            TARGET_CITIES:
+              targetCityExamples[ctx.inputs.locale] ?? ctx.inputs.locale,
             CURRENCY: ctx.inputs.currency,
             BRAND: ctx.brand?.brandName ?? "Manter a marca original",
             RULES: rules,
@@ -364,7 +478,7 @@ export async function startTranslation(
               invalid = true;
             }
           }
-          await writeFile(cacheFile, JSON.stringify(cache, null, 2));
+          await atomicWrite(cacheFile, JSON.stringify(cache, null, 2));
           await save(state, paths);
           if (invalid)
             throw Error(
@@ -372,7 +486,9 @@ export async function startTranslation(
             );
         }
         if (
-          (await buildTranslationContext(id, paths)).fingerprint !==
+          (
+            await buildTranslationContext(id, paths, state.competitors)
+          ).fingerprint !==
           state.fingerprint
         )
           throw Error("As fontes ou os parâmetros mudaram durante a tradução.");
@@ -408,6 +524,12 @@ async function makePreviews(
     state.notes.push(...p.capture.limitations);
     for (const ref of p.capture.media) {
       if (!ref.url) continue;
+      if(ref.url.startsWith("project:")) {
+        const relative=ref.url.slice(8);
+        try {await readFile(localProjectFile(ctx.project,relative));const key=assetKey(relative);state.assets[key]=relative;media[ref.id]=`/api/workflows/${id}/translation/assets/${key}`;}
+        catch{state.notes.push(`${p.page} · ${ref.id}: asset local em falta: ${relative}`);}
+        continue;
+      }
       if (/logo/i.test(ref.url) && ctx.brand?.approvedAt && ctx.brand.logo) {
         const logoId=assetKey(ctx.brand.logo);state.assets[logoId]=ctx.brand.logo;
         media[ref.id]=`/api/workflows/${id}/translation/assets/${logoId}`;
@@ -421,7 +543,7 @@ async function makePreviews(
         ),
       );
       if (!asset) {
-        if (ref.url) state.notes.push(`Imagem sem ficheiro local: ${ref.url}`);
+        if (ref.url) state.notes.push(`${p.page} · bloco ${ref.id}: imagem sem ficheiro local: ${ref.url}`);
         continue;
       }
       const selected = ctx.brand?.selection.find(
@@ -434,12 +556,17 @@ async function makePreviews(
         : asset.optimized ?? asset.original;
       if (!output) {
         state.notes.push(
-          `Imagem tratada externamente ou sem resultado local: ${ref.url}`,
+          `${p.page} · bloco ${ref.id}: imagem tratada externamente ou sem resultado local: ${ref.url}`,
         );
         continue;
       }
       const file = localProjectFile(ctx.project, output);
-      await readFile(file);
+      try {
+        await readFile(file);
+      } catch {
+        state.notes.push(`${p.page} · bloco ${ref.id}: imagem local em falta; espaço preservado: ${output}`);
+        continue;
+      }
       const assetId = assetKey(output);
       state.assets[assetId] = output;
       media[ref.id] = `/api/workflows/${id}/translation/assets/${assetId}`;
@@ -452,7 +579,7 @@ async function makePreviews(
     await mkdir(path.join(ctx.project, dir), { recursive: true });
     await writeFile(
       path.join(ctx.project, output),
-      renderPreview(p.capture, translations, ctx.inputs.locale, media),
+      p.fixed?p.capture.html:renderComposedPage(p.capture, translations, ctx.inputs.locale, media),
     );
     const translatedDir = path.join(
       ctx.project,
@@ -484,12 +611,8 @@ export async function approveTranslation(id: string, paths = jobPaths) {
   if (starting.has(id) || isAiWorkQueued(key(id)))
     throw Error("A tradução ainda está em execução.");
   const state = await getTranslationState(id, paths),
-    ctx = await buildTranslationContext(id, paths);
-  if (
-    !state ||
-    !["awaiting_review", "completed"].includes(state.status) ||
-    state.fingerprint !== ctx.fingerprint
-  )
+    ctx = await buildTranslationContext(id, paths, state?.competitors);
+  if (!state || state.status !== "awaiting_review" || state.fingerprint !== ctx.fingerprint)
     throw Error("Revê uma tradução atualizada antes de aprovar.");
   state.previewHashes = {};
   for (const page of state.pages)
@@ -501,7 +624,40 @@ export async function approveTranslation(id: string, paths = jobPaths) {
   state.status = "completed";
   state.approvedAt = new Date().toISOString();
   state.message =
-    "Tradução e revisão local aprovadas. Transferência para Funnelish por implementar.";
+    "Tradução e revisão local aprovadas.";
   await save(state, paths);
+  const media = await getMediaJob(id, paths);
+  if (!media?.projectPath) throw Error("Projeto do produto indisponível para aprovação.");
+  await atomicWrite(
+    path.join(media.projectPath, "funil", "approved-version.json"),
+    JSON.stringify({
+      productId: id,
+      fingerprint: state.fingerprint,
+      approvedAt: state.approvedAt,
+      pages: state.pages,
+      previewHashes: state.previewHashes,
+    } satisfies ApprovedTranslationVersion, null, 2) + "\n",
+  );
   return state;
+}
+
+export async function readApprovedTranslation(id: string, paths = jobPaths): Promise<ApprovedTranslationVersion> {
+  const state = await getTranslationState(id, paths);
+  if (!state || state.status !== "completed" || !state.approvedAt || !state.previewHashes)
+    throw Error("A versão da tradução ainda não foi aprovada.");
+  const ctx = await buildTranslationContext(id, paths, state.competitors);
+  if (state.fingerprint !== ctx.fingerprint || state.pages.length !== ctx.pages.length)
+    throw Error("A versão aprovada ficou desatualizada; é necessária nova revisão.");
+  for (const page of state.pages) {
+    const current = sha(await readFile(localProjectFile(ctx.project, page.output)));
+    if (current !== state.previewHashes[page.output])
+      throw Error("A versão aprovada foi alterada; é necessária nova revisão.");
+  }
+  return {
+    productId: id,
+    fingerprint: state.fingerprint,
+    approvedAt: state.approvedAt,
+    pages: state.pages,
+    previewHashes: state.previewHashes,
+  };
 }

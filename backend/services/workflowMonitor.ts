@@ -20,6 +20,9 @@ import {
   type BrandDependencies,
 } from "./branding.js";
 import { translationInfo } from "./siteTranslation.js";
+import { readFunnelInputs } from "./funnelInputs.js";
+import { getAdsState } from "./ads.service.js";
+import { adsAccountSettings } from "../configs/ads.js";
 export async function workflowView(id: string, paths = jobPaths) {
   const record = await readInputs(paths.inputsDir, id);
   if (!record) return null;
@@ -33,6 +36,8 @@ export async function workflowView(id: string, paths = jobPaths) {
   }
   const branding = record.inputs.createBrand === true;
   const translation = await translationInfo(id, paths);
+  const funnelInputs = await readFunnelInputs(id, paths);
+  const ads = await getAdsState(id, paths);
   const brandInputsChanged = Boolean(
     branding &&
     brand &&
@@ -90,6 +95,8 @@ export async function workflowView(id: string, paths = jobPaths) {
                 ? "running"
                 : brand?.status === "completed"
                   ? "completed"
+                  : brand?.status === "ready_for_media"
+                    ? "ready"
                   : ["failed", "needs_attention"].includes(brand?.status ?? "")
                     ? "needs_attention"
                     : media?.status === "approved"
@@ -130,11 +137,18 @@ export async function workflowView(id: string, paths = jobPaths) {
     },
     {
       id: 5,
-      name: "Funnelish",
-      status: "planned",
-      description: "Por implementar.",
+      name: "Funnels · parâmetros",
+      status: funnelInputs
+        ? "completed"
+        : media?.projectPath
+          ? "ready"
+          : "blocked",
+      description: funnelInputs
+        ? `Inputs do funil guardados em funil/inputs.json (${funnelInputs.savedAt}).`
+        : "Guardar nome, slug, preço do produto e preço riscado antes da montagem do funil.",
     },
   ];
+  stages.push({id:6,name:"Ads",status:ads?.status==="partial"?"needs_attention":ads?.status??(media?.projectPath?"ready":"blocked"),description:ads?"Geração de criativos, tradução e Excel Meta.":"Coloca os originais numerados e o Creative Strategy em ads/."});
   const status = inputError
     ? "needs_attention"
     : stages.some((s) => s.status === "running")
@@ -143,7 +157,7 @@ export async function workflowView(id: string, paths = jobPaths) {
         ? "pending_validation"
         : stages.some((s) => ["failed", "needs_attention"].includes(s.status))
           ? "needs_attention"
-          : stages[3].status === "completed"
+          : stages.every((stage) => ["completed", "skipped"].includes(stage.status))
             ? "awaiting_implementation"
             : "ready";
   let selectionCount = 0;
@@ -173,10 +187,8 @@ export async function workflowView(id: string, paths = jobPaths) {
         100,
     ),
     updatedAt:
-      translation.state?.updatedAt ||
-      brand?.updatedAt ||
-      media?.updatedAt ||
-      record.savedAt,
+      [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelInputs?.savedAt]
+        .filter((time): time is string => Boolean(time)).sort().pop() ?? record.savedAt,
     projectPath: media?.projectPath ?? null,
     createBrand: branding,
     locale: record.inputs.locale,
@@ -197,6 +209,9 @@ export async function workflowView(id: string, paths = jobPaths) {
     selectionCount,
     brand,
     translation,
+    funnelInputs,
+    ads,
+    adsAccount: adsAccountSettings(),
   };
 }
 export async function listWorkflows(paths = jobPaths) {

@@ -1,0 +1,176 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+
+const MAX_GIF_BYTES = 5 * 1024 * 1024;
+const ffmpegPath = createRequire(import.meta.url)("ffmpeg-static") as
+  | string
+  | null;
+const profiles = [
+  { width: 720, fps: 15, colours: 192, dither: 3 },
+  { width: 600, fps: 12, colours: 160, dither: 3 },
+  { width: 520, fps: 10, colours: 128, dither: 4 },
+  { width: 440, fps: 8, colours: 96, dither: 4 },
+  { width: 360, fps: 6, colours: 64, dither: 5 },
+];
+
+export interface VideoGifConversion {
+  source: string;
+  output: string;
+  archivedOriginal: string;
+  sourceHash: string;
+  hash: string;
+  width: number;
+  height: number;
+  frameCount: number;
+  size: number;
+}
+export interface VideoGifReport {
+  converted: VideoGifConversion[];
+  failures: string[];
+}
+
+function runFfmpeg(args: string[]) {
+  if (!ffmpegPath) throw Error("FFmpeg local não está disponível.");
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegPath, args, {
+      windowsHide: true,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let error = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      error = (error + chunk.toString()).slice(-6000);
+    });
+    child.once("error", reject);
+    child.once("close", (code: number | null) =>
+      code === 0
+        ? resolve()
+        : reject(Error(`FFmpeg terminou com código ${code}. ${error}`)),
+    );
+  });
+}
+
+export async function convertVideoToGif(
+  source: string,
+  destination: string,
+  maxBytes = MAX_GIF_BYTES,
+) {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "cortex-video-gif-"));
+  try {
+    let selected = "";
+    for (const [index, profile] of profiles.entries()) {
+      const output = path.join(temporary, `profile-${index}.gif`);
+      const filter =
+        `fps=${profile.fps},scale='min(${profile.width},iw)':-2:flags=lanczos,` +
+        `split[a][b];[a]palettegen=max_colors=${profile.colours}:stats_mode=diff[p];` +
+        `[b][p]paletteuse=dither=bayer:bayer_scale=${profile.dither}:diff_mode=rectangle`;
+      await runFfmpeg([
+        "-y",
+        "-i",
+        source,
+        "-an",
+        "-vf",
+        filter,
+        "-loop",
+        "0",
+        output,
+      ]);
+      if ((await stat(output)).size <= maxBytes) {
+        selected = output;
+        break;
+      }
+    }
+    if (!selected)
+      throw Error("Não foi possível comprimir o vídeo completo para menos de 5 MB.");
+    await mkdir(path.dirname(destination), { recursive: true });
+    await rename(selected, destination);
+    const bytes = await readFile(destination);
+    const metadata = await sharp(bytes, {
+      animated: true,
+      limitInputPixels: false,
+    }).metadata();
+    if (metadata.format !== "gif" || (metadata.pages ?? 1) < 2)
+      throw Error("O resultado não é um GIF animado válido.");
+    return {
+      bytes,
+      width: metadata.width!,
+      height: metadata.pageHeight ?? metadata.height!,
+      frameCount: metadata.pages!,
+    };
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+/** Converts only downloaded working videos; originals are archived byte-for-byte. */
+export async function convertProjectVideosToGifs(
+  project: string,
+  videos: { original: string; format: string }[],
+): Promise<VideoGifReport> {
+  const report: VideoGifReport = { converted: [], failures: [] };
+  for (const video of videos) {
+    if (!["mp4", "webm"].includes(video.format)) continue;
+    const relativeSource = video.original.replaceAll("\\", "/");
+    try {
+      if (!/^(?:advertorial|content)\/copy\/[a-z0-9_.()-]+$/i.test(relativeSource))
+        throw Error("Caminho de vídeo inválido.");
+      const source = path.resolve(project, relativeSource);
+      if (!source.startsWith(path.resolve(project) + path.sep))
+        throw Error("Vídeo fora do projeto.");
+      const sourceBytes = await readFile(source);
+      const parsed = path.parse(source);
+      const destination = path.join(parsed.dir, parsed.name + ".gif");
+      const result = await convertVideoToGif(source, destination);
+      const archive = path.join(
+        project,
+        "content/originals",
+        path.dirname(relativeSource),
+        path.basename(source),
+      );
+      await mkdir(path.dirname(archive), { recursive: true });
+      await writeFile(archive, sourceBytes, { flag: "wx" }).catch(async (error) => {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if (!(await readFile(archive)).equals(sourceBytes))
+          throw Error("Já existe um original diferente no arquivo.");
+      });
+      if (!(await readFile(source)).equals(sourceBytes))
+        throw Error("O vídeo mudou durante a conversão.");
+      await unlink(source);
+      const relativeOutput = path
+        .relative(project, destination)
+        .split(path.sep)
+        .join("/");
+      const relativeArchive = path
+        .relative(project, archive)
+        .split(path.sep)
+        .join("/");
+      report.converted.push({
+        source: relativeSource,
+        output: relativeOutput,
+        archivedOriginal: relativeArchive,
+        sourceHash: createHash("sha256").update(sourceBytes).digest("hex"),
+        hash: createHash("sha256").update(result.bytes).digest("hex"),
+        width: result.width,
+        height: result.height,
+        frameCount: result.frameCount,
+        size: result.bytes.length,
+      });
+    } catch (error) {
+      report.failures.push(`${relativeSource}: ${(error as Error).message}`);
+    }
+  }
+  return report;
+}

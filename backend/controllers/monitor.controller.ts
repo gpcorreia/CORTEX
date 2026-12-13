@@ -18,6 +18,7 @@ import {
   safeFile,
 } from "../services/branding.js";
 import type { Product } from "../services/research.js";
+import { saveFunnelInputs } from "../services/funnelInputs.js";
 
 type Handler = (id: string) => Promise<unknown>;
 
@@ -46,7 +47,10 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
   return {
     list: (async (_req, res, next) => {
       try {
-        res.json({ workflows: await listWorkflows() });
+        const workflows = await listWorkflows();
+        const approved = (await provider()).filter(p => p.approved);
+        for (const p of approved) if (!workflows.some(w => w.id === p.id)) workflows.push({ id: p.id, productName: p.name, status: "ready", progress: 0, currentStep: "1 · Parâmetros", locale: "", updatedAt: new Date().toISOString() } as typeof workflows[number]);
+        res.json({ workflows });
       } catch (error) {
         next(error);
       }
@@ -55,6 +59,8 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
       try {
         const view = await workflowView(req.params.id);
         if (!view) {
+          const product = (await provider()).find(p => p.id === req.params.id && p.approved);
+          if (product) { res.json({ id: product.id, productName: product.name, parametersPending: true }); return; }
           res.status(404).json({ error: "Workflow não encontrado." });
           return;
         }
@@ -149,6 +155,14 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
           true,
         );
         res.status(202).json(await workflowView(req.params.id));
+      } catch (error) {
+        res.status(409).json({ error: (error as Error).message });
+      }
+    }) as RequestHandler<any>,
+    saveFunnelInputs: (async (req, res) => {
+      try {
+        await saveFunnelInputs(req.params.id, req.body);
+        res.json(await workflowView(req.params.id));
       } catch (error) {
         res.status(409).json({ error: (error as Error).message });
       }

@@ -72,9 +72,15 @@ function inspectDocument() {
     "border-radius",
     "box-shadow",
     "opacity",
+    "visibility",
     "overflow",
+    "overflow-x",
+    "overflow-y",
     "object-fit",
     "object-position",
+    "aspect-ratio",
+    "transform",
+    "transform-origin",
     "flex-direction",
     "flex-wrap",
     "flex-grow",
@@ -83,10 +89,19 @@ function inspectDocument() {
     "justify-content",
     "align-items",
     "gap",
+    "row-gap",
+    "column-gap",
+    "grid-auto-flow",
+    "grid-auto-columns",
+    "grid-auto-rows",
     "grid-template-columns",
     "grid-template-rows",
+    "place-content",
+    "place-items",
     "vertical-align",
     "white-space",
+    "word-break",
+    "overflow-wrap",
   ];
   const root = document.body;
   properties.push(
@@ -171,6 +186,21 @@ const inline = new Set([
 // Temporary shop interfaces are not part of the page being reconstructed.
 // Keep normal calls to action, but remove drawers, consent UI and overlays.
 export const transientUiSelector = [
+  // The destination funnel already owns navigation and legal footer.
+  // Capturing these nodes made them reappear as ordinary page sections.
+  "header",
+  "nav",
+  "footer",
+  '[role="banner"]',
+  '[role="navigation"]',
+  '[role="contentinfo"]',
+  '[id*="navbar" i]',
+  '[id*="header" i]',
+  '[id*="footer" i]',
+  '[class*="navbar" i]',
+  '[class*="site-header" i]',
+  '[class*="site-footer" i]',
+  '[class*="page-footer" i]',
   'input[type="hidden"]',
   '[id*="onetrust" i]',
   '[id*="cookiebot" i]',
@@ -181,6 +211,10 @@ export const transientUiSelector = [
   '[class*="cookie-consent" i]',
   '[class*="consent-banner" i]',
   '[class*="newsletter-popup" i]',
+  '.toasts',
+  '.overlay-backdrop',
+  '[class*="overlay-content" i][aria-hidden="true"]',
+  '[class*="drawer" i][aria-hidden="true"]',
   'cart-drawer',
   'cart-notification',
   'kaching-cart',
@@ -198,6 +232,42 @@ export function stripTransientUi(document: Document) {
   document
     .querySelectorAll(transientUiSelector)
     .forEach((element) => element.remove());
+}
+
+/**
+ * Convert common Shopify/GemPages accordions to native HTML disclosure
+ * widgets before scripts and interaction code are removed. Native details
+ * keeps FAQ answers accessible and clickable in the generated page without
+ * copying competitor JavaScript.
+ */
+function normalizeAccordions(document: Document) {
+  for (const item of Array.from(
+    document.querySelectorAll(
+      '[class*="accordion-item" i], [data-funnel-accordion-item]',
+    ),
+  )) {
+    if (item.tagName === "DETAILS") continue;
+    const header = item.querySelector(
+      '[class*="accordion-item_header" i], [data-funnel-accordion-header]',
+    );
+    const body = item.querySelector(
+      '[class*="accordion-item_body-inner" i], [class*="accordion-item_body" i], [data-funnel-accordion-body]',
+    );
+    if (!header || !body) continue;
+    const details = document.createElement("details");
+    details.setAttribute("data-funnel-accordion-item", "true");
+    details.className = item.getAttribute("class") ?? "";
+    const summary = document.createElement("summary");
+    summary.setAttribute("data-funnel-accordion-header", "true");
+    summary.className = header.getAttribute("class") ?? "";
+    summary.innerHTML = header.innerHTML;
+    const answer = document.createElement("div");
+    answer.setAttribute("data-funnel-accordion-body", "true");
+    answer.className = body.getAttribute("class") ?? "";
+    answer.innerHTML = body.innerHTML;
+    details.append(summary, answer);
+    item.replaceWith(details);
+  }
 }
 
 export function sanitizeCapture(
@@ -226,6 +296,7 @@ export function sanitizeCapture(
     )
     .forEach((n) => n.remove());
   stripTransientUi(document);
+  normalizeAccordions(document);
   for (const element of Array.from(document.querySelectorAll("*"))) {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
@@ -369,7 +440,7 @@ export function sanitizeCapture(
     title: desktop.title,
     language: desktop.language,
     html: document.body.outerHTML,
-    css: `html,body{margin:0}img{max-width:100%}\n${cleanCss(desktop.css)}\n${mobile ? `@media(max-width:767px){${cleanCss(mobile.css)}}` : ""}`,
+    css: `html,body{margin:0}img{max-width:100%}\n${cleanCss(desktop.css)}\n${mobile ? `@media(max-width:767px){${cleanCss(mobile.css)}}` : ""}\n[data-funnel-accordion-header]{cursor:pointer;list-style:none}\n[data-funnel-accordion-header]::-webkit-details-marker{display:none}\n[data-funnel-accordion-body]{display:block!important;grid-template-rows:1fr!important;overflow:visible!important}`,
     blocks,
     media,
     limitations,

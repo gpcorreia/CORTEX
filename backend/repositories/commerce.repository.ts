@@ -7,6 +7,7 @@ type CommerceRows = {
   dailyStats: Record<string, unknown>[];
   stores: Record<string, unknown>[];
   expenses: Record<string, unknown>[];
+  expenseTransactions: Record<string, unknown>[];
 };
 
 function resultRows(
@@ -19,7 +20,7 @@ function resultRows(
 }
 
 export async function getCommerceRows(): Promise<CommerceRows> {
-  const [campaigns, products, orders, dailyStats, stores, expenses] =
+  const [campaigns, products, orders, dailyStats, stores, expenses, expenseTransactions] =
     await Promise.all([
       supabase.from("ec_campaigns").select("*"),
       supabase.from("ec_products").select("*"),
@@ -27,6 +28,7 @@ export async function getCommerceRows(): Promise<CommerceRows> {
       supabase.from("ec_campaign_daily_stats").select("*"),
       supabase.from("ec_stores").select("*"),
       supabase.from("ec_expenses").select("*"),
+      supabase.from("ec_expense_transactions").select("*"),
     ]);
 
   return {
@@ -36,5 +38,10 @@ export async function getCommerceRows(): Promise<CommerceRows> {
     dailyStats: resultRows(dailyStats.data, dailyStats.error, "daily stats"),
     stores: resultRows(stores.data, stores.error, "lojas"),
     expenses: resultRows(expenses.data, expenses.error, "despesas"),
+    expenseTransactions: resultRows(
+      expenseTransactions.data,
+      expenseTransactions.error,
+      "histórico de despesas",
+    ),
   };
 }

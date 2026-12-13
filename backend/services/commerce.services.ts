@@ -1,5 +1,10 @@
 import { shopifyStatus } from "../configs/shopify.js";
 import { getCommerceRows } from "../repositories/commerce.repository.js";
+import {
+  monthlySubscriptionCost,
+  transactionTotal,
+} from "./expense.services.js";
+import { syncExpenseTransactions } from "../repositories/expense.repository.js";
 
 type Row = Record<string, unknown>;
 
@@ -34,6 +39,8 @@ function expenseProvider(expense: Row) {
 }
 
 export async function getCommerceData() {
+  const asOf = new Date().toISOString().slice(0, 10);
+  await syncExpenseTransactions(asOf);
   const rows = await getCommerceRows();
   const productsById = new Map(rows.products.map((product) => [text(product.id), product]));
   const storesById = new Map(rows.stores.map((store) => [text(store.id), store]));
@@ -131,14 +138,40 @@ export async function getCommerceData() {
     status: text(expense.status),
   }));
 
+  const expenseTransactions = rows.expenseTransactions
+    .map((transaction) => ({
+      id: text(transaction.id),
+      expenseId: text(transaction.expense_id),
+      date: date(transaction.billing_date),
+      amount: number(transaction.amount_eur),
+      status: text(transaction.status),
+      source: text(transaction.source),
+    }))
+    .filter((transaction) => transaction.status === "recorded")
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const monthlySubscriptionsEur = monthlySubscriptionCost(
+    rows.expenses as Parameters<typeof monthlySubscriptionCost>[0],
+  );
+  const realizedExpensesEur = transactionTotal(
+    rows.expenseTransactions as Parameters<typeof transactionTotal>[0],
+  );
+
   return {
     campaigns,
     expenses,
     source: "supabase" as const,
     readOnly: true,
-    asOf: new Date().toISOString().slice(0, 10),
+    asOf,
     loadedAt: new Date().toISOString(),
     unattributedOrders,
+    expenseTransactions,
+    expenseSchedule: expenseTransactions.map((transaction) => ({
+      expenseId: transaction.expenseId,
+      date: transaction.date,
+      amount: transaction.amount,
+    })),
+    expenseSummary: { monthlySubscriptionsEur, realizedExpensesEur },
     shopify: shopifyStatus(),
   };
 }
