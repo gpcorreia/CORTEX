@@ -18,7 +18,7 @@ export interface PageCapture {
   visualVariants?: Record<string,string>;
   /** Compact visual evidence for editorial planning; never executable HTML. */
   visualContext?: Record<string,unknown>;
-  approvedFacts?: {sourceBrand?:string;productName:string;bundleText?:string;guaranteeDays?:number};
+  approvedFacts?: {sourceBrand?:string;productName:string;storeEmail?:string;bundleText?:string;guaranteeDays?:number};
   visualArchive?: string;
   responsive?: { mobileHtml: string; mobileCss: string };
   url: string;

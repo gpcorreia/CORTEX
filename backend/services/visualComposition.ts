@@ -497,12 +497,29 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
   return { doc: d, main, actions, sidebar };
 }
 
+/** Real company contact printed in the Library sales footer (the operating
+ *  entity behind every store); fixed pages only carry placeholders. */
+export function templateContact(html: string) {
+  const text = parseHTML(html).document.body?.textContent || "";
+  const address = text.match(/📍\s*([^\n📍]{6,80}?)\s*(?:\n|E-mail|$)/)?.[1]?.trim();
+  const email = (text.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []).find(
+    (e) => !/@STORE/i.test(e) && !/\.(png|jpe?g|webp|gif|svg)$/i.test(e),
+  );
+  return { address: address && !/^LOCATION$/.test(address) ? address : undefined, email };
+}
+
 function authorizedTemplateText(d: Document, p: CompositionProduct) {
+  // Zero amounts in the cart are template samples in dollars; show the store currency.
+  const zero =
+    p.currency === "EUR" || /€/.test(p.price || "") ? "€0,00" : p.currency === "GBP" || /£/.test(p.price || "") ? "£0.00" : "";
   const walker = d.createTreeWalker(d.body, 4);
   let n: Node | null;
   while ((n = walker.nextNode())) {
     if (n.parentElement?.closest("style,script")) continue;
     n.nodeValue = (n.nodeValue || "")
+      .replace(/\binfo@STORE(?:[ _]?NAME)?\.com\b/gi, (value) => p.storeEmail || value)
+      .replace(/(📍\s*)LOCATION\b/g, (value, pin) => (p.storeAddress ? pin + p.storeAddress : value))
+      .replace(/\$\s?0\b(?![.,]\d)/g, (value) => zero || value)
       .replace(/product[ _]?name/gi, () => p.productName)
       // Fixed pages label offers as "3 x Product™": the bare token is the name slot.
       .replace(/\bProduct(?=™)/g, () => p.productName)
@@ -1207,7 +1224,7 @@ const templatePlaceholders: [RegExp, string][] = [
   [/\bLOCATION\b/, "morada de exemplo"],
   [/\$\s?0\b/, "valor em dólares do template"],
 ];
-function templateLeftovers(d: Document) {
+function templateLeftovers(d: Document, storeEmail?: string) {
   const found = new Map<string, Set<string>>();
   const walker = d.createTreeWalker(d.body, 4);
   let n: Node | null;
@@ -1223,7 +1240,7 @@ function templateLeftovers(d: Document) {
     // Copy taken from the competitor must not keep the competitor's contact
     // address: customers would write to another shop.
     const email = text.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);
-    if (email && n.parentElement?.closest("[data-funnel-block],[data-funnel-text]")) {
+    if (email && !storeEmail && n.parentElement?.closest("[data-funnel-block],[data-funnel-text]")) {
       const label = "email de contacto do concorrente no texto copiado";
       if (!found.has(label)) found.set(label, new Set());
       found.get(label)!.add(email[0]);
@@ -1345,6 +1362,8 @@ export async function composeVisualPages(
 ): Promise<ComposedPage[]> {
   const stage = options.stage || "final";
   const pages: ComposedPage[] = [];
+  const contact = templateContact(templates.html.content || "");
+  p = { ...p, storeEmail: p.storeEmail || contact.email, storeAddress: p.storeAddress || contact.address };
   for (const competitor of scope)
     for (const page of [
       "advertorial",
@@ -1916,7 +1935,7 @@ export async function composeVisualPages(
       const title = combined.querySelector("head > title");
       if (stage === "final" && title && templatePlaceholders.some(([r]) => r.test(title.textContent || "")))
         title.textContent = p.productName;
-      const leftovers = stage === "final" ? templateLeftovers(combined) : [];
+      const leftovers = stage === "final" ? templateLeftovers(combined, p.storeEmail) : [];
       context.templateLeftovers = leftovers;
       pages.push({
         competitor,
@@ -1943,6 +1962,7 @@ export async function composeVisualPages(
                 approvedFacts: {
                   sourceBrand: p.sourceBrand,
                   productName: p.productName,
+                  storeEmail: p.storeEmail,
                   bundleText: p.bundleText,
                   guaranteeDays: p.guaranteeDays,
                 },
