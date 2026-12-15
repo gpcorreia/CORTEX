@@ -1182,7 +1182,7 @@ function templateLeftovers(d: Document) {
   const walker = d.createTreeWalker(d.body, 4);
   let n: Node | null;
   while ((n = walker.nextNode())) {
-    if (n.parentElement?.closest("style,script,[data-visual-layout=mobile]")) continue;
+    if (n.parentElement?.closest("style,script,[data-visual-layout=mobile],[data-hidden-template-sample]")) continue;
     const text = (n.nodeValue || "").replace(/\s+/g, " ").trim();
     if (!text) continue;
     for (const [pattern, label] of templatePlaceholders)
