@@ -500,6 +500,8 @@ function authorizedTemplateText(d: Document, p: CompositionProduct) {
     if (n.parentElement?.closest("style,script")) continue;
     n.nodeValue = (n.nodeValue || "")
       .replace(/product[ _]?name/gi, () => p.productName)
+      // Fixed pages label offers as "3 x Product™": the bare token is the name slot.
+      .replace(/\bProduct(?=™)/g, () => p.productName)
       .replace(/store[ _]?name/gi, (value) => p.storeName || value);
   }
 }
