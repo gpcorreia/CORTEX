@@ -142,9 +142,13 @@ export async function plannerCatalogue(root: string, templates: TemplateSet, pag
   for (const file of await readdir(exampleDir).catch(() => [] as string[])) {
     if (!file.endsWith(".json")) continue;
     const example = JSON.parse(await readFile(path.join(exampleDir, file), "utf8"));
-    examples.push({ product: example.product, operations: example.operations.filter((o: any) => o.page === page) });
+    examples.push({
+      product: example.product,
+      operations: example.operations.filter((o: any) => o.page === page),
+      lessons: (example.lessons || []).filter((l: any) => !l.page || l.page === page).map((l: any) => l.text),
+    });
     for (const [name, value] of Object.entries(example.components || {}) as any[])
-      learned[name] ||= value.fields || {};
+      if (Object.keys(value.fields || {}).length) learned[name] ||= value.fields;
   }
   const components = [];
   for (const [name, component] of Object.entries(catalogue) as [string, any][]) {
