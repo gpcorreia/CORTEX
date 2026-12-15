@@ -38,8 +38,19 @@ export async function normalizeTrademarkLogo(file: string) {
   const trademark = original.match(
     /<text\b([^>]*)>\s*(?:™|&#8482;|&#x2122;)\s*<\/text>/i,
   );
+  // A wordmark fully converted to outlines (™ included) does not depend on the
+  // viewer's installed fonts. Accept it when the ™ is declared accessibly and
+  // only tighten its canvas; the ™ position is then part of the drawn artwork.
+  const outlinedTrademark = !trademark && /<path\b/i.test(original) &&
+    /(?:aria-label\s*=\s*["'][^"']*™|<title>[^<]*™)/i.test(original);
+  if (viewBox && outlinedTrademark) {
+    const box = await alphaBounds(original), [minX, minY, w, h] = viewBox.slice(1).map(Number);
+    const sx = w / box.width, sy = h / box.height, pad = Math.max(1, h * 0.025);
+    await writeFile(file, original.replace(viewBox[0], `viewBox="${(minX + box.bounds.left * sx - pad).toFixed(2)} ${(minY + box.bounds.top * sy - pad).toFixed(2)} ${((box.bounds.right - box.bounds.left + 1) * sx + pad * 2).toFixed(2)} ${((box.bounds.bottom - box.bounds.top + 1) * sy + pad * 2).toFixed(2)}"`));
+    return;
+  }
   if (!viewBox || !trademark)
-    throw Error("O logo tem de conter viewBox e o símbolo ™ como texto SVG.");
+    throw Error("O logo tem de conter viewBox e o símbolo ™ como texto SVG (ou em contornos, declarado no aria-label/title).");
   const minX = Number(viewBox[1]),
     minY = Number(viewBox[2]),
     boxWidth = Number(viewBox[3]),

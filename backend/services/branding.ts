@@ -227,6 +227,15 @@ async function manualBrandReference(project: string) {
   }
   throw Error("Coloca uma imagem estática de referência na pasta brand antes de criar o logo e as bundles.");
 }
+/** Deterministic check before human approval: the funnel templates place the
+ * logo on white navbars and reuse its colour behind white button text. */
+async function logoContrastNote(project: string, logo: string) {
+  const fills = [...(await readFile(safeFile(project, logo), "utf8")).matchAll(/(?:fill|stroke)=["'](#[a-fA-F0-9]{3,6})["']/g)].map((m) => m[1]);
+  const unreadable = fills.filter((c) => !readableOnWhite(c));
+  return fills.length && unreadable.length === fills.length
+    ? `Atenção: o logo usa só cores sem contraste em fundo branco (${[...new Set(unreadable)].join(", ")}); ficaria invisível na navbar dos templates. Recria o branding antes de aprovar.`
+    : "";
+}
 export async function reviewBrandDraft(id: string, paths = jobPaths) {
   return serializedAction(id, async () => {
     const state = await getBrandState(id, paths);
@@ -257,6 +266,8 @@ export async function reviewBrandDraft(id: string, paths = jobPaths) {
         state.revision,
       );
     state.qualityWarning = false;
+    const contrast = await logoContrastNote(media.projectPath, state.logo);
+    if (contrast) state.notes = [...(state.notes || []), contrast];
     state.status = "awaiting_approval";
     state.message =
       "Logo, product master e bundles recuperados. Revê tudo antes de iniciar Media.";
@@ -500,12 +511,8 @@ async function prepareBrandPreviewInternal(
         state.revision,
       );
       state.notes = Array.isArray(response.result.notes) ? response.result.notes : [];
-      // Deterministic check before human approval: the funnel templates place the
-      // logo on white navbars and reuse its colour behind white button text.
-      const logoFills = [...(await readFile(safeFile(media.projectPath!, logo), "utf8")).matchAll(/(?:fill|stroke)=["'](#[a-fA-F0-9]{3,6})["']/g)].map((m) => m[1]);
-      const unreadable = logoFills.filter((c) => !readableOnWhite(c));
-      if (logoFills.length && unreadable.length === logoFills.length)
-        state.notes.push(`Atenção: o logo usa só cores sem contraste em fundo branco (${[...new Set(unreadable)].join(", ")}); ficaria invisível na navbar dos templates. Recria o branding antes de aprovar.`);
+      const contrast = await logoContrastNote(media.projectPath!, logo);
+      if (contrast) state.notes.push(contrast);
       state.status = "awaiting_approval";
       state.message = "Logo, product master e bundles prontos. Revê e aprova antes de iniciar Media.";
     } catch (error) {
