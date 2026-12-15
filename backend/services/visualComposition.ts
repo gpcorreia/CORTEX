@@ -464,6 +464,7 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
     )
       exclude(e, "Legal footer supplied by the Library template");
   }
+  let sidebar: string | undefined;
   if (page === "advertorial") {
     const byId = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
     for (const row of [...main.querySelectorAll(".section_row")]) {
@@ -485,12 +486,13 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
         ordered[1].n &&
         ordered[0].n.rect.width > ordered[1].n.rect.width * 1.5
       ) {
+        sidebar = ordered[1].e.getAttribute("data-visual-node") || undefined;
         exclude(ordered[1].e, "Sidebar supplied by the real Library component");
         (ordered[0].e as HTMLElement).style.width = "100%";
       }
     }
   }
-  return { doc: d, main, actions };
+  return { doc: d, main, actions, sidebar };
 }
 
 function authorizedTemplateText(d: Document, p: CompositionProduct) {
@@ -519,10 +521,11 @@ function fillHeroTrust(
   const testimonial = source.blocks.find(
     (b) =>
       b.kind === "html" &&
-      /^["“]/.test(plain(b.source)) &&
+      opensQuote(plain(b.source)) &&
       plain(b.source).length > 70,
   );
-  if (!p.heroReviewHtml && !testimonial) return;
+  // Without a real review the template's sample rating/count must not show.
+  if (!p.heroReviewHtml && !testimonial) return hideOptional(slot);
   const holder = d.createElement("div");
   holder.innerHTML = markup;
   const component = holder.firstElementChild!,
@@ -560,11 +563,96 @@ function fillHeroTrust(
   slot.replaceChildren(component);
 }
 
+/** Quotation marks used to open testimonials across our markets (incl. „ and «). */
+const opensQuote = (s: string) => /^["“”„«‹'‘]/.test(s);
+const priceText =
+  /^\s*(?:[-–]?\s*(?:[€$£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:kr|:-|€|eur|sek|nok|dkk|zł|kč|ft|chf|lei|\$|£))\s*){1,2}$/i;
+/** Hero facts read from the competitor's own hero, in DOM order. Never invented. */
+export interface SourceHero {
+  usps: TextBlock[];
+  price?: TextBlock;
+  cta?: TextBlock;
+  caption?: TextBlock;
+  discountPercent?: number;
+}
+function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
+  const element = (b: TextBlock) =>
+    region.querySelector(
+      b.textNode !== undefined
+        ? `[data-funnel-text~="${b.id}"]`
+        : `[data-funnel-block="${b.id}"]`,
+    );
+  const order = new Map([...region.querySelectorAll("*")].map((e, i) => [e, i]));
+  const located = blocks
+    .filter((b) => b.kind === "html")
+    .map((b) => ({ b, e: element(b) }))
+    .filter((x): x is { b: TextBlock; e: Element } => Boolean(x.e))
+    .sort((x, y) => order.get(x.e)! - order.get(y.e)!);
+  const isCta = (e: Element) =>
+    Boolean(e.closest('a.btn,a.btn-v2,button,[class*="btn" i],[role=button]'));
+  const headline = located.findIndex((x) => x.b.role === "headline");
+  const ctaIndex = located.findIndex((x, i) => i > headline && isCta(x.e));
+  const facts: SourceHero = { usps: [] };
+  for (const [i, { b, e }] of located.entries()) {
+    const text = plain(b.source);
+    if (i <= headline) continue;
+    if (!facts.price && priceText.test(text)) {
+      facts.price = b;
+      const numbers = (text.match(/\d[\d.,]*/g) || []).map((n) =>
+        Number(n.replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".")),
+      );
+      const struck = e.querySelector("s,del,strike") || e.closest("s,del,strike");
+      if (numbers.length === 2 && struck) {
+        const [low, high] = [Math.min(...numbers), Math.max(...numbers)];
+        if (high > low) facts.discountPercent = Math.round((1 - low / high) * 100);
+      }
+      continue;
+    }
+    if (ctaIndex >= 0 && i === ctaIndex) facts.cta = b;
+    else if (ctaIndex >= 0 && i === ctaIndex + 1 && !isCta(e) && text.length < 90)
+      facts.caption = b;
+    else if (
+      (ctaIndex < 0 || i < ctaIndex) &&
+      !opensQuote(text) &&
+      text.length >= 8 &&
+      text.length <= 140 &&
+      !isCta(e)
+    )
+      facts.usps.push(b);
+  }
+  // A percentage the competitor states itself (e.g. on the CTA) wins over arithmetic.
+  const stated = [facts.cta, facts.caption, ...located.map((x) => x.b)]
+    .map((b) => b && plain(b.source).match(/(?<!\d)(\d{1,2})\s?%/))
+    .find(Boolean);
+  if (facts.discountPercent && stated) facts.discountPercent = Number(stated[1]);
+  return facts;
+}
+/** Put a source text block into an existing template node, keeping its markup. */
+function fillFromBlock(target: Element, block: TextBlock) {
+  if (block.textNode !== undefined) {
+    target.textContent = block.source.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    target.setAttribute("data-funnel-text", block.id);
+    target.setAttribute("data-funnel-text-" + block.id, "0");
+  } else {
+    target.innerHTML = block.source;
+    target.setAttribute("data-funnel-block", block.id);
+  }
+}
+/** Hide an optional template element (sample scarcity/urgency/price) without data. */
+function hideOptional(e: Element | null | undefined) {
+  const wrapper = (e?.closest(".element-wrapper") || e) as HTMLElement | null;
+  if (wrapper) {
+    wrapper.style.display = "none";
+    wrapper.setAttribute("data-hidden-template-sample", "true");
+  }
+}
+
 function fillHero(
   hero: Element,
   p: CompositionProduct,
   source: PageCapture,
   typography: Record<string, string> = {},
+  facts: SourceHero = { usps: [] },
 ) {
   const sourceHeading = source.blocks.find(
     (b) => b.kind === "html" && b.role === "headline",
@@ -614,27 +702,55 @@ function fillHero(
       (e as HTMLElement).style.fontFamily = typography.uspFontFamily;
     if (p.heroUsps?.[i]) e.textContent = p.heroUsps[i];
     else {
-      const b = source.blocks.filter(
-        (b) => b.kind === "html" && b.role === "usp",
-      )[i];
+      // The competitor's own hero USPs (between headline and CTA) come first;
+      // ✔-prefixed lines elsewhere (e.g. a final offer box) are only a fallback.
+      const b =
+        facts.usps.length
+          ? facts.usps[i]
+          : source.blocks.filter(
+              (b) => b.kind === "html" && b.role === "usp",
+            )[i];
       if (b) {
-        e.innerHTML = b.source;
-        e.setAttribute("data-funnel-block", b.id);
+        fillFromBlock(e, b);
         for (const span of [...e.querySelectorAll("span")])
           if (/^[✔✓☑✅]$/.test(visibleText(span)))
             (span as HTMLElement).style.display = "none";
-      }
+      } else hideOptional(e);
     }
   });
+  // Template sample offer values are only kept when replaced by approved
+  // parameters or by the competitor's own hero facts; otherwise they are hidden.
   for (const e of leaves) {
     const t = (e.textContent || "").trim();
-    if (/^€\s*60[,.]00$/.test(t) && p.compareAtPrice)
-      e.textContent = p.compareAtPrice;
-    else if (/^€\s*29[,.]95$/.test(t) && p.price) e.textContent = p.price;
-    else if (t === "50% KORTING" && p.offerText) e.textContent = p.offerText;
-    else if (/BESTEL NU MET/.test(t) && p.ctaText) e.textContent = p.ctaText;
-    else if (/Actie eindigt/.test(t) && p.heroSubheadline)
-      e.textContent = p.heroSubheadline;
+    if (/^€\s*60[,.]00$/.test(t)) {
+      if (p.compareAtPrice) e.textContent = p.compareAtPrice;
+      else if (!p.price && facts.price) (e as HTMLElement).style.display = "none"; // source block carries both prices
+      else if (!p.price) hideOptional(e);
+    } else if (/^€\s*29[,.]95$/.test(t)) {
+      if (p.price) e.textContent = p.price;
+      else if (facts.price) fillFromBlock(e, facts.price);
+      else hideOptional(e);
+    } else if (t === "50% KORTING") {
+      if (p.offerText) e.textContent = p.offerText;
+      else if (!p.price && facts.discountPercent) e.textContent = facts.discountPercent + "% KORTING";
+      else if (!p.price) hideOptional(e);
+    } else if (/BESTEL NU MET/.test(t)) {
+      if (p.ctaText) e.textContent = p.ctaText;
+      else if (facts.cta) fillFromBlock(e, facts.cta);
+    } else if (/Actie eindigt/.test(t)) {
+      if (p.heroSubheadline) e.textContent = p.heroSubheadline;
+      else if (facts.caption) fillFromBlock(e, facts.caption);
+      else hideOptional(e);
+    }
+  }
+  // Sample stock level ("93% verkocht") is scarcity without a data source.
+  // Shown only with an explicit stockPercent parameter in run/product-profile.json.
+  for (const stock of [...hero.querySelectorAll(".stock-progress")]) {
+    if (!p.stockPercent) { hideOptional(stock); continue; }
+    const fill = stock.querySelector(".stock-fill") as HTMLElement | null,
+      label = stock.querySelector(".stock-label");
+    if (fill) fill.style.width = p.stockPercent + "%";
+    if (label) label.textContent = (label.textContent || "").replace(/\d+\s?%/, p.stockPercent + "%");
   }
   const image = hero.querySelector(".is-image-wrapper img");
   const sourceHero = source.media.find((m) => m.id === "visualHero")?.url;
@@ -651,7 +767,7 @@ function fillHero(
     // Optional gallery slots remain in the template. With one approved hero,
     // sample thumbnails are not product content and must stay hidden.
     const gallery = image.closest(".image-slider");
-    if (gallery && p.heroImage)
+    if (gallery)
       for (const e of [
         ...gallery.querySelectorAll(".is-thumbs-wrapper,.prev,.next"),
       ])
@@ -663,13 +779,18 @@ function fillHero(
   const sourceTestimonial = source.blocks.find(
     (b) =>
       b.kind === "html" &&
-      /^["“]/.test(plain(b.source)) &&
+      opensQuote(plain(b.source)) &&
       plain(b.source).length > 70,
   );
-  if (testimonial && sourceTestimonial) {
+  const alreadyShown = sourceTestimonial && hero.ownerDocument.querySelector(
+    `[data-component-field="review"][data-funnel-block="${sourceTestimonial.id}"]`,
+  );
+  if (testimonial && sourceTestimonial && alreadyShown)
+    hideOptional(testimonial.closest(".container-wrapper") || testimonial); // no duplicate quote
+  else if (testimonial && sourceTestimonial) {
     testimonial.innerHTML = sourceTestimonial.source;
     testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
-  }
+  } else if (testimonial) hideOptional(testimonial.closest(".container-wrapper") || testimonial);
 }
 
 /** Use the Library's real benefit components, never a hand-written replica. */
@@ -793,6 +914,34 @@ function fillFeatureComponents(
     if (picture) {
       picture.setAttribute("src", image.getAttribute("src") || "");
       picture.setAttribute("alt", image.getAttribute("alt") || "");
+    }
+    // CTA text and the caption under it come from the source section. Template
+    // sample urgency/scarcity ("eindigt vanavond 23:59", "nog maar 5 stuks")
+    // has no data source and is removed when the competitor has no equivalent.
+    const transplant = (to: Element, from: Element) => {
+      to.innerHTML = from.innerHTML;
+      for (const a of [...from.attributes])
+        if (a.name.startsWith("data-funnel-")) to.setAttribute(a.name, a.value);
+    };
+    const sourceButton = buttons[buttons.length - 1];
+    const templateButton = target.querySelector("a.btn,a.btn-v2");
+    if (templateButton) {
+      const head = templateButton.querySelector(".btn-headline"),
+        sub = templateButton.querySelector(".btn-sub-headline"),
+        sourceHead = sourceButton?.querySelector(".btn-headline") || sourceButton,
+        sourceSub = sourceButton?.querySelector(".btn-sub-headline");
+      if (head && sourceHead && visibleText(sourceHead)) transplant(head, sourceHead);
+      if (sub) {
+        if (sourceSub && visibleText(sourceSub)) transplant(sub, sourceSub);
+        else sub.remove();
+      }
+      const captionWrapper = templateButton.closest(".element-wrapper")?.nextElementSibling;
+      if (captionWrapper?.matches(".element-wrapper") && !captionWrapper.querySelector("img,a,button")) {
+        const paragraph = captionWrapper.querySelector("p"),
+          sourceCaption = extra.find((e) => !e.closest("a.btn,a.btn-v2"));
+        if (paragraph && sourceCaption) transplant(paragraph, sourceCaption);
+        else hideOptional(captionWrapper);
+      }
     }
     target.setAttribute(
       "data-source-section",
@@ -952,6 +1101,7 @@ function fillShellFields(
   template: VisualBundle,
   page: FinalPage,
   view: string,
+  sourceSidebarUsps: TextBlock[] = [],
 ) {
   for (const frame of components.navbarImageFrames || [])
     for (const image of [...d.querySelectorAll(frame.selector)]) {
@@ -977,6 +1127,12 @@ function fillShellFields(
       usps.forEach((e, i) => {
         if ((p.sidebarUsps || p.heroUsps)?.[i])
           e.textContent = (p.sidebarUsps || p.heroUsps)![i];
+        // Otherwise the competitor's own sidebar benefits (translated later).
+        else if (sourceSidebarUsps[i]) fillFromBlock(e, sourceSidebarUsps[i]);
+        else {
+          const row = e.closest(".container-wrapper") || e.closest(".element-wrapper");
+          hideOptional(row && row.querySelectorAll("p").length === 1 ? row : e);
+        }
       });
       const images = [...sidebar.querySelectorAll("img")];
       const metrics = new Map(template.snapshot.nodes.map((n) => [n.id, n]));
@@ -1253,6 +1409,15 @@ export async function composeVisualPages(
               };
               return area(b) - area(a);
             })[0];
+          const heroFacts =
+            page === "content" ? sourceHeroFacts(heroRegion, discovered) : { usps: [] };
+          (context[view] as Record<string, unknown>).heroFacts = {
+            usps: heroFacts.usps.map((b) => b.id),
+            price: heroFacts.price?.id,
+            cta: heroFacts.cta?.id,
+            caption: heroFacts.caption?.id,
+            discountPercent: heroFacts.discountPercent,
+          };
           const workingSource = {
             ...source,
             blocks: discovered,
@@ -1352,8 +1517,22 @@ export async function composeVisualPages(
           )
             for (const e of [...body.main.querySelectorAll("a.btn,a.btn-v2")])
               (e as HTMLElement).style.background = p.theme.button;
+          let sidebarUsps: TextBlock[] = [];
+          if (page === "advertorial" && body.sidebar) {
+            const column = metadataDoc.querySelector(`[data-visual-node="${body.sidebar}"]`);
+            sidebarUsps = discovered.filter((b) => {
+              const e = column?.querySelector(
+                b.textNode !== undefined ? `[data-funnel-text~="${b.id}"]` : `[data-funnel-block="${b.id}"]`,
+              );
+              const t = plain(b.source);
+              return Boolean(e) && b.kind === "html" && t.length >= 12 && t.length <= 100 &&
+                t.split(/\s+/).length >= 3 && !/:$/.test(t) && !opensQuote(t) &&
+                !e!.closest('a,button,[class*="btn" i]');
+            });
+            (context[view] as Record<string, unknown>).sidebarUsps = sidebarUsps.map((b) => b.id);
+          }
           if (stage !== "source")
-            fillShellFields(d, components, p, template, page, view);
+            fillShellFields(d, components, p, template, page, view, sidebarUsps);
           let slot: Element | undefined;
           if (page === "advertorial") {
             slot = d.querySelector(components.articleSlot) || undefined;
@@ -1377,7 +1556,7 @@ export async function composeVisualPages(
               stage !== "source",
             );
             if (stage !== "source")
-              fillHero(hero, p, workingSource, components.heroTypography);
+              fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
             else {
               const raw = parseHTML(original.html).document;
               const node = original.snapshot.nodes.find(
@@ -1472,11 +1651,15 @@ export async function composeVisualPages(
           }
           for (const b of sourceBlocks)
             if (!blocks.some((x) => x.id === b.id)) blocks.push(b);
-          for (const e of [...d.querySelectorAll("[data-funnel-block]")]) {
-            const b = workingSource.blocks.find(
-              (b) => b.id === e.getAttribute("data-funnel-block"),
-            );
-            if (b && !blocks.some((x) => x.id === b.id)) blocks.push(b);
+          for (const e of [...d.querySelectorAll("[data-funnel-block],[data-funnel-text]")]) {
+            const ids = [
+              e.getAttribute("data-funnel-block"),
+              ...(e.getAttribute("data-funnel-text") || "").split(/\s+/),
+            ].filter(Boolean);
+            for (const id of ids) {
+              const b = workingSource.blocks.find((b) => b.id === id);
+              if (b && !blocks.some((x) => x.id === b.id)) blocks.push(b);
+            }
           }
           const scopeId = `source-${page}-${view}`;
           extractLibraryStyles(body.doc.body, libraryStyles, libraryPrefix);
