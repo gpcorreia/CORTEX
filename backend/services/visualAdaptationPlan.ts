@@ -182,6 +182,12 @@ export async function applyVisualAdaptation(
         } else {
           const binding = op.sourceFields?.[key];
           const ids = typeof binding === "string" ? [binding] : binding || [];
+          // An explicit empty binding means the competitor has no content for
+          // this slot: hide it instead of showing the Library sample.
+          if (Array.isArray(binding) && !binding.length) {
+            hideSample(field);
+            continue;
+          }
           const blocks = ids.map(id => source.find(b => b.id === id));
           if (!blocks.length || blocks.some(block => !block))
             throw Error(
@@ -202,6 +208,7 @@ export async function applyVisualAdaptation(
           }
         }
       }
+      if (op.sourceFields) hideEmptyGroups(replacement);
       for (const e of [...replacement.querySelectorAll("*")])
         for (const a of [...e.attributes]) {
           if (a.name.startsWith("data-component-text-")) {
@@ -233,6 +240,8 @@ export async function applyVisualAdaptation(
         const value =
           approved?.images?.[image.getAttribute("data-component-image")!];
         if (value) image.setAttribute("src", "project:" + value);
+        // Competitor-bound components never show the Library's sample photos.
+        else if (op.sourceFields) hideSample(image);
       }
       for (const alias of op.aliases || []) {
         if (!alias) continue;
@@ -279,4 +288,29 @@ export async function applyVisualAdaptation(
     });
   }
   return trace;
+}
+
+function hideSample(e: Element) {
+  const closest = e.closest(".element-wrapper");
+  // A wrapper shared with other fields (stars + title + subtitle) stays visible.
+  const shared = closest && closest.querySelectorAll("[data-component-field],img[data-component-image]").length > 1;
+  const wrapper = (shared ? e : closest || e) as HTMLElement;
+  wrapper.style.display = "none";
+  wrapper.setAttribute("data-hidden-template-sample", "true");
+}
+
+/** A card or row whose every field and image is hidden would show only its
+ *  frame and icon (e.g. a 4th ingredient card for a 3-ingredient competitor). */
+function hideEmptyGroups(root: Element) {
+  const hidden = (e: Element) => Boolean(e.closest("[data-hidden-template-sample]"));
+  const parts = (e: Element) => [...e.querySelectorAll("[data-component-field],img[data-component-image]")];
+  for (const part of parts(root).filter(hidden)) {
+    let group: Element = part;
+    while (group.parentElement && group.parentElement !== root && parts(group.parentElement).every(hidden))
+      group = group.parentElement;
+    if (group !== part && !group.hasAttribute("data-hidden-template-sample")) {
+      (group as HTMLElement).style.display = "none";
+      group.setAttribute("data-hidden-template-sample", "true");
+    }
+  }
 }
