@@ -1426,7 +1426,15 @@ export async function composeVisualPages(
                     {
                       id: "visualHero",
                       kind: "image" as const,
-                      url: heroImage.getAttribute("src") || "",
+                      // Overrides are keyed by the captured URL, not the archive path.
+                      url:
+                        original.snapshot.occurrences.find(
+                          (o) =>
+                            o.kind === "image" &&
+                            o.node === heroImage.getAttribute("data-visual-node"),
+                        )?.url ||
+                        heroImage.getAttribute("src") ||
+                        "",
                     },
                   ]
                 : []),
