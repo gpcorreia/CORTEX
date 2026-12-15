@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { convertPlannerOperations, plannerPages, type Candidate } from "../backend/services/visualPlanner.js";
+import { convertPlannerOperations, plannerPages, recordApprovedAdaptation, learnedExamplesDir, type Candidate } from "../backend/services/visualPlanner.js";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { applyVisualAdaptation } from "../backend/services/visualAdaptationPlan.js";
 
 const candidates: Candidate[] = [
@@ -78,4 +81,24 @@ test("empty source binding hides the slot and its now-empty card", async () => {
   }, { faq: { markup: { desktop: markup } } }, [{ id: "b1", kind: "html", source: "Vragen?" } as any], "Kalmera");
   assert.equal(d.querySelector('[data-component-field="f1"]')!.textContent, "Vragen?");
   assert.equal(d.querySelector(".card")!.getAttribute("data-hidden-template-sample"), "true");
+});
+
+test("approval stores the plan and review lessons as an example for the next products", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "learn-"));
+  const project = path.join(root, "projects", "creme-nl-nl");
+  await mkdir(path.join(project, "funil"), { recursive: true });
+  assert.equal(await recordApprovedAdaptation(root, project), null);
+  await writeFile(path.join(project, "funil", "visual-adaptation.json"), JSON.stringify({
+    productName: "Creme", locale: "nl-NL",
+    pages: { content: { operations: [{ kind: "replace", component: "faq", nodes: { desktop: ["v1"] }, sourceFields: { f1: ["b1"] }, reason: "FAQ" }] } },
+    references: { r: { components: { faq: { fields: { f1: "<b>Vragen</b>" }, images: {} } } } },
+  }));
+  await writeFile(path.join(project, "funil", "lessons.json"), JSON.stringify([{ page: "content", text: "FAQ past." }, { text: " " }]));
+  const file = await recordApprovedAdaptation(root, project);
+  assert.equal(file, path.join(learnedExamplesDir(root), "creme-nl-nl.json"));
+  const example = JSON.parse(await readFile(file!, "utf8"));
+  assert.deepEqual(example.operations, [{ page: "content", kind: "replace", component: "faq", regions: 1, reason: "FAQ" }]);
+  assert.deepEqual(example.components.faq.fields, { f1: "Vragen" });
+  assert.deepEqual(example.sourceBound, ["faq"]);
+  assert.deepEqual(example.lessons, [{ page: "content", text: "FAQ past." }]);
 });

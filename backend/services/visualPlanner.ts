@@ -132,16 +132,66 @@ export function adaptationCandidates(composed: PageCapture, source: PageCapture)
   return result;
 }
 
+export interface Lesson { page?: string; text: string }
+
+/** Where approved products leave what they taught (state, not curated seeds). */
+export const learnedExamplesDir = (root: string) => path.join(root, "data/learning/adaptation-examples");
+
+/** Condense an approved visual-adaptation.json (plus review lessons) into an
+ *  example the planner reads for the next products: which component each
+ *  competitor region became and what each field held. Code only, no AI. */
+export function learnAdaptationExample(plan: any, lessons: Lesson[] = []) {
+  const plain = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#160;|&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const components: Record<string, { fields: Record<string, string>; images: string[] }> = {};
+  for (const ref of Object.values(plan.references || {}) as any[])
+    for (const [name, value] of Object.entries(ref.components || {}) as any[])
+      components[name] = {
+        fields: Object.fromEntries(Object.entries(value.fields || {}).map(([k, v]) => [k, plain(String(v)).slice(0, 110)])),
+        images: Object.keys(value.images || {}),
+      };
+  const ops = Object.entries(plan.pages || {}).flatMap(([page, p]: any) => (p.operations || []).map((o: any) => ({ page, o })));
+  const operations = ops.map(({ page, o }) => ({ page, kind: o.kind, component: o.component || "", regions: (o.nodes?.desktop || []).length, reason: o.reason }));
+  const sourceBound = ops.filter(({ o }) => o.sourceFields).map(({ o }) => o.component);
+  return {
+    product: plan.productName,
+    locale: plan.locale,
+    operations,
+    components,
+    ...(sourceBound.length ? { sourceBound } : {}),
+    lessons: lessons.filter((l) => l && typeof l.text === "string" && l.text.trim()),
+  };
+}
+
+/** On approval: keep what this product taught. Reads funil/visual-adaptation.json
+ *  and the optional funil/lessons.json ([{page?, text}]) written during review.
+ *  One file per project, replaced on each approval. Returns the file or null. */
+export async function recordApprovedAdaptation(root: string, projectPath: string) {
+  const funil = path.join(projectPath, "funil");
+  const plan = await readFile(path.join(funil, "visual-adaptation.json"), "utf8").then(JSON.parse, () => null);
+  const lessons: Lesson[] = await readFile(path.join(funil, "lessons.json"), "utf8").then(JSON.parse, () => []);
+  if (!plan && !lessons.length) return null;
+  const example = learnAdaptationExample(plan || { pages: {} }, Array.isArray(lessons) ? lessons : []);
+  example.product ||= path.basename(projectPath);
+  const dir = learnedExamplesDir(root);
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, path.basename(projectPath) + ".json");
+  await writeFile(file, JSON.stringify(example, null, 2) + "\n");
+  return file;
+}
+
 /** Library components the planner may use, with each field's role learned
  *  from approved plans of earlier products. */
 export async function plannerCatalogue(root: string, templates: TemplateSet, page: PlannerPage) {
   const catalogue = templates.visual?.[page]?.components?.adaptationCatalogue || {};
   const learned: Record<string, Record<string, string>> = {};
   const examples: unknown[] = [];
-  const exampleDir = path.join(root, "agents/references/adaptation-examples");
-  for (const file of await readdir(exampleDir).catch(() => [] as string[])) {
-    if (!file.endsWith(".json")) continue;
-    const example = JSON.parse(await readFile(path.join(exampleDir, file), "utf8"));
+  // Curated seeds first, then examples learned automatically on approval.
+  const files: string[] = [];
+  for (const dir of [path.join(root, "agents/references/adaptation-examples"), learnedExamplesDir(root)])
+    for (const file of (await readdir(dir).catch(() => [] as string[])).sort())
+      if (file.endsWith(".json")) files.push(path.join(dir, file));
+  for (const file of files) {
+    const example = JSON.parse(await readFile(file, "utf8"));
     examples.push({
       product: example.product,
       operations: example.operations.filter((o: any) => o.page === page),

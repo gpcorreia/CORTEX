@@ -1,6 +1,6 @@
 import { atomicWrite } from "./atomicWrite.js";
 import { loadTemplates } from "./templateComposition.js";
-import { plannerEnabled, ensureVisualAdaptationPlan } from "./visualPlanner.js";
+import { plannerEnabled, ensureVisualAdaptationPlan, recordApprovedAdaptation } from "./visualPlanner.js";
 import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
@@ -658,6 +658,10 @@ export async function approveTranslation(id: string, paths = jobPaths) {
       pages: state.pages,
       previewHashes: state.previewHashes,
     } satisfies ApprovedTranslationVersion, null, 2) + "\n",
+  );
+  // Learning never blocks an approval.
+  await recordApprovedAdaptation(paths.root, media.projectPath).catch((error) =>
+    logWorkflowEvent(media.projectPath!, "translation", "progress", "Aprendizagem do plano visual não guardada: " + String(error?.message || error)).catch(() => undefined),
   );
   return state;
 }

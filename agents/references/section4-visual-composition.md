@@ -55,3 +55,21 @@ O Download continua a arquivar o original sem esta conversão. A normalização 
 É observável **o que mudou**. A intenção de aumentar confiança, simplificar compra ou melhorar conversão é uma inferência, não um facto comprovado por screenshots. Não incluir essa inferência como requisito obrigatório para produtos futuros.
 
 Sem uma versão manual de referência, preservar o body completo do concorrente e adaptar ao nosso enquadramento com estas regras estruturais. Não reproduzir omissões específicas de Liviara por memória.
+
+## Regras de conteúdo do utilizador (2026-12-15)
+
+- O objetivo é **copiar o concorrente** (o site descarregado) e adaptá-lo ao nosso template. O Liviara é só o teste de não-regressão, não é um modelo a copiar.
+- **Não pôr em causa o conteúdo do concorrente.** Alegações, médicos, "aprovado por N médicos", números de clientes, ratings, urgência e garantias da origem mantêm-se como estão: se o concorrente o diz, a responsabilidade é dele. A revisão não remove nem suaviza estas afirmações, nem as bloqueia como "risco". Só pode assinalá-las como nota, se o prompt de tradução o pedir. O código continua a não *acrescentar* prova que não exista na origem nem nos parâmetros.
+- **Coerência entre o advertorial e a Sales Page.** Uma pessoa, médico, marca, número ou história referida numa página tem de aparecer igual na outra (por exemplo, "Dr. Sophie" no advertorial ⇒ "Dr. Sophie" na Sales Page). A localização de nomes e cidades para o país de destino tem de ser a mesma em todo o funil.
+- **Cidades e referências locais** do país de destino em todo o funil. Isto já está coberto por `translation-prompt.md` e por `03-translation-execution.md`, que não se alteram.
+- Melhorar a conversão (história, persuasão, CTA) é permitido e desejável. Tornar a copy mais agressiva do que a do concorrente é um passo à parte, que só se faz a pedido.
+
+## Aprendizagem entre produtos
+
+- **Exemplos curados** (versionados): `agents/references/adaptation-examples/*.json`.
+- **Exemplos aprendidos** (estado local): `data/learning/adaptation-examples/<projeto>.json`. São gravados automaticamente quando a tradução é aprovada (`approveTranslation` → `recordApprovedAdaptation`, só código).
+  - Fontes: o `funil/visual-adaptation.json` aprovado e o `funil/lessons.json` do projeto.
+  - Formato de `funil/lessons.json`: `[{"page":"content","text":"..."}]`. Durante a revisão, escrever lá o que funcionou e o que não funcionou.
+- O planeador (`VISUAL_PLANNER=1`) lê as duas pastas: valores aprendidos por campo, operações por página e lições.
+- Para promover um exemplo aprendido a curado, copiá-lo para `agents/references/adaptation-examples/` e fazer commit.
+- As regras gerais (como as desta página) ficam aqui. As lições específicas de um componente ficam no `lessons.json` do produto.
