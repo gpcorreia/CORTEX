@@ -1005,7 +1005,9 @@ function applyEditorialDesign(
   };
   for (const b of blocks) {
     const e = element(b);
-    if (!e) continue;
+    // Button labels keep the competitor's own colour/size: editorial dark text
+    // on a brand-coloured button made the CTA unreadable.
+    if (!e || e.closest("a.btn,a.btn-v2,button,.btn-container")) continue;
     const n = metrics.get(e.getAttribute("data-visual-node") || "");
     if (!n) continue;
     const size = parseFloat(n.style["font-size"]);
