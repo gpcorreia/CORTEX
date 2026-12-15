@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { stripImageMetadata } from "../tools/imageMetadata.js";
 
 export type FrameEditor = (
   source: string,
@@ -314,7 +315,7 @@ export async function adaptAnimation(
     throw Error(
       "A montagem não preservou frames, dimensões, tempos ou repetição.",
     );
-  await writeFile(target, output, { flag: "wx" });
+  await writeFile(target, stripImageMetadata(output), { flag: "wx" });
 }
 
 function applyPatch(pixels: Buffer, patch: Buffer, mask: Uint8Array) {

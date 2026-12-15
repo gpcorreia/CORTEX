@@ -19,6 +19,7 @@ import os from "node:os";
 import { env } from "../configs/env.js";
 import { codexTask } from "./codexTask.js";
 import { importGeneratedImage } from "../tools/images.js";
+import { stripMetadataFile } from "../tools/imageMetadata.js";
 import { translateAdsCopy } from "./siteTranslation.js";
 import { adsAccountSettings } from "../configs/ads.js";
 import {
@@ -488,6 +489,7 @@ export async function startAdsWorkflow(
                 `${number}-${randomUUID()}.webp`,
               );
               await deps.image(source, temporary, context, work, paths.root);
+              await stripMetadataFile(temporary);
               const metadata = await sharp(
                 await readFile(temporary),
               ).metadata();

@@ -20,6 +20,7 @@ import { adaptAnimation } from "./animation.js";
 import sharp from "sharp";
 import { ensureSourceBackup, rasterLogoReference } from "./mediaSources.js";
 import { importGeneratedImage, convertImageToWebp } from "../tools/images.js";
+import { stripMetadataFile } from "../tools/imageMetadata.js";
 import { normalizeTrademarkLogo } from "../tools/logo.js";
 import { readableOnWhite } from "../tools/contrast.js";
 import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
@@ -607,6 +608,9 @@ async function ensureGeneratedHero(
   });
   const response = await deps.task(prompt, media.projectPath, path.join(paths.root, "agents/references/hero-result.schema.json"), true);
   addUsage(state, response.usage);
+  // The AI writes these two files itself: remove metadata (C2PA, EXIF, comments) before hashing.
+  await stripMetadataFile(safeFile(media.projectPath, staticTarget));
+  await stripMetadataFile(safeFile(media.projectPath, gifTarget));
   const staticBytes = await readFile(safeFile(media.projectPath, staticTarget));
   const gif = await readFile(safeFile(media.projectPath, gifTarget));
   if (gif.byteLength > 5 * 1024 * 1024) throw Error("O GIF do hero excede o limite de 5 MB.");
