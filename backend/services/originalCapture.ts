@@ -526,6 +526,7 @@ export function deriveOriginalPreview(
       "script,iframe,object,embed,base,meta[http-equiv],link[rel=preload],link[rel=prefetch],link[rel=modulepreload]",
     )
     .forEach((n) => n.remove());
+  stripHiddenFormData(document);
   const rects = new Map(snapshot.nodes.map((n) => [n.id, n.rect]));
   for (const e of Array.from(document.querySelectorAll("*"))) {
     for (const a of Array.from(e.attributes))
@@ -1462,4 +1463,16 @@ export async function compareImages(a: string, b: string, directory: string) {
     ratio: changed / (width * height),
     thresholdPerChannel: 16,
   };
+}
+
+/** Hidden form inputs carry the competitor's tracking (pixel ids, session ids)
+ *  and the capturing machine's IP and user agent. They never render, so the
+ *  faithful copy loses nothing by dropping them. */
+export function stripHiddenFormData(document: Document) {
+  for (const e of Array.from(
+    document.querySelectorAll('input[type=hidden],[hidden] input,[style*="display: none"] > input,[style*="display:none"] > input'),
+  ))
+    e.remove();
+  for (const e of Array.from(document.querySelectorAll("[hidden]")))
+    if (!e.textContent?.trim() && !e.querySelector("img,svg,video,picture")) e.remove();
 }

@@ -13,6 +13,7 @@ import type {
   ComposedPage,
 } from "./templateComposition.js";
 import type { VisualSnapshot } from "./originalCapture.js";
+import { stripHiddenFormData } from "./originalCapture.js";
 import {
   applyVisualAdaptation,
   type VisualAdaptationPlan,
@@ -122,6 +123,7 @@ export async function materializeVisualArchive(
     await readFile(path.join(archive, view, "preview.html"), "utf8"),
   );
   const d = parseHTML(html).document;
+  stripHiddenFormData(d); // archives captured before this rule still hold tracking inputs
   // Inline original styles in their original order so body components can be scoped.
   for (const link of [...d.querySelectorAll("link[rel=stylesheet]")]) {
     const key = (link.getAttribute("href") || "").split("/").pop()!,
