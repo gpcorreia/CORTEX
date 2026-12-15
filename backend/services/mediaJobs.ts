@@ -1,10 +1,10 @@
 import { atomicWrite } from "./atomicWrite.js";
-import { logWorkflowEvent, writeRunParameters } from "./workflowRun.js";
-﻿import { mkdir, readFile, writeFile, access, readdir } from "node:fs/promises";
+import { logWorkflowEvent } from "./workflowRun.js";
+import { mkdir, readFile, writeFile, access, readdir } from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { workspaceRoot, config } from "../config.js";
-import { readInputs, validateInputs, type Inputs } from "./inputs.js";
+import { readInputs, saveInputs, validateInputs, type Inputs } from "./inputs.js";
 import { convertProjectImagesToWebp } from "../tools/images.js";
 import { convertProjectVideosToGifs } from "../tools/videos.js";
 import { savePageCapture } from "./funnelCapture.js";
@@ -13,9 +13,19 @@ import {
   downloadMedia,
   mediaFormat,
   animationInfo,
+  originalImageUrl,
   type DownloadedMedia,
 } from "./mediaCollector.js";
 export interface MediaJob {
+  visualCaptures?: {
+    competitor: number;
+    page: string;
+    directory: string;
+    status: string;
+    visualValidated?: boolean;
+    missingResources: number;
+    views: Record<string, unknown>;
+  }[];
   productId: string;
   productName?: string;
   stage: 2;
@@ -65,7 +75,16 @@ export async function persistJob(job: MediaJob, paths = jobPaths) {
   writes.set(file, pending);
   await pending;
   if (job.projectPath) {
-    await logWorkflowEvent(job.projectPath, "download", job.status === "failed" ? "failed" : job.status === "awaiting_review" || job.status === "approved" ? "completed" : "progress", job.summary);
+    await logWorkflowEvent(
+      job.projectPath,
+      "download",
+      job.status === "failed"
+        ? "failed"
+        : job.status === "awaiting_review" || job.status === "approved"
+          ? "completed"
+          : "progress",
+      job.summary,
+    );
   }
 }
 export async function getMediaJob(
@@ -91,7 +110,7 @@ export async function getMediaJob(
       job.summary = "Recolha interrompida. Podes tentar novamente.";
       await persistJob(job, paths);
     }
-    const saved = await readInputs(paths.inputsDir, id);
+    const saved = await readInputs(paths.inputsDir, id, paths.projectsDir);
     try {
       if (saved) {
         const inputs = validateInputs(saved.inputs);
@@ -117,47 +136,6 @@ const dependencies: MediaDependencies = {
   discover: discoverMedia,
   download: downloadMedia,
 };
-function slug(value: string) {
-  return (
-    value
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 85) || "product"
-  );
-}
-async function reserve(root: string, name: string) {
-  await mkdir(root, { recursive: true });
-  for (let i = 1; i < 1000; i++) {
-    const directory = path.join(root, name + (i === 1 ? "" : `-${i}`));
-    try {
-      await mkdir(directory);
-      return directory;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    }
-  }
-  throw new Error("Não foi possível criar a pasta do produto.");
-}
-async function structure(project: string) {
-  for (const directory of [
-    "ads/copy",
-    "ads/generator",
-    "advertorial/copy",
-    "advertorial/generator",
-    "brand",
-    "content/copy",
-    "content/generator",
-  ])
-    await mkdir(path.join(project, directory), { recursive: true });
-  try {
-    await access(path.join(project, "ads/creative_strategy.md"));
-  } catch {
-    await writeFile(path.join(project, "ads/creative_strategy.md"), "");
-  }
-}
 export async function startDownload(
   id: string,
   paths = jobPaths,
@@ -175,7 +153,7 @@ export async function startDownload(
   active.add(id);
   try {
     const previous = await getMediaJob(id, paths);
-    const record = await readInputs(paths.inputsDir, id);
+    let record = await readInputs(paths.inputsDir, id, paths.projectsDir);
     if (!record) throw new Error("Guarda os inputs.");
     const inputs = validateInputs(record.inputs);
     if (
@@ -187,16 +165,20 @@ export async function startDownload(
       throw new Error(
         "As imagens já foram descarregadas. Revê as pastas e confirma o OK.",
       );
-    const job: MediaJob = {
+    // Compatibility for old records: use the same Stage 1 preparation, never a separate scaffold.
+    if (!record.projectPath) record = await saveInputs(paths.inputsDir,id,inputs,productName||record.productName,paths.projectsDir);
+    if(typeof record.projectPath!=='string')throw Error('Guarda os parâmetros para preparar a pasta do produto.');
+    const job: MediaJob & {projectPath:string} = {
       productId: id,
       productName: productName || record.productName,
       stage: 2,
       phase: "download",
       status: "running",
-      projectPath: null,
+      projectPath: record.projectPath,
       summary: "A identificar imagens e GIFs. Sem IA.",
       limitations: [],
       assets: [],
+      visualCaptures: [],
       reviewVersion: 0,
       inputHash: hash(inputs),
       downloadHash: downloadHash(inputs),
@@ -207,21 +189,12 @@ export async function startDownload(
     await persistJob(job, paths);
     void (async () => {
       try {
-        const name =
-          productName || new URL(inputs.competitors[0].salesPageUrl).hostname;
-        job.projectPath =
-          previous?.projectPath &&
-          path
-            .basename(previous.projectPath)
-            .includes("-" + inputs.locale.toLowerCase())
-            ? previous.projectPath
-            : await reserve(
-                paths.projectsDir,
-                `${slug(name)}-${inputs.locale.toLowerCase()}`,
-              );
-        await structure(job.projectPath);
-        await writeRunParameters(job.projectPath, record.inputs);
-        await logWorkflowEvent(job.projectPath, "download", "started", "Download iniciado.");
+        await logWorkflowEvent(
+          job.projectPath,
+          "download",
+          "started",
+          "Download iniciado.",
+        );
         if (previous?.projectPath === job.projectPath) {
           for (const asset of previous.assets) {
             try {
@@ -230,21 +203,7 @@ export async function startDownload(
             } catch {}
           }
         }
-        await writeFile(
-          path.join(job.projectPath, "product.md"),
-          `# ${name}\n\nLocale: ${inputs.locale}\nCurrency: ${inputs.currency}\nNew brand requested: ${inputs.createBrand}\n${inputs.competitors.map((c, i) => `Competitor ${i + 1}:\nAdvertorial: ${c.advertorialUrl ?? "Not supplied"}\nSales page: ${c.salesPageUrl}`).join("\n\n")}\n\nOriginal media only. Awaiting manual review. No AI execution.\n`,
-        );
-        if (inputs.productImage) {
-          const ext = inputs.productImage.startsWith("data:image/png")
-            ? "png"
-            : inputs.productImage.startsWith("data:image/jpeg")
-              ? "jpg"
-              : "webp";
-          await writeFile(
-            path.join(job.projectPath, `brand/reference.${ext}`),
-            Buffer.from(inputs.productImage.split(",")[1], "base64"),
-          );
-        }
+        const currentCollection = new Set<string>();
         for (const [index, competitor] of inputs.competitors.entries()) {
           for (const [role, url] of [
             ["advertorial", competitor.advertorialUrl],
@@ -254,7 +213,31 @@ export async function startDownload(
             job.summary = `Concorrente ${index + 1}/${inputs.competitors.length} · ${role === "content" ? "Sales Page" : "Advertorial"}`;
             await persistJob(job, paths);
             try {
-              const page = await deps.discover(url);
+              const archiveDirectory = path.join(
+                job.projectPath,
+                "funil/original-captures",
+                `competitor-${index + 1}`,
+                role,
+                new Date().toISOString().replace(/[:.]/g, "-") +
+                  "-" +
+                  randomUUID().slice(0, 8),
+              );
+              const page = await deps.discover(url, { archiveDirectory });
+              if (page.visual) {
+                job.visualCaptures!.push({
+                  competitor: index + 1,
+                  page: role,
+                  directory: path
+                    .relative(job.projectPath, archiveDirectory)
+                    .replaceAll("\\", "/"),
+                  status: page.visual.status,
+                  visualValidated: page.visual.visualValidated,
+                  missingResources: page.visual.resources.filter((r) => r.error)
+                    .length,
+                  views: page.visual.views,
+                });
+                job.limitations.push(...page.visual.limitations);
+              }
               if (page.capture)
                 await savePageCapture(job.projectPath, index + 1, role, {
                   ...page.capture,
@@ -271,8 +254,37 @@ export async function startDownload(
                 (text) => {
                   job.summary = text;
                 },
+                page.visual
+                  ? ((async (input, init) => {
+                      const target = String(input);
+                      const resource = page.visual!.resources.find(
+                        (r) =>
+                          !r.error && originalImageUrl(r.url, url) === target,
+                      );
+                      if (resource) {
+                        const bytes = await readFile(
+                          path.join(archiveDirectory, resource.file),
+                        );
+                        return new Response(new Uint8Array(bytes), {
+                          headers: {
+                            "content-type":
+                              resource.mime || "application/octet-stream",
+                          },
+                        });
+                      }
+                      return fetch(input, init);
+                    }) as typeof fetch)
+                  : undefined,
               );
               for (const asset of result.assets) {
+                if (
+                  !previous?.assets.some(
+                    (old) =>
+                      old.original === asset.original &&
+                      old.hash === asset.hash,
+                  )
+                )
+                  currentCollection.add(asset.original);
                 const source = { competitor: index + 1, url: asset.sourceUrl };
                 const existing = job.assets.find((a) => a.id === asset.id);
                 if (existing) {
@@ -312,7 +324,7 @@ export async function startDownload(
         await persistJob(job, paths);
         const videoConversion = await convertProjectVideosToGifs(
           job.projectPath,
-          job.assets,
+          job.assets.filter((a) => currentCollection.has(a.original)),
         );
         for (const asset of job.assets) {
           const converted = videoConversion.converted.find(
@@ -336,7 +348,9 @@ export async function startDownload(
             (message) => "Conversão vídeo/GIF: " + message,
           ),
         );
-        const conversion = await convertProjectImagesToWebp(job.projectPath);
+        const conversion = await convertProjectImagesToWebp(job.projectPath, [
+          ...currentCollection,
+        ]);
         for (const asset of job.assets) {
           const converted = conversion.converted.find(
             (item) => item.source === asset.original,
@@ -366,7 +380,13 @@ export async function startDownload(
       } catch (e) {
         job.status = "failed";
         job.summary = (e as Error).message;
-        if (job.projectPath) await logWorkflowEvent(job.projectPath, "download", "recovery-needed", job.summary);
+        if (job.projectPath)
+          await logWorkflowEvent(
+            job.projectPath,
+            "download",
+            "recovery-needed",
+            job.summary,
+          );
       } finally {
         try {
           await persistJob(job, paths);

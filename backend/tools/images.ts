@@ -109,6 +109,7 @@ async function saveUnique(directory: string, name: string, bytes: Buffer) {
 /** Convert this project's working images after download; archives and backups are immutable. */
 export async function convertProjectImagesToWebp(
   project: string,
+  sources?: string[],
 ): Promise<WebpReport> {
   const root = await realpath(project),
     report: WebpReport = { converted: [], failures: [] };
@@ -135,6 +136,7 @@ export async function convertProjectImagesToWebp(
       }
       if (
         !entry.isFile() ||
+        (sources !== undefined && !sources.includes(relative(file))) ||
         entry.name.startsWith("selected-") ||
         !rasterExtensions.has(path.extname(entry.name).toLowerCase())
       )

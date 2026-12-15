@@ -8,6 +8,7 @@ import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearch
 import { payloadHash, validateCandidatePayload } from "../services/productResearchCandidates.js";
 import { getCoachCandidates } from "../repositories/product.repository.js";
 import { sendToCoach } from "../services/sendToCoach.js";
+import {assertWorkflowActive} from '../services/workflowPipeline.js';
 
 type ControllerRequest = Request<any>;
 const WORKFLOW_ID = /^[a-f0-9]{24}$/;
@@ -39,6 +40,7 @@ export class ProductResearchController {
   saveInputs = async (req: ControllerRequest, res: Response, next: NextFunction) => {
     try {
       const workflowId = String(req.params.id);
+      await assertWorkflowActive(workflowId);
       if (WORKFLOW_ID.test(workflowId) && ((await getMediaJob(workflowId))?.status === "running" || isBrandBusy(workflowId))) { res.status(409).json({ error: "Brand & Media está em execução. Aguarda antes de alterar os inputs." }); return; }
       const product = (await this.products()).find((item) => item.id === workflowId);
       if (!product?.approved) { res.status(403).json({ error: "O produto não está aprovado pelo coach. Atualiza a lista." }); return; }

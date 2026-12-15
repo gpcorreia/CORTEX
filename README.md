@@ -2,6 +2,18 @@
 
 Node.js + TypeScript + Express, frontend TypeScript e Tailwind. Sem React. O Workspace continua a usar os ficheiros locais existentes.
 
+## Download — arquivo e preview do original
+
+A recolha atual usa contextos e navegações independentes em desktop (1440×1000) e mobile (390×844), com fontes permitidas, espera de imagens/fontes/layout e scroll até fundo estável. Não usa IA. O inventário visual completo é separado dos filtros de seleção Brand & Media.
+
+Cada recolha cria uma revisão em `funil/original-captures/competitor-N/{advertorial,content}/<revisão>/`. Guarda `manifest.json`, recursos públicos por hash, CSS original e, por viewport, `received.html`, `rendered.html`, `snapshot.json`, `stylesheets.json`, `computed.css`, `preview.html`, `original.png`, `local.png`, `diff.png`, `side-by-side.png` e `comparison.json`. Estados editoriais adicionais ficam em `state-N`; recortes em `sections`. O HTML bruto é evidência arquivada, não uma página executável servida pelo servidor. Só os derivados sem scripts e os recursos locais são servidos nas rotas autenticadas de Download.
+
+A preview preserva a identidade, navbar, footer e idioma do concorrente. A comparação é anterior a branding/tradução/templates e não aprova automaticamente essas fases. A secção Download mostra links desktop/mobile e o estado de completude. Recursos inacessíveis e componentes não representados impedem declarar o arquivo completo; um pixel diff baixo, por si só, também não basta. A aprovação manual mantém-se.
+
+O contrato editorial em `funil/copy` mantém compatibilidade com produtos antigos; capturas novas incluem a variante mobile e a referência ao arquivo. Nenhuma migração/recolha automática de produtos antigos. Conversões do Download ficam limitadas aos ficheiros novos dessa recolha; não percorrem silenciosamente brand, generator ou ads existentes.
+
+Ensaio isolado: `npx tsx scripts/audit-download.mts <pasta-de-teste> [URL]`. Revisão local só de leitura: `npx tsx scripts/serve-download-audit.mts <pasta-de-teste> 1005`. Diagnóstico e evidência em `docs/download-investigation.md` e `tmp/download-audit-liviara-final`.
+
 O acesso visual está disponível em `/login`. Não existe página pública de registo; a primeira conta é criada por `POST /api/signup`, e a sessão é iniciada por `POST /api/login`. Páginas e APIs privadas exigem uma sessão admin válida durante sete dias; pedidos sem sessão são redirecionados para o login ou recebem `401`. Configurar `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `ADMIN_EMAIL` e `APP_ORIGIN` no `.env`.
 
 Iniciar com npm run dev e abrir http://127.0.0.1:1000 (ou a porta indicada no terminal). npm run build recompila o frontend e o Tailwind.
@@ -14,7 +26,9 @@ Incluir `package.json` e `package-lock.json` no mesmo commit das alterações do
 
 ## 04 — Composição e tradução
 
-A ação existente da secção 4 compõe as seis páginas a partir dos HTMLs de `funnelish-library/Templates/`. O HTML do concorrente serve apenas de dados editoriais. Advertorial e Sales Page são compostos antes da tradução dos campos; as quatro páginas restantes são cópias com as substituições de nomes autorizadas. A interface mostra apenas links para as páginas finais. O mesmo botão permite voltar a compor, reutilizando o cache de tradução.
+Regra de composição do corpo editorial: **Poppins, headlines26px e texto18px**, aplicada deterministicamente ao adaptar o concorrente. Não é necessário reproduzir as fontes do concorrente. Navbar, footer, hero e UI dos nossos templates mantêm os respetivos componentes. Processo, critérios de verificação e aprendizagens permanentes em [agents/references/section4-visual-composition.md](agents/references/section4-visual-composition.md). Os originais do Download e os prompts de tradução permanecem preservados.
+
+A ação existente da secção 4 compõe as seis páginas a partir dos HTMLs de `funnelish-library/auditoria-templates-louvidian/Templates/` (com fallback para `funnelish-library/Templates/`). O HTML do concorrente serve apenas de dados editoriais. Advertorial e Sales Page são compostos antes da tradução dos campos; as quatro páginas restantes são cópias com as substituições de nomes autorizadas. A interface mostra apenas links para as páginas finais. O mesmo botão permite voltar a compor, reutilizando o cache de tradução.
 
 Os dados vêm dos parâmetros, da marca aprovada, da oferta guardada e de `funil/hero-offer.json`. Campos adicionais explícitos podem ser guardados em `run/product-profile.json`: `productName`, `storeName`, `colour`, `description`, `price` e `compareAtPrice`. Dados ou assets em falta são identificados por página/bloco. O CSS base dos templates está em `backend/public/core.min.css`. Duplicação, Save e Publish continuam fora da secção 4.
 
@@ -35,6 +49,16 @@ Estado: `data/ads/<id>.json`. Inputs: `run/parameters-ads.json`. Logs: `run/ads.
 As referências estão em `agents/references/meta-ads/`. O exportador preserva os 422 cabeçalhos, usa orçamento de campanha e deixa IDs, media, página e pixel vazios. Destination Type e placements não são inventados: os exports fornecidos deixam estes valores indefinidos/vazios. A importação e os defaults finais de Website/Advantage+ necessitam de confirmação no Meta Ads Manager; não foram testados com campanhas reais. Geração e tradução foram verificadas com mocks, sem consumir créditos de IA.
 
 ## Utilização
+
+Ao guardar os parâmetros na sessão 1, o servidor cria logo `projects/<produto>-<locale>/`, incluindo `ads/{copy,generator}`, `advertorial/{copy,generator}`, `brand`, `content/{copy,generator}`, `funil` e `run`. O registo completo passa a `inputs.json` na raiz desse projeto; `run/parameters.json` mantém o snapshot usado pelas sessões. `data/inputs/<id>.json` contém apenas o localizador por ID, sem duplicar os parâmetros. O Download reutiliza a pasta preparada. Registos antigos continuam legíveis e são adotados ao guardar os parâmetros; ao retomar um Download antigo sem pasta associada, usa-se a mesma preparação por compatibilidade. Não há migração em massa. Guardar novamente mantém a pasta e os ficheiros; mudar de locale prepara outra pasta e conserva a anterior.
+
+### Monitor e importação de aprovados
+
+Em `/workflows`, **Sincronizar aprovados** consulta a spreadsheet do coach e atualiza a pipeline. Só produtos com `Worth testing? = yes` entram na lista; produtos já `TESTED` ficam no histórico, salvo reativação explícita. Os estados locais atualizam a cada cinco segundos sem voltar a consultar o Excel. Uma falha de sincronização preserva a última leitura válida. A operação não escreve na spreadsheet, não inicia downloads e não chama IA.
+
+Os separadores **Ativos** e **Concluídos** distinguem a execução atual do histórico. **Concluir e desativar** preserva inputs, ficheiros e estados técnicos, mas bloqueia operações; **Reativar workflow** permite retomar. Não se pode concluir enquanto uma operação está a correr. O progresso técnico não é falsificado ao encerrar manualmente uma execução.
+
+O registo de importação e o ciclo de vida ficam em `data/workflow-pipeline.json`, juntamente com os restantes estados locais. Não existe tabela Supabase de workflows nesta arquitetura; não são alteradas tabelas de produtos ou campanhas. Preservar esta pasta nos backups e no armazenamento persistente do servidor. Diagnóstico e capturas em [docs/workflow-monitor.md](docs/workflow-monitor.md).
 
 1. Em Product Research, escolher Preparar teste. Aceita 1–3 concorrentes; a sales page é obrigatória e o advertorial é opcional para cada concorrente. Também recebe idioma/mercado, moeda e branding. Com branding, `symbol` controla explicitamente se o logo inclui um símbolo; quando é `false`, o logo contém apenas o nome e ™. Marcar «Vou vender o mesmo produto do concorrente» permite guardar sem fotografia (`sameProduct: true`). Quando existe uma fotografia enviada no input, essa fotografia é a referência autoritativa e tem prioridade sobre qualquer produto do concorrente. Sem fotografia, a referência vem dos downloads; o produto é preservado e apenas a marca visível e o texto a localizar são editados. Um produto sem marca/texto a alterar fica intacto, sem geração de imagem. Se o produto for diferente, a fotografia continua obrigatória. Sem branding, a fotografia é opcional. Os registos antigos mantêm o comportamento anterior.
 2. Guardar inputs só guarda. O modal mostra Start workflow e Agora não. Start workflow inicia/reabre a execução e navega para /workflows/<produto>.

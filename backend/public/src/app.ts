@@ -66,4 +66,36 @@ el("agent-send").onclick = async () => {
  finally{sending=false;selection();document.querySelectorAll<HTMLInputElement|HTMLButtonElement>('.discovery-check, #agent-date, #agent-refresh').forEach(field=>field.disabled=false);}
 };
 el("research-detail-close").onclick = () => el<HTMLDialogElement>("research-detail").close();
+function setupJsonImport() {
+ const controls = document.querySelector<HTMLElement>(".research-controls");
+ if (!controls || document.getElementById("agent-import")) return;
+ const button = document.createElement("button");
+ button.id = "agent-import";
+ button.type = "button";
+ button.className = "secondary";
+ button.textContent = "Carregar JSON";
+ controls.insertBefore(button, el("agent-send"));
+ document.body.insertAdjacentHTML("beforeend", `<dialog id="research-import" class="research-import-dialog"><form id="research-import-form"><header><div><h2>Carregar JSON</h2><p>Cole o JSON de candidatos e envie-o para o servidor.</p></div><button type="button" data-import-close aria-label="Fechar">×</button></header><label for="research-json">JSON dos candidatos</label><textarea id="research-json" rows="16" spellcheck="false" placeholder='{"runId":"...","researchedAt":"...","products":[]}' required></textarea><p id="research-import-error" role="alert"></p><footer><button type="button" class="secondary" data-import-close>Cancelar</button><button type="submit" class="primary">Enviar para Product Research</button></footer></form></dialog>`);
+ const dialog = el<HTMLDialogElement>("research-import");
+ const form = el<HTMLFormElement>("research-import-form");
+ const error = el("research-import-error");
+ button.onclick = () => { error.textContent = ""; el<HTMLTextAreaElement>("research-json").focus(); dialog.showModal(); };
+ dialog.querySelectorAll<HTMLButtonElement>("[data-import-close]").forEach(close => { close.onclick = () => dialog.close(); });
+ form.onsubmit = async event => {
+  event.preventDefault();
+  const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+  const raw = el<HTMLTextAreaElement>("research-json").value.trim();
+  try {
+   const payload = JSON.parse(raw);
+   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw Error("Cole um objeto JSON válido.");
+   submit.disabled = true; error.textContent = "A enviar…";
+   const response = await fetch("/api/product-research/candidates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+   const result = await response.json().catch(() => ({}));
+   if (!response.ok) throw Error(result.error ?? "O servidor rejeitou o JSON.");
+   dialog.close(); el("agent-notice").textContent = "JSON recebido pelo servidor. A lista foi atualizada."; await refresh();
+  } catch (caught) { error.textContent = (caught as Error).message; }
+  finally { submit.disabled = false; }
+ };
+}
+setupJsonImport();
 void refresh();

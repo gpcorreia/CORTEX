@@ -271,7 +271,7 @@ form.addEventListener("submit", async (e) => {
     });
     message(
       "form-status",
-      "Inputs guardados. Sessão 1 concluída; nenhuma etapa de IA foi iniciada.",
+      "Pasta do produto preparada e inputs.json guardado. Sessão 1 concluída; nenhuma etapa de IA foi iniciada.",
     );
     inputsDirty = false;
     await loadWorkflow(selected.id);
@@ -309,8 +309,8 @@ async function openWorkflowParameters() {
   if (record) {
    product = { id: workflowParameterId, name: record.productName ?? "Produto", approved: true, tested: false, fields: {} };
   } else {
-   const data = await api("/api/research");
-   product = data.products.find((p: Product) => p.id === workflowParameterId && p.approved);
+   const data = await api("/api/workflows/"+workflowParameterId);
+   product = {id:workflowParameterId,name:data.productName,approved:data.active!==false,tested:false,fields:{}};
    if (!product) throw Error("O produto precisa de aprovação do coach.");
   }
   await openProduct(product);

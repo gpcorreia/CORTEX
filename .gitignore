@@ -5,7 +5,10 @@ node_modules/
 projects/
 data/
 tmp/
-tests/
+tests/*
+!tests/original-capture.test.ts
+!tests/media-discovery.test.ts
+!tests/translation-six-pages-browser.test.ts
 
 # Compiled frontend output (recreated with npm run build)
 backend/public/js/
@@ -50,3 +53,7 @@ Desktop.ini
 /template.png
 /sales_page_1st_template.json
 *.bak
+
+!tests/visual-composition.test.ts
+!tests/workflow-pipeline.test.ts
+!tests/input-project.test.ts

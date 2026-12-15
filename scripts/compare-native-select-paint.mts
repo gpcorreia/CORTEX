@@ -1,0 +1,1 @@
+﻿import fs from'node:fs/promises';import{compareImages}from'../backend/services/originalCapture.js';const root='tmp/section4-visual-integration/native-select-paint/';for(const name of['public-before','public-repainted']){await fs.mkdir(root+name,{recursive:true});console.log(name,await compareImages(root+name+'-select.png',root+'local-select.png',root+name));}

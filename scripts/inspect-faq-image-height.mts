@@ -1,0 +1,1 @@
+﻿import sharp from'sharp';for(const name of['reference','local']){console.log(name,await sharp('tmp/section4-visual-integration/comparisons/faq-states-v4-1200/desktop/faq-1/'+name+'.png').metadata());}

@@ -1,0 +1,282 @@
+﻿import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { parseHTML } from "linkedom";
+import type { TextBlock } from "./funnelCapture.js";
+export interface VisualAdaptationPlan {
+  version: 1;
+  locale: string;
+  productName?:string;
+  captures: Record<string, string>;
+  pages: Record<string, { operations: AdaptationOperation[] }>;
+  references: Record<
+    string,
+    {
+      url: string;
+      locale: string;
+      components: Record<
+        string,
+        { fields: Record<string, string>; images?: Record<string, string> }
+      >;
+    }
+  >;
+}
+export interface AdaptationOperation {
+  kind: "remove" | "replace" | "move" | "style";
+  nodes: Record<string, string[]>;
+  scope?: "source" | "template";
+  slot?: string;
+  intoSlot?: string;
+  reason: string;
+  evidence: string;
+  component?: string;
+  reference?: string;
+  sourceFields?: Record<string, string|string[]>;
+  before?: Record<string, string>;
+  style?: Record<string, string>;
+  paragraph?: boolean;
+  aliases?: string[];
+}
+export async function readVisualAdaptation(
+  project: string,
+): Promise<VisualAdaptationPlan | null> {
+  try {
+    const p = JSON.parse(
+      await readFile(
+        path.join(project, "funil/visual-adaptation.json"),
+        "utf8",
+      ),
+    );
+    if (
+      p.version !== 1 ||
+      !p.locale ||
+      !p.pages ||
+      !p.captures ||
+      !p.references
+    )
+      throw Error("Plano de adaptação visual inválido.");
+    for (const page of Object.values(p.pages) as any[])
+      for (const op of page.operations) {
+        if (
+          !["remove", "replace", "move", "style"].includes(op.kind) ||
+          !op.reason ||
+          !op.evidence ||
+          !op.nodes
+        )
+          throw Error("Operação visual sem tipo, motivo ou evidência.");
+        for (const ids of Object.values(op.nodes) as string[][])
+          if (!Array.isArray(ids) || ids.some((id) => !/^v\d+$/.test(id)))
+            throw Error("IDs visuais inválidos.");
+      }
+    return p;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+export async function applyVisualAdaptation(
+  d: Document,
+  root: Element,
+  archive: string,
+  page: string,
+  view: string,
+  plan: VisualAdaptationPlan,
+  catalogue: Record<string, any>,
+  source: TextBlock[],
+  productName: string,
+  template?: { document: Document; slots: Record<string, string> },
+) {
+  if (plan.productName && plan.productName !== productName)
+    throw Error("O plano visual pertence a outro produto.");
+  const digest = createHash("sha256")
+    .update(await readFile(path.join(archive, view, "snapshot.json")))
+    .digest("hex");
+  if (plan.captures[page + "/" + view] !== digest)
+    throw Error("Plano visual desatualizado: " + page + "/" + view);
+  const trace: any[] = [];
+  const locate = (id: string) =>
+    root.querySelector(`[data-visual-node$="-${id}"]`);
+  for (const op of plan.pages[page]?.operations || []) {
+    const ids = op.nodes[view] || [];
+    if (!ids.length && !op.slot) continue;
+    const scopeDoc = op.scope === "template" ? template?.document : d;
+    const slot = op.scope === "template" && op.slot && template?.slots[op.slot];
+    const target = slot ? template?.document.querySelector(slot) : null;
+    const targets =
+      op.scope === "template"
+        ? [target?.closest(".element-wrapper") || target]
+        : ids.map(locate);
+    if (targets.some((e) => !e) || !scopeDoc)
+      throw Error(
+        "Plano visual referencia um elemento ausente: " +
+          (op.slot || ids.join(",")),
+      );
+    const first = targets[0]!;
+    if (op.kind === "remove") targets.forEach((e) => e!.remove());
+    else if (op.kind === "move") {
+      const before = op.before?.[view] && locate(op.before[view]);
+      if (!before) throw Error("Destino visual ausente.");
+      for (const e of targets) before.before(e!);
+    } else if (op.kind === "style") {
+      const allowed = new Set([
+        "font-size",
+        "font-weight",
+        "line-height",
+        "text-align",
+        "padding",
+        "margin",
+        "border-radius",
+        "color",
+        "background-color",
+      ]);
+      for (const target of targets) {
+        const e = op.paragraph
+          ? target!.closest(".paragraph") || target!
+          : target!;
+        for (const [key, value] of Object.entries(op.style || {})) {
+          if (!allowed.has(key) || /[;{}]|url\(/i.test(value))
+            throw Error("Estilo visual inválido.");
+          (e as HTMLElement).style.setProperty(key, value);
+        }
+      }
+    } else {
+      const component = catalogue[op.component || ""];
+      if (!component?.markup?.[view])
+        throw Error("Componente da biblioteca ausente: " + op.component);
+      const holder = scopeDoc.createElement("div");
+      holder.innerHTML = component.markup[view];
+      const replacement = holder.firstElementChild!;
+      for (const [key, value] of Object.entries(
+        component.inheritedStyle?.[view] || {},
+      ))
+        if (["font-family", "color", "text-align"].includes(key) && typeof value === "string")
+          (replacement as HTMLElement).style.setProperty(key, value);
+      const reference = op.reference
+        ? plan.references[op.reference]
+        : undefined;
+      if (reference && reference.locale !== plan.locale)
+        throw Error("Locale da referência incompatível.");
+      const approved = reference?.components[op.component!],
+        fields = approved?.fields;
+      for (const field of [
+        ...replacement.querySelectorAll("[data-component-field]"),
+      ]) {
+        const key = field.getAttribute("data-component-field")!;
+        if (fields && fields[key] !== undefined) {
+          const fragment = parseHTML(
+            "<html><body>" + fields[key] + "</body></html>",
+          ).document;
+          fragment
+            .querySelectorAll("script,style,iframe,object,embed")
+            .forEach((e) => e.remove());
+          for (const e of [...fragment.querySelectorAll("*")])
+            for (const a of [...e.attributes])
+              if (
+                /^on|^x-|^v-|^@/i.test(a.name) ||
+                a.name.startsWith("data-visual") ||
+                a.name === "srcdoc" ||
+                /^javascript:/i.test(a.value)
+              )
+                e.removeAttribute(a.name);
+          field.innerHTML = fragment.body.innerHTML;
+        } else {
+          const binding = op.sourceFields?.[key];
+          const ids = typeof binding === "string" ? [binding] : binding || [];
+          const blocks = ids.map(id => source.find(b => b.id === id));
+          if (!blocks.length || blocks.some(block => !block))
+            throw Error(
+              "Campo visual sem fonte aprovada: " + op.component + "/" + key,
+            );
+          field.replaceChildren();
+          for (const block of blocks as TextBlock[]) {
+            const target = blocks.length === 1 ? field : scopeDoc.createElement("p");
+            if (block.textNode !== undefined) {
+              target.textContent = block.source;
+              target.setAttribute("data-funnel-text", block.id);
+              target.setAttribute("data-funnel-text-" + block.id, "0");
+            } else {
+              target.innerHTML = block.source;
+              target.setAttribute("data-funnel-block", block.id);
+            }
+            if (target !== field) field.append(target);
+          }
+        }
+      }
+      for (const e of [...replacement.querySelectorAll("*")])
+        for (const a of [...e.attributes]) {
+          if (a.name.startsWith("data-component-text-")) {
+            const key = a.name.slice("data-component-text-".length),
+              value = fields?.[key];
+            if (value === undefined)
+              throw Error("Texto de referência ausente: " + key);
+            const n = e.childNodes[Number(a.value)];
+            if (!n || n.nodeType !== 3)
+              throw Error("Nó de referência ausente: " + key);
+            n.nodeValue = parseHTML(
+              "<html><body>" + value + "</body></html>",
+            ).document.body.textContent;
+          } else if (a.name.startsWith("data-component-attribute-")) {
+            const key = a.name.slice("data-component-attribute-".length),
+              value = fields?.[key];
+            if (value === undefined)
+              throw Error("Atributo de referência ausente: " + key);
+            if (
+              !["alt", "title", "placeholder", "aria-label"].includes(a.value)
+            )
+              throw Error("Atributo não autorizado.");
+            e.setAttribute(a.value, value);
+          }
+        }
+      for (const image of [
+        ...replacement.querySelectorAll("img[data-component-image]"),
+      ]) {
+        const value =
+          approved?.images?.[image.getAttribute("data-component-image")!];
+        if (value) image.setAttribute("src", "project:" + value);
+      }
+      for (const alias of op.aliases || []) {
+        if (!alias) continue;
+        const walker = scopeDoc.createTreeWalker(replacement, 4);
+        let n;
+        while ((n = walker.nextNode()))
+          if (!n.parentElement?.closest("style,script"))
+            n.nodeValue = (n.nodeValue || "").split(alias).join(productName);
+      }
+      if (component.articleFullBleed) {
+        const gutter = Number(component.articleFullBleed);
+        replacement.setAttribute(
+          "style",
+          (replacement.getAttribute("style") || "") +
+            `;margin-left:-${gutter}px;margin-right:-${gutter}px;width:calc(100% + ${gutter * 2}px)`,
+        );
+      }
+      if (component.pageMaxWidth)
+        replacement.setAttribute(
+          "style",
+          (replacement.getAttribute("style") || "") +
+            `;max-width:${Number(component.pageMaxWidth)}px;margin-left:auto;margin-right:auto;width:100%`,
+        );
+      if (component.viewportWide)
+        replacement.setAttribute("style", (replacement.getAttribute("style") || "") +
+          ";width:100vw;max-width:none;margin-left:calc(50% - 50vw);margin-right:calc(50% - 50vw)");
+      if (op.intoSlot) {
+        const selector = template?.slots[op.intoSlot],
+          destination = selector
+            ? template?.document.querySelector(selector)
+            : null;
+        if (!destination)
+          throw Error("Destino do componente ausente: " + op.intoSlot);
+        destination.append(replacement);
+      } else first.before(replacement);
+      targets.forEach((e) => e!.remove());
+    }
+    trace.push({
+      kind: op.kind,
+      nodes: ids,
+      component: op.component,
+      reason: op.reason,
+      evidence: op.evidence,
+    });
+  }
+  return trace;
+}

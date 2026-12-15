@@ -1,11 +1,21 @@
 # Ads generation references
 
-Use the supplied competitor original as visual reference and the approved master
-and brand references as the authoritative product identity. Localize visible text
-to the supplied target language and markets. Preserve the advertising concept,
-product proportions and packaging. Do not invent endorsements, testimonials,
-certifications, offers or medical evidence. Render a vertical 4:5 image with
-natural contact shadows, lighting and perspective. Keep the original numbered
-files untouched. Use the image generation tool; never substitute a code drawing.
+Edit the supplied competitor original: translate its visible text into the supplied
+target language and market, and replace every visible competitor product with the
+exact approved Product Master. Use the supplied brand references for the approved
+brand. Preserve the master's packaging, label, logo, colours, cap and proportions;
+do not redesign or approximate it. Match placement, perspective, lighting and contact
+shadows to the source scene.
+
+Preserve the source layout, people, background, visual elements, meaning, tone and
+emphasis. Translate existing endorsements, testimonials, certifications and medical
+claims faithfully. Do not research, fact-check, assess legality or require supporting
+evidence as part of this image-editing operation. Do not add, remove, soften or
+strengthen source claims. Apply explicitly supplied product, price, bundle and
+guarantee replacements wherever relevant; otherwise preserve the source information.
+
+Render the requested vertical 4:5 output, preserving the source composition as closely
+as possible. Keep the original numbered files untouched. Use the image generation
+tool; never substitute a code drawing.
 
 Recurring corrections explicitly requested by the user may be added here.

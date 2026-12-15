@@ -288,7 +288,7 @@ export async function startAdsWorkflow(
     await save();
     const run = async () => {
       try {
-        const record = await readInputs(paths.inputsDir, id),
+        const record = await readInputs(paths.inputsDir, id, paths.projectsDir),
           brand = await getBrandState(id, paths);
         const locale: string = record?.inputs?.locale ?? "",
           name: string = brand?.brandName ?? "";
@@ -319,7 +319,10 @@ export async function startAdsWorkflow(
           if (e.code === "ENOENT") return "";
           throw e;
         });
-        const countries: string[] = Array.isArray(record.inputs.targetCountries)
+        const approvedOffer = await optionalJson<Record<string, any> | null>(path.join(project, "run", "ads-offer.json"), null);
+        const countries: string[] = Array.isArray(approvedOffer?.countries)
+          ? approvedOffer.countries
+          : Array.isArray(record.inputs.targetCountries)
           ? record.inputs.targetCountries
           : [locale.split("-")[1]];
         if (!countries.length || countries.some((c) => !/^[A-Z]{2}$/.test(c)))
@@ -328,8 +331,11 @@ export async function startAdsWorkflow(
           locale,
           countries,
           name,
+          productMaster: references[0]?.path,
+          brandLogo: references[1]?.path,
           references,
           information,
+          offer: approvedOffer,
           rules,
         });
         const cache = await optionalJson<AdsCache>(

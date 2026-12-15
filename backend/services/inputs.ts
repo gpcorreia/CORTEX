@@ -1,6 +1,15 @@
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { atomicWrite } from "./atomicWrite.js";
+import {
+  createProjectStructure,
+  defaultProjectsDirectory,
+  legacyProject,
+  productSlug,
+  projectDirectory,
+  reserveProject,
+} from "./productProject.js";
+import { writeRunParameters } from "./workflowRun.js";
 export interface CompetitorInput {
   advertorialUrl: string | null;
   salesPageUrl: string;
@@ -135,36 +144,120 @@ export function validateInputs(value: unknown): Inputs {
     currency: v.currency,
   };
 }
+const inputWrites = new Map<string, Promise<unknown>>();
 export async function saveInputs(
   dir: string,
   id: string,
   inputs: Inputs,
   productName?: string,
+  projectsDir = defaultProjectsDirectory(dir),
 ) {
-  await mkdir(dir, { recursive: true });
-  const file = path.join(dir, id + ".json"),
-    temp = file + "." + randomUUID() + ".tmp";
-  const record = {
-    productId: id,
-    stage: 1,
-    status: "inputs_saved",
-    savedAt: new Date().toISOString(),
-    inputs,
-    ...(productName ? { productName } : {}),
-  };
-
-  console.log(
-    `Inputs guardados: ${id} · ${inputs.competitors.length} concorrente(s)`,
-  );
-  await writeFile(temp, JSON.stringify(record, null, 2));
-  await rename(temp, file);
-  return record;
-}
-export async function readInputs(dir: string, id: string) {
+  if (!/^[a-f0-9]{24}$/.test(id)) throw Error("Identificador inválido.");
+  inputs = validateInputs(inputs);
+  const key = path.resolve(dir, id + ".json");
+  const pending = (inputWrites.get(key) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      const previous = await readInputs(dir, id, projectsDir);
+      const name =
+        productName ||
+        previous?.productName ||
+        new URL(inputs.competitors[0].salesPageUrl).hostname;
+      const project =
+        previous?.projectPath && previous.inputs.locale === inputs.locale
+          ? previous.projectPath
+          : ((await legacyProject(dir, id, projectsDir, inputs.locale)) ??
+            (await reserveProject(
+              projectsDir,
+              `${productSlug(name)}-${inputs.locale.toLowerCase()}`,
+            )));
+      await createProjectStructure(project);
+      const record = {
+        productId: id,
+        stage: 1,
+        status: "inputs_saved",
+        savedAt: new Date().toISOString(),
+        inputs,
+        productName: name,
+        projectFolder: path.basename(project),
+      };
+      // The full record belongs to the project. data/inputs is only an ID locator.
+      await atomicWrite(
+        path.join(project, "inputs.json"),
+        JSON.stringify(record, null, 2),
+      );
+      await writeRunParameters(project, inputs);
+      try {
+        await writeFile(
+          path.join(project, "product.md"),
+          `# ${name}\n\nLocale: ${inputs.locale}\nCurrency: ${inputs.currency}\nNew brand requested: ${inputs.createBrand}\n${inputs.competitors.map((c, i) => `Competitor ${i + 1}:\nAdvertorial: ${c.advertorialUrl ?? "Not supplied"}\nSales page: ${c.salesPageUrl}`).join("\n\n")}\n`,
+          { flag: "wx" },
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+      if (inputs.productImage) {
+        const ext = inputs.productImage.startsWith("data:image/png")
+          ? "png"
+          : inputs.productImage.startsWith("data:image/jpeg")
+            ? "jpg"
+            : "webp";
+        await writeFile(
+          path.join(project, `brand/reference.${ext}`),
+          Buffer.from(inputs.productImage.split(",")[1], "base64"),
+        );
+      }
+      await mkdir(dir, { recursive: true });
+      // Preserve the old data/inputs record when first adopting an existing project.
+      if (previous && !previous.projectFolder)
+        try {
+          await writeFile(
+            path.join(project, "run/inputs-legacy.json"),
+            JSON.stringify(previous, null, 2),
+            { flag: "wx" },
+          );
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
+      await atomicWrite(
+        key,
+        JSON.stringify(
+          { version: 1, productId: id, projectFolder: record.projectFolder },
+          null,
+          2,
+        ),
+      );
+      console.log(
+        `Inputs guardados: ${id} · ${inputs.competitors.length} concorrente(s)`,
+      );
+      return { ...record, projectPath: project };
+    });
+  inputWrites.set(key, pending);
   try {
-    return JSON.parse(await readFile(path.join(dir, id + ".json"), "utf8"));
+    return await pending;
+  } finally {
+    if (inputWrites.get(key) === pending) inputWrites.delete(key);
+  }
+}
+export async function readInputs(
+  dir: string,
+  id: string,
+  projectsDir = defaultProjectsDirectory(dir),
+) {
+  if (!/^[a-f0-9]{24}$/.test(id)) throw Error("Identificador inválido.");
+  let record;
+  try {
+    record = JSON.parse(await readFile(path.join(dir, id + ".json"), "utf8"));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
+  if (record.inputs) return record; // Existing projects remain readable without migration.
+  const project = projectDirectory(projectsDir, record.projectFolder);
+  const saved = JSON.parse(
+    await readFile(path.join(project, "inputs.json"), "utf8"),
+  );
+  if (saved.productId !== id || record.productId !== id || !saved.inputs)
+    throw Error("Os inputs não pertencem a este produto.");
+  return { ...saved, projectPath: project };
 }

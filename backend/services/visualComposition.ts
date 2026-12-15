@@ -1,0 +1,1688 @@
+import { readFile, writeFile, mkdir, readdir, access } from "node:fs/promises";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { parseHTML } from "linkedom";
+import { assetKey } from "./funnelPreview.js";
+import {fontAliases,rewriteFontDeclarations,applyInlineFontAliases,extractFontFaces} from './fontIsolation.js';
+import {editorialTypographyPolicy,editorialTypographyCss,localPoppinsFontCss} from './editorialTypography.js';
+import type { CapturedPage, PageCapture, TextBlock } from "./funnelCapture.js";
+import type {
+  TemplateSet,
+  FinalPage,
+  CompositionProduct,
+  ComposedPage,
+} from "./templateComposition.js";
+import type { VisualSnapshot } from "./originalCapture.js";
+import {
+  applyVisualAdaptation,
+  type VisualAdaptationPlan,
+} from "./visualAdaptationPlan.js";
+const sha = (s: string) =>
+  createHash("sha256").update(s).digest("hex").slice(0, 16);
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+export interface VisualTemplate {
+  archive: string;
+  components?: Record<string, any>;
+}
+export interface VisualBundle {
+  html: string;
+  snapshot: VisualSnapshot;
+  assets: Record<string, string>;
+  states?: { trigger: string; screenshot?: string; snapshot?: string; error?: string }[];
+}
+export interface VisualCompositionOptions {
+  stage?: "template" | "source" | "branding" | "final";
+  adaptation?: VisualAdaptationPlan | null;
+}
+
+/** Localize every resource (CSS imports, fonts, SVGs and backgrounds included). */
+export async function materializeVisualArchive(
+  archive: string,
+  view: string,
+  project: string,
+  id: string,
+): Promise<VisualBundle> {
+  const directory = path.join(
+    project,
+    "funil/capture-assets",
+    sha(path.resolve(archive) + "/" + id),
+  );
+  await mkdir(directory, { recursive: true });
+  const files = (await readdir(path.join(archive, "resources"))).filter((f) =>
+    /^[a-f0-9]+\.[a-z0-9]+$/.test(f),
+  );
+  const assets: Record<string, string> = {},
+    urls = new Map<string, string>();
+  for (const name of files) {
+    const relative = path
+        .relative(project, path.join(directory, name))
+        .replaceAll("\\", "/"),
+      key = assetKey(relative);
+    assets[key] = relative;
+    urls.set(name, `/api/workflows/${id}/translation/assets/${key}`);
+  }
+  const replace = (s: string) =>
+    s.replace(
+      /(?:\.\.\/)*(?:resources\/)?([a-f0-9]{64}\.[a-z0-9]+)/g,
+      (all, name) => urls.get(name) || all,
+    );
+  for (const name of files) {
+    const target = path.join(directory, name);
+    try {
+      await access(target);
+    } catch {
+      const bytes = await readFile(path.join(archive, "resources", name));
+      await writeFile(
+        target,
+        name.endsWith(".css") ? replace(bytes.toString("utf8")) : bytes,
+      );
+    }
+  }
+  const expandImports = async (
+    css: string,
+    seen = new Set<string>(),
+  ): Promise<string> => {
+    const pattern =
+      /@import\s+(?:url\(\s*(["']?)(.*?)\1\s*\)|["']([^"']+)["'])\s*([^;]*);/gi;
+    const matches = [...css.matchAll(pattern)];
+    for (const match of matches) {
+      const url = match[2] || match[3],
+        key = url.split("/").pop()?.split(/[?#]/)[0] || "",
+        relative = assets[key];
+      if (!relative || !relative.endsWith(".css"))
+        throw Error("CSS import não arquivado: " + url);
+      let imported = seen.has(key)
+        ? ""
+        : await expandImports(
+            await readFile(path.join(project, relative), "utf8"),
+            new Set([...seen, key]),
+          );
+      let condition = match[4].trim();
+      const layer = condition.match(/^layer(?:\(([^)]+)\))?\s*/);
+      if (layer) condition = condition.slice(layer[0].length);
+      const supports = condition.match(
+        /^supports\((.*)\)\s*(?=(?:screen|print|all|not|only|\(|$))/,
+      );
+      if (supports) condition = condition.slice(supports[0].length);
+      if (condition) imported = `@media ${condition}{${imported}}`;
+      if (supports) imported = `@supports (${supports[1]}){${imported}}`;
+      if (layer) imported = `@layer ${layer[1] || ""}{${imported}}`;
+      css = css.replace(match[0], () => imported);
+    }
+    return css;
+  };
+  let html = replace(
+    await readFile(path.join(archive, view, "preview.html"), "utf8"),
+  );
+  const d = parseHTML(html).document;
+  // Inline original styles in their original order so body components can be scoped.
+  for (const link of [...d.querySelectorAll("link[rel=stylesheet]")]) {
+    const key = (link.getAttribute("href") || "").split("/").pop()!,
+      relative = assets[key];
+    if (!relative) continue;
+    const style = d.createElement("style");
+    style.textContent = await expandImports(
+      await readFile(path.join(project, relative), "utf8"),
+      new Set([key]),
+    );
+    style.setAttribute("data-original-sheet", key);
+    link.replaceWith(style);
+  }
+  for (const style of [...d.querySelectorAll("style")])
+    if (style.textContent?.includes("@import"))
+      style.textContent = await expandImports(style.textContent);
+  // Captures use local v1… IDs. Namespace them before combining multiple archives;
+  // otherwise geometry diagnostics and computed fallback rules address the wrong node.
+  const snapshot: VisualSnapshot = JSON.parse(
+    await readFile(path.join(archive, view, "snapshot.json"), "utf8"),
+  );
+  const prefix = "a" + sha(path.resolve(archive) + "/" + view) + "-";
+  for (const element of [...d.querySelectorAll("[data-visual-node]")])
+    element.setAttribute(
+      "data-visual-node",
+      prefix + element.getAttribute("data-visual-node"),
+    );
+  for (const style of [...d.querySelectorAll("style")])
+    style.textContent = (style.textContent || "").replace(
+      /(data-visual-node=["'])v(\d+)/g,
+      "$1" + prefix + "v$2",
+    );
+  for (const node of snapshot.nodes) {
+    node.id = prefix + node.id;
+    if (node.parent) node.parent = prefix + node.parent;
+  }
+  for (const occurrence of snapshot.occurrences)
+    occurrence.node = prefix + occurrence.node;
+  html = "<!doctype html>\n" + d.documentElement.outerHTML;
+  let states: VisualBundle["states"] = [];
+  try {
+    const manifest = JSON.parse(await readFile(path.join(archive, "manifest.json"), "utf8"));
+    states = (manifest.views?.[view]?.states || []).map((s: any) => ({
+      trigger: s.trigger || "", error: s.error,
+      ...(s.name ? {screenshot:path.join(archive,view,s.name,"original.png"),snapshot:path.join(archive,view,s.name,"snapshot.json")} : {}),
+    }));
+  } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+  return { html, snapshot, assets, states };
+}
+
+function canonical(s: string) {
+  const d = parseHTML(
+    "<html><body><div>" + s + "</div></body></html>",
+  ).document;
+  const root = d.querySelector("div")!;
+  for (const e of [...root.querySelectorAll("*")])
+    for (const a of [...e.attributes]) e.removeAttribute(a.name);
+  return root.innerHTML.replace(/\s+/g, " ").trim();
+}
+function plain(s: string) {
+  return s
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function inlineField(html: string) {
+  const d = parseHTML('<html><body>' + html + '</body></html>').document;
+  for (const element of [...d.body.querySelectorAll('*')]) {
+    if (!/^(SPAN|STRONG|B|EM|I|U|BR|S|SUP|SUB)$/.test(element.tagName))
+      throw Error('A formatação aprovada da hero deve conter apenas texto inline.');
+    for (const attribute of [...element.attributes])
+      if (attribute.name !== 'style') element.removeAttribute(attribute.name);
+    const style = (element as HTMLElement).style;
+    const allowed = new Set(['font-family','font-size','font-weight','font-style','color','background-color','text-decoration','letter-spacing','line-height']);
+    for (const key of [...style]) {
+      const value = style.getPropertyValue(key);
+      if (!allowed.has(key) || /url\(|expression\(|[{}]/i.test(value)) style.removeProperty(key);
+    }
+  }
+  return d.body.innerHTML;
+}
+function visibleText(e: Element) {
+  const clone = e.cloneNode(true) as Element;
+  clone.querySelectorAll("style,script").forEach((n) => n.remove());
+  return plain(clone.textContent || "");
+}
+const normalize = (u: string) => {
+  try {
+    return decodeURIComponent(u)
+      .replace(/^https?:/, "")
+      .split("?")[0];
+  } catch {
+    return u;
+  }
+};
+function annotateEditorial(root: Element, source: PageCapture, view: string) {
+  const blocks: TextBlock[] = [];
+  const bySource = new Map<string, TextBlock>();
+  for (const b of source.blocks)
+    if (b.kind === "html" && !bySource.has(canonical(b.source)))
+      bySource.set(canonical(b.source), b);
+  const add = (
+    e: Element,
+    value: string,
+    kind: "html" | "attribute" = "html",
+    attribute?: string,
+    textNode?: number,
+  ) => {
+    if (!plain(value)) return;
+    const cached =
+      kind === "html"
+        ? bySource.get(canonical(value))
+        : source.blocks.find(
+            (b) =>
+              b.kind === kind &&
+              b.attribute === attribute &&
+              b.source === value,
+          );
+    const b: TextBlock = {
+      ...(cached || {
+        id: "vb" + sha(kind + (attribute || "") + value),
+        source: value,
+        kind,
+        section:
+          e.closest("section,article")?.getAttribute("data-visual-node") ||
+          "body",
+      }),
+      ...(attribute ? { attribute } : {}),
+      ...(textNode !== undefined ? { textNode } : {}),
+    };
+    if (textNode !== undefined) {
+      e.setAttribute(
+        "data-funnel-text",
+        ((e.getAttribute("data-funnel-text") || "") + " " + b.id).trim(),
+      );
+      e.setAttribute("data-funnel-text-" + b.id, String(textNode));
+    } else
+      e.setAttribute(
+        kind === "html" ? "data-funnel-block" : "data-funnel-" + attribute,
+        b.id,
+      );
+    if (!blocks.some((x) => x.id === b.id)) blocks.push(b);
+  };
+  const nodes = [
+    ...root.querySelectorAll(
+      "h1,h2,h3,h4,h5,h6,p,li,blockquote,button,summary,label,figcaption,dt,dd",
+    ),
+  ];
+  for (const e of nodes) {
+    if (
+      e.querySelector(
+        "h1,h2,h3,h4,h5,h6,p,li,blockquote,button,summary,label,figcaption,dt,dd",
+      ) ||
+      e.querySelector("div,img,svg,input,details")
+    )
+      continue;
+    add(e, canonical(e.innerHTML));
+  }
+  // Legacy captures also contain standalone span text; retain those without flattening parents.
+  for (const e of [...root.querySelectorAll("span")])
+    if (!e.closest("[data-funnel-block]")) {
+      const b = bySource.get(canonical(e.innerHTML));
+      if (b) {
+        e.setAttribute("data-funnel-block", b.id);
+        if (!blocks.some((x) => x.id === b.id)) blocks.push({ ...b });
+      }
+    }
+  // Direct text in DIVs (FAQ questions, badge labels, captions) must not disappear
+  // merely because the legacy block extractor did not recognize their markup.
+  // Target the existing text node; adding spans can change flex/grid layout.
+  for (const e of [...root.querySelectorAll("*")])
+    if (!e.closest("[data-funnel-block],style,script,svg,option,textarea"))
+      [...e.childNodes].forEach((n, i) => {
+        if (n.nodeType === 3 && n.textContent?.trim())
+          add(e, esc(n.textContent), "html", undefined, i);
+      });
+  for (const e of [
+    ...root.querySelectorAll("[placeholder],[alt],[aria-label],[title]"),
+  ])
+    for (const a of ["placeholder", "alt", "aria-label", "title"]) {
+      const value = e.getAttribute(a);
+      if (value?.trim()) add(e, value, "attribute", a);
+    }
+  return blocks;
+}
+function scopeRules(css: string, selector: string, stop?: string) {
+  // @scope preserves native specificity, media queries and nested grid/flex rules.
+  // Mirror html/body as real wrapper elements so root selectors keep their meaning.
+  const rootAdjusted = css
+    .replace(/(^|[\s,>+~(])html(?=[\s,.#:[>+~{])/gm, "$1[data-original-html]")
+    .replace(/(^|[\s,>+~(])body(?=[\s,.#:[>+~{])/gm, "$1[data-original-body]")
+    .replace(/:root\b/g, "[data-original-html]")
+    .replace(/@charset\s+[^;]+;/gi, "");
+  return `@scope (${selector})${stop ? " to (" + stop + ")" : ""} {\n${rootAdjusted}\n}`;
+}
+function extractLibraryStyles(
+  root: Element,
+  styles: Map<string, string[]>,
+  prefix: string,
+) {
+  for (const component of [
+    ...root.querySelectorAll("[data-library-component]"),
+  ]) {
+    let instance = component.getAttribute("data-library-instance");
+    if (!instance) {
+      instance = prefix + "-" + (styles.size + 1);
+      component.setAttribute("data-library-instance", instance);
+    }
+    const own = [...component.querySelectorAll("style")].filter(
+      (e) => e.closest("[data-library-component]") === component,
+    );
+    const css = own.map((e) => e.textContent || "");
+    own.forEach((e) => e.remove());
+    styles.set(instance, [...(styles.get(instance) || []), ...css]);
+  }
+}
+function sourceWrapper(
+  d: Document,
+  body: Element,
+  sourceDoc: Document,
+  scope: string,
+  aliases: Record<string,string> = {},
+) {
+  const root = d.createElement("div");
+  root.setAttribute("data-composition-scope", scope);
+  root.setAttribute('data-font-aliases',JSON.stringify(aliases));
+  const h = d.createElement("div");
+  h.setAttribute("data-original-html", "");
+  for (const a of [...sourceDoc.documentElement.attributes])
+    if (a.name !== "data-visual-node") h.setAttribute(a.name, a.value);
+  const b = d.createElement("div");
+  b.setAttribute("data-original-body", "");
+  for (const a of [...sourceDoc.body.attributes])
+    if (!a.name.startsWith("data-visual")) b.setAttribute(a.name, a.value);
+  b.innerHTML = body.innerHTML;
+  h.append(b);
+  root.append(h);
+  return root;
+}
+function sectionOf(e: Element) {
+  let n = e;
+  while (n.parentElement && !n.parentElement.matches("main,.main-wrapper,body"))
+    n = n.parentElement;
+  return n;
+}
+function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
+  const d = parseHTML(bundle.html).document;
+  const actions: {
+    action: string;
+    reason: string;
+    node: string | null;
+    tag: string;
+    text: string;
+  }[] = [];
+  const exclude = (e: Element, reason: string) => {
+    if (!d.documentElement.contains(e)) return;
+    actions.push({
+      action: "exclude-from-composition",
+      reason,
+      node: e.getAttribute("data-visual-node"),
+      tag: e.tagName,
+      text: visibleText(e).slice(0, 160),
+    });
+    e.remove();
+  };
+  d.querySelectorAll(
+    "header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]",
+  ).forEach((e) => exclude(e, "Chrome supplied by the Library template"));
+  const main = d.querySelector("main") || d.body;
+  const metrics = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
+  // Remove dormant alternative widgets, not collapsed FAQ/accordion answers.
+  for (const e of [...main.querySelectorAll("*")])
+    if (
+      !e.matches("style,link,meta,script") &&
+      metrics.get(e.getAttribute("data-visual-node") || "")?.style.display ===
+        "none" &&
+      !e.closest(
+        'details,[class*="faq" i],[class*="accordion" i],[class*="carousel" i],[class*="slider" i],[class*="swiper" i],[role="tabpanel"]',
+      )
+    )
+      exclude(
+        e,
+        "Inactive alternative widget in this viewport (archive retained)",
+      );
+  const sections = [...main.children].filter((e) => e.tagName !== "STYLE");
+  // Locate editorial start through actual headings/geometry, never competitor IDs.
+  const largeHeading = bundle.snapshot.nodes
+    .filter(
+      (n) =>
+        ["H1", "H2", "H3", "P", "STRONG"].includes(n.tag) &&
+        n.text.length > 20 &&
+        n.rect.width > 0 &&
+        parseFloat(n.style["font-size"]) >= 24,
+    )
+    .sort((a, b) => a.rect.y - b.rect.y)[0];
+  const heading =
+    main.querySelector("h1") ||
+    (largeHeading
+      ? main.querySelector(`[data-visual-node="${largeHeading.id}"]`)
+      : undefined) ||
+    [...main.querySelectorAll("h2,.headline")].find(
+      (e) => plain(e.textContent || "").length > 20,
+    );
+  const headingSection = heading ? sectionOf(heading) : undefined;
+  const headingIndex = headingSection ? sections.indexOf(headingSection) : -1;
+  if (headingIndex >= 0)
+    for (const e of sections.slice(0, headingIndex))
+      exclude(e, "Content before the editorial/hero start");
+  if (page === "advertorial" && heading && headingSection) {
+    let e = heading;
+    while (e !== headingSection && e.parentElement) {
+      for (const sibling of [...e.parentElement.children]) {
+        if (sibling === e) break;
+        if (sibling.tagName !== "STYLE")
+          exclude(
+            sibling,
+            "Pre-title breadcrumb replaced by template editorial header",
+          );
+      }
+      e = e.parentElement;
+    }
+  }
+  if (page === "content" && headingSection)
+    exclude(headingSection, "Hero supplied by the real Library component");
+  for (const e of [
+    ...main.querySelectorAll(
+      '.sticky_show_after,.sticky,[class*="site-footer" i],[class*="navbar" i]',
+    ),
+  ])
+    exclude(e, "Navigation/footer/sticky supplied by the Library template");
+  const remaining = [...main.children].filter((e) => e.tagName !== "STYLE");
+  for (const e of remaining) {
+    const t = visibleText(e);
+    if (
+      t.length < 1600 &&
+      /copyright|all rights reserved|alle rechten voorbehouden|alla rättigheter/i.test(
+        t,
+      ) &&
+      !e.querySelector('details,[class*="faq" i],[class*="accordion" i]')
+    )
+      exclude(e, "Legal footer supplied by the Library template");
+  }
+  if (page === "advertorial") {
+    const byId = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
+    for (const row of [...main.querySelectorAll(".section_row")]) {
+      const cols = [...row.children].filter((e) =>
+        e.classList.contains("row-column"),
+      );
+      if (cols.length !== 2) continue;
+      const metrics = cols.map((e) => ({
+        e,
+        n: byId.get(e.getAttribute("data-visual-node") || ""),
+      }));
+      const ordered = metrics.sort(
+        (a, b) => (b.n?.rect.width || 0) - (a.n?.rect.width || 0),
+      );
+      if (
+        heading &&
+        row.contains(heading) &&
+        ordered[0].n &&
+        ordered[1].n &&
+        ordered[0].n.rect.width > ordered[1].n.rect.width * 1.5
+      ) {
+        exclude(ordered[1].e, "Sidebar supplied by the real Library component");
+        (ordered[0].e as HTMLElement).style.width = "100%";
+      }
+    }
+  }
+  return { doc: d, main, actions };
+}
+
+function authorizedTemplateText(d: Document, p: CompositionProduct) {
+  const walker = d.createTreeWalker(d.body, 4);
+  let n: Node | null;
+  while ((n = walker.nextNode())) {
+    if (n.parentElement?.closest("style,script")) continue;
+    n.nodeValue = (n.nodeValue || "")
+      .replace(/product[ _]?name/gi, () => p.productName)
+      .replace(/store[ _]?name/gi, (value) => p.storeName || value);
+  }
+}
+function fillHeroTrust(
+  d: Document,
+  p: CompositionProduct,
+  source: PageCapture,
+  components: Record<string, any>,
+  view: string,
+  branded: boolean,
+) {
+  const slot = d.querySelector(components.heroTrustSlot || "__missing_slot__"),
+    markup = components.heroTrustMarkup?.[view];
+  if (!slot || !markup) return;
+  const testimonial = source.blocks.find(
+    (b) =>
+      b.kind === "html" &&
+      /^["“]/.test(plain(b.source)) &&
+      plain(b.source).length > 70,
+  );
+  if (!p.heroReviewHtml && !testimonial) return;
+  const holder = d.createElement("div");
+  holder.innerHTML = markup;
+  const component = holder.firstElementChild!,
+    field = component.querySelector('[data-component-field="review"]')!;
+  if (branded && p.heroReviewHtml)
+    field.innerHTML = canonical(p.heroReviewHtml);
+  else if (testimonial) {
+    field.innerHTML = testimonial.source;
+    field.setAttribute("data-funnel-block", testimonial.id);
+  }
+  const sourceName = testimonial
+    ? parseHTML(
+        "<html><body>" + testimonial.source + "</body></html>",
+      ).document.querySelector("strong")?.textContent || ""
+    : "";
+  const proof = source.blocks.find((b) =>
+      /\d[.,]\d\s*\/\s*5/.test(plain(b.source)),
+    ),
+    proofText = proof ? plain(proof.source) : "",
+    sourceRating = proofText.match(/(\d[.,]\d)\s*\/\s*5/)?.[1] || "",
+    sourceCount =
+      proofText
+        .split(/\/\s*5/)[1]
+        ?.match(/\d[\d.,\s]*\d/)?.[0]
+        ?.trim() || "";
+  const values: Record<string, string> = {
+    name: branded ? p.heroReviewName || sourceName : sourceName,
+    rating: branded ? p.heroRating || sourceRating : sourceRating,
+    count: branded ? p.heroReviewCount || sourceCount : sourceCount,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    const e = component.querySelector(`[data-component-field="${key}"]`);
+    if (e) e.textContent = value;
+  }
+  slot.replaceChildren(component);
+}
+
+function fillHero(
+  hero: Element,
+  p: CompositionProduct,
+  source: PageCapture,
+  typography: Record<string, string> = {},
+) {
+  const sourceHeading = source.blocks.find(
+    (b) => b.kind === "html" && b.role === "headline",
+  );
+  const heading =
+    p.heroHeading ||
+    plain(
+      source.blocks.find((b) => b.role === "headline")?.source || p.productName,
+    );
+  const leaves = [...hero.querySelectorAll("*")].filter(
+    (e) => !e.children.length,
+  );
+  const headline = [...hero.querySelectorAll("p,h1,h2")].find((e) =>
+    /Function\/Promise|Pain-point solution/i.test(e.textContent || ""),
+  );
+  if (headline) {
+    const [label, ...rest] = heading.split("|");
+    const brandSlot = [...headline.querySelectorAll("strong")].find(e => /ProductName/i.test(e.textContent || ""));
+    const promiseSlot = [...headline.querySelectorAll("span")].find(e => /Function\/Promise/i.test(e.textContent || ""));
+    if (brandSlot && promiseSlot && rest.length) {
+      brandSlot.textContent = label.trim().replace(/[™®]$/, "");
+      promiseSlot.textContent = rest.join("|").trim();
+      for (const strong of [...headline.querySelectorAll("strong")]) {
+        if (strong !== brandSlot && /^\s*Product\s*$/.test(strong.textContent || "")) strong.textContent = " ";
+        else if (strong.textContent === " " && strong.previousSibling?.textContent?.includes("|"))
+          strong.replaceWith(strong.ownerDocument.createTextNode(" "));
+      }
+    } else headline.innerHTML = rest.length
+      ? "<strong>" +
+        esc(label.trim()) +
+        "</strong> | " +
+        esc(rest.join("|").trim())
+      : esc(heading);
+    if (!p.heroHeading && sourceHeading) {
+      headline.innerHTML = sourceHeading.source;
+      headline.setAttribute("data-funnel-block", sourceHeading.id);
+    }
+    if (p.heroHeadingRichText) headline.innerHTML = inlineField(p.heroHeadingRichText);
+  }
+  const usp = [...hero.querySelectorAll("p")].filter((e) =>
+    /^USP[1-5]|^Klinisch OR|^Geen resultaat\?/i.test(
+      (e.textContent || "").trim(),
+    ),
+  );
+  usp.forEach((e, i) => {
+    if (typography.uspFontFamily)
+      (e as HTMLElement).style.fontFamily = typography.uspFontFamily;
+    if (p.heroUsps?.[i]) e.textContent = p.heroUsps[i];
+    else {
+      const b = source.blocks.filter(
+        (b) => b.kind === "html" && b.role === "usp",
+      )[i];
+      if (b) {
+        e.innerHTML = b.source;
+        e.setAttribute("data-funnel-block", b.id);
+        for (const span of [...e.querySelectorAll("span")])
+          if (/^[✔✓☑✅]$/.test(visibleText(span)))
+            (span as HTMLElement).style.display = "none";
+      }
+    }
+  });
+  for (const e of leaves) {
+    const t = (e.textContent || "").trim();
+    if (/^€\s*60[,.]00$/.test(t) && p.compareAtPrice)
+      e.textContent = p.compareAtPrice;
+    else if (/^€\s*29[,.]95$/.test(t) && p.price) e.textContent = p.price;
+    else if (t === "50% KORTING" && p.offerText) e.textContent = p.offerText;
+    else if (/BESTEL NU MET/.test(t) && p.ctaText) e.textContent = p.ctaText;
+    else if (/Actie eindigt/.test(t) && p.heroSubheadline)
+      e.textContent = p.heroSubheadline;
+  }
+  const image = hero.querySelector(".is-image-wrapper img");
+  const sourceHero = source.media.find((m) => m.id === "visualHero")?.url;
+  if (image && (p.heroImage || p.master || sourceHero)) {
+    image.setAttribute("data-product-image", "true");
+    image.setAttribute(
+      "src",
+      p.heroImage || p.master
+        ? "project:" + (p.heroImage || p.master)
+        : sourceHero!,
+    );
+    (image as HTMLElement).style.aspectRatio = "1";
+    (image as HTMLElement).style.objectFit = "contain";
+    // Optional gallery slots remain in the template. With one approved hero,
+    // sample thumbnails are not product content and must stay hidden.
+    const gallery = image.closest(".image-slider");
+    if (gallery && p.heroImage)
+      for (const e of [
+        ...gallery.querySelectorAll(".is-thumbs-wrapper,.prev,.next"),
+      ])
+        (e as HTMLElement).style.display = "none";
+  }
+  const testimonial = [...hero.querySelectorAll("p")].find((e) =>
+    /Long Testimonial/i.test(e.textContent || ""),
+  );
+  const sourceTestimonial = source.blocks.find(
+    (b) =>
+      b.kind === "html" &&
+      /^["“]/.test(plain(b.source)) &&
+      plain(b.source).length > 70,
+  );
+  if (testimonial && sourceTestimonial) {
+    testimonial.innerHTML = sourceTestimonial.source;
+    testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
+  }
+}
+
+/** Use the Library's real benefit components, never a hand-written replica. */
+function fillFeatureComponents(
+  d: Document,
+  body: { doc: Document; main: Element },
+  snapshot: VisualSnapshot,
+  selectors: string[],
+) {
+  const metrics = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  let featurePrefixEnded = false;
+  const sections = [...body.main.children].filter((section) => {
+    if (featurePrefixEnded) return false;
+    if (!visibleText(section) && !section.querySelector("img")) return false;
+    const balanced = [
+      ...section.querySelectorAll(".section_row,.container"),
+    ].some((row) => {
+      const cols = [...row.children].filter((e) =>
+        e.matches(".row-column,.container-box"),
+      );
+      const widths = cols.map(
+        (e) =>
+          metrics.get(e.getAttribute("data-visual-node") || "")?.rect.width ||
+          0,
+      );
+      return (
+        widths.length === 2 &&
+        Math.min(...widths) > 0 &&
+        Math.max(...widths) / Math.min(...widths) < 1.5
+      );
+    });
+    const images = [...section.querySelectorAll("img")].some(
+      (e) =>
+        (metrics.get(e.getAttribute("data-visual-node") || "")?.rect.width ||
+          0) > 200,
+    );
+    if (!balanced || !images) {
+      featurePrefixEnded = true;
+      return false;
+    }
+    return true;
+  });
+  const filled: Element[] = [];
+  for (const [index, section] of sections.entries()) {
+    const target = d.querySelector(selectors[index] || "__missing_component__");
+    if (!target) break;
+    const heading = [...section.querySelectorAll("h1,h2,h3,p")].find(
+      (e) =>
+        parseFloat(
+          metrics.get(e.getAttribute("data-visual-node") || "")?.style[
+            "font-size"
+          ] || "0",
+        ) >= 20 && visibleText(e).length > 20,
+    );
+    if (!heading) break;
+    const title = [...target.querySelectorAll("p,h2,h3")].find((e) =>
+      /BASED ON USP/i.test(visibleText(e)),
+    );
+    const copy = [...target.querySelectorAll("p")].find((e) =>
+      /Lorem ipsum/i.test(visibleText(e)),
+    );
+    const image = [...section.querySelectorAll("img")].sort(
+      (a, b) =>
+        (metrics.get(b.getAttribute("data-visual-node") || "")?.rect.width ||
+          0) -
+        (metrics.get(a.getAttribute("data-visual-node") || "")?.rect.width ||
+          0),
+    )[0];
+    const originalCopy = [...section.querySelectorAll(".paragraph")].find(
+      (e) =>
+        !e.contains(heading) &&
+        e.querySelector("p") &&
+        visibleText(e).length > 80,
+    );
+    if (!title || !copy || !image || !originalCopy) break;
+    const largeImages = [...section.querySelectorAll("img")].filter((e) => {
+      const r = metrics.get(e.getAttribute("data-visual-node") || "")?.rect;
+      return r && r.width > 200 && r.height > 150;
+    });
+    if (largeImages.length > 1) break;
+    // Unknown editorial children must not be discarded by mapping only the
+    // first paragraph into a card. Fall back to the intact source section.
+    const buttons = [...section.querySelectorAll("a.btn,a.btn-v2")],
+      lastButton = buttons
+        .map((e) => metrics.get(e.getAttribute("data-visual-node") || "")?.rect)
+        .filter(Boolean)
+        .sort((a, b) => b!.y - a!.y)[0];
+    const extra = [
+      ...section.querySelectorAll("[data-funnel-block],[data-funnel-text]"),
+    ].filter(
+      (e) =>
+        !heading.contains(e) &&
+        e !== heading &&
+        !originalCopy.contains(e) &&
+        !e.closest("a.btn,a.btn-v2"),
+    );
+    if (
+      extra.some((e) => {
+        const n = metrics.get(e.getAttribute("data-visual-node") || "");
+        return !(
+          n &&
+          lastButton &&
+          n.rect.y >= lastButton.y &&
+          visibleText(e).length < 120 &&
+          parseFloat(n.style["font-size"]) <= 16
+        );
+      })
+    )
+      break;
+    title.innerHTML = heading.innerHTML;
+    const block = heading.getAttribute("data-funnel-block");
+    if (block) title.setAttribute("data-funnel-block", block);
+    // Keep the template paragraph's typography, source paragraph grouping/emphasis.
+    const paragraph = copy.closest(".paragraph") || copy.parentElement!;
+    paragraph.innerHTML = originalCopy.innerHTML;
+    (paragraph as HTMLElement).style.textAlign =
+      metrics.get(originalCopy.getAttribute("data-visual-node") || "")?.style[
+        "text-align"
+      ] || "left";
+    const picture = target.querySelector("img");
+    if (picture) {
+      picture.setAttribute("src", image.getAttribute("src") || "");
+      picture.setAttribute("alt", image.getAttribute("alt") || "");
+    }
+    target.setAttribute(
+      "data-source-section",
+      section.getAttribute("data-visual-node") || "",
+    );
+    target.setAttribute("data-composition-role", "feature");
+    filled.push(target.closest(".element-wrapper") || target);
+    section.remove();
+  }
+  return filled;
+}
+
+function applyEditorialDesign(
+  body: { doc: Document; main: Element },
+  bundle: VisualBundle,
+  blocks: TextBlock[],
+  components: Record<string, any>,
+  view: string,
+) {
+  const type = components.editorialTypography;
+  if (!type) return;
+  const metrics = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
+  const element = (b: TextBlock) =>
+    body.main.querySelector(`[data-funnel-block="${b.id}"]`);
+  const format = (e: Element, size: number, line: number, gutter = false) => {
+    const p = e.closest(".paragraph") || e;
+    p.setAttribute('data-font-origin','template');
+    e.setAttribute('data-editorial-type',size>=24?'headline':'text');
+    (p as HTMLElement).style.fontFamily = type.fontFamily;
+    (p as HTMLElement).style.fontSize = size + "px";
+    (p as HTMLElement).style.lineHeight = String(line);
+    (e as HTMLElement).style.fontFamily = type.fontFamily;
+    (e as HTMLElement).style.fontSize = size + "px";
+    (e as HTMLElement).style.lineHeight = String(line);
+    if (type.color) (e as HTMLElement).style.color = type.color;
+    for (const paragraph of [...p.querySelectorAll("p")])
+      (paragraph as HTMLElement).style.margin = "0";
+    if (type.color) (p as HTMLElement).style.color = type.color;
+    if (gutter && p.parentElement) {
+      (p as HTMLElement).style.paddingLeft = "0";
+      (p as HTMLElement).style.paddingRight = "0";
+    }
+  };
+  for (const b of blocks) {
+    const e = element(b);
+    if (!e) continue;
+    const n = metrics.get(e.getAttribute("data-visual-node") || "");
+    if (!n) continue;
+    const size = parseFloat(n.style["font-size"]);
+    if (b.role === "headline") {
+      format(e, type.headingSize, type.headingLineHeight, true);
+      (e as HTMLElement).style.fontWeight = "700";
+      const group = e.closest(".paragraph");
+      if (group && group.querySelectorAll("p").length > 1) {
+        const first = [...group.querySelectorAll("p")].find((p) =>
+          visibleText(p),
+        );
+        if (first === e) {
+          (group as HTMLElement).style.marginTop = "10px";
+          (group as HTMLElement).style.paddingTop = "5px";
+          const gap = e.nextElementSibling;
+          if (gap?.tagName === "P" && !visibleText(gap))
+            (gap as HTMLElement).style.lineHeight = "25px";
+        }
+      }
+    } else if (size >= 18 && size <= 20)
+      format(e, type.paragraphSize, type.paragraphLineHeight, true);
+  }
+  const headline = blocks.find(
+      (b) => b.kind === "html" && b.role === "headline",
+    ),
+    title = headline && element(headline);
+  if (title) {
+    format(
+      title,
+      view === "mobile" ? type.headlineMobile : type.headlineDesktop,
+      type.headlineLineHeight,
+      true,
+    );
+    if (type.headlineColor)
+      (title as HTMLElement).style.color = type.headlineColor;
+    const p = title.closest(".paragraph") || title;
+    if (p.parentElement) {
+      (p as HTMLElement).style.padding = "0 0 5px";
+      (p as HTMLElement).style.marginTop = "5px";
+    }
+    const next = blocks[blocks.indexOf(headline!) + 1],
+      subtitle = next && element(next);
+    if (subtitle) {
+      format(subtitle, type.subtitleSize, type.subtitleLineHeight);
+      (subtitle.closest(".paragraph") as HTMLElement | null)?.style.setProperty("padding", "10px");
+      if (type.subtitleWeight) {
+        const rule = body.doc.createElement("style");
+        const marker = subtitle.getAttribute("data-visual-node");
+        rule.textContent = `[data-visual-node="${marker}"] strong,[data-visual-node="${marker}"] b{font-weight:${Number(type.subtitleWeight)}!important}`;
+        body.doc.head.append(rule);
+        (subtitle as HTMLElement).style.fontWeight = String(
+          type.subtitleWeight,
+        );
+        for (const emphasis of [...subtitle.querySelectorAll("strong,b")])
+          (emphasis as HTMLElement).style.fontWeight = String(
+            type.subtitleWeight,
+          );
+      }
+    }
+  }
+  for (const image of [...body.main.querySelectorAll("img")])
+    if (
+      (metrics.get(image.getAttribute("data-visual-node") || "")?.rect.width ||
+        0) >= 200
+    )
+      (image as HTMLElement).style.borderRadius = type.imageRadius + "px";
+  const byline = blocks.find((b) =>
+      /^(Av |By |Door |Von |Par |Por )/i.test(plain(b.source)),
+    ),
+    label = byline && element(byline),
+    markup = components.authorMarkup?.[view];
+  if (label && markup) {
+    let container = label.closest(".container-wrapper");
+    while (container && !container.querySelector("img"))
+      container =
+        container.parentElement?.closest(".container-wrapper") || null;
+    const old = container?.closest(".element-wrapper");
+    if (old) {
+      const image = old.querySelector("img"),
+        holder = body.doc.createElement("div");
+      holder.innerHTML = markup;
+      const replacement = holder.firstElementChild!;
+      const field = replacement.querySelector(
+          '[data-component-field="author"]',
+        )!,
+        portrait = replacement.querySelector("img")!;
+      field.innerHTML = label.innerHTML;
+      field.setAttribute("data-funnel-block", byline!.id);
+      if (image) portrait.setAttribute("src", image.getAttribute("src") || "");
+      portrait.setAttribute("alt", "");
+      const section = old.closest("section");
+      const padding = section
+        ? metrics.get(section.getAttribute("data-visual-node") || "")?.style
+            .padding || "0"
+        : "0";
+      const values = padding.split(/\s+/).map(parseFloat),
+        gutter = values.length > 1 ? values[1] : values[0];
+      (replacement as HTMLElement).style.marginLeft = -(gutter || 0) + "px";
+      (replacement as HTMLElement).style.marginRight = -(gutter || 0) + "px";
+      (replacement as HTMLElement).style.width =
+        `calc(100% + ${(gutter || 0) * 2}px)`;
+      old.replaceWith(replacement);
+    }
+  }
+}
+
+function fillShellFields(
+  d: Document,
+  components: Record<string, any>,
+  p: CompositionProduct,
+  template: VisualBundle,
+  page: FinalPage,
+  view: string,
+) {
+  for (const frame of components.navbarImageFrames || [])
+    for (const image of [...d.querySelectorAll(frame.selector)]) {
+      (image as HTMLElement).style.aspectRatio = String(frame.aspectRatio);
+      (image as HTMLElement).style.objectFit = "contain";
+    }
+  if (/^#[a-f0-9]{3,8}$/i.test(p.colour))
+    for (const selector of components.brandAccents || [])
+      for (const element of [...d.querySelectorAll(selector)])
+        (element as HTMLElement).style.background = p.colour;
+  for (const binding of components.themeBindings || []) {
+    const value = p.theme?.[binding.token];
+    if (!value || !/^#[a-f0-9]{3,8}$/i.test(value)) continue;
+    for (const e of [...d.querySelectorAll(binding.selector)])
+      (e as HTMLElement).style.setProperty(binding.property, value);
+  }
+  if (page === "advertorial" && components.sidebar) {
+    const sidebar = d.querySelector(components.sidebar);
+    if (sidebar) {
+      const usps = [...sidebar.querySelectorAll("p")].filter((e) =>
+        /^USP\d?$/i.test(visibleText(e)),
+      );
+      usps.forEach((e, i) => {
+        if ((p.sidebarUsps || p.heroUsps)?.[i])
+          e.textContent = (p.sidebarUsps || p.heroUsps)![i];
+      });
+      const images = [...sidebar.querySelectorAll("img")];
+      const metrics = new Map(template.snapshot.nodes.map((n) => [n.id, n]));
+      images.sort((a, b) => {
+        const area = (e: Element) => {
+          const r = metrics.get(e.getAttribute("data-visual-node") || "")?.rect;
+          return r ? r.width * r.height : 0;
+        };
+        return area(b) - area(a);
+      });
+      if (images[0] && p.master)
+        images[0].setAttribute("src", "project:" + p.master);
+    }
+  }
+  if (page === "content" && p.logo)
+    for (const selector of components.navbar || []) {
+      const node = d.querySelector(selector);
+      const images = [...(node?.querySelectorAll("img") || [])];
+      if (images.length === 1) {
+        images[0].setAttribute("src", "project:" + p.logo);
+        const frame = components.logoFrame?.[view] || components.logoFrame;
+        if (frame) {
+          const style = (images[0] as HTMLElement).style;
+          style.width = frame.width + "px";
+          style.height = frame.height + "px";
+          style.objectFit = "contain";
+          style.marginTop = frame.marginTop + "px";
+          style.marginBottom = frame.marginBottom + "px";
+        }
+      }
+    }
+}
+
+/** Restore editorial disclosure without copying the competitor's JavaScript. */
+function nativeDisclosures(d: Document) {
+  for (const header of [...d.querySelectorAll(".faq-header")]) {
+    const item = header.parentElement,
+      answer = header.nextElementSibling;
+    if (!item || !answer || item.tagName === "DETAILS") continue;
+    const details = d.createElement("details"),
+      summary = d.createElement("summary");
+    for (const a of [...item.attributes]) details.setAttribute(a.name, a.value);
+    for (const a of [...header.attributes])
+      summary.setAttribute(a.name, a.value);
+    details.setAttribute("data-local-disclosure", "true");
+    summary.innerHTML = header.innerHTML;
+    header.replaceWith(summary);
+    details.append(...[...item.childNodes]);
+    item.replaceWith(details);
+  }
+  const css = d.createElement("style");
+  css.setAttribute("data-composition-source-style", "true");
+  css.textContent =
+    "details[data-local-disclosure]>summary{list-style:none}details[data-local-disclosure]>summary::-webkit-details-marker{display:none}details[data-local-disclosure][open]>.faq-content-wrapper{grid-template-rows:1fr!important;max-height:none!important;height:auto!important}details[data-local-disclosure][open] .faq-icon{transform:rotate(180deg)}";
+  d.head.append(css);
+}
+
+/** Geometry and evidence pointers are enough for editorial choices; raw HTML/CSS
+ * remain server-side. This context does not trigger a model call. */
+export function compactVisualContext(
+  bundle: VisualBundle,
+  archive: string,
+  view: string,
+) {
+  const d = parseHTML(bundle.html).document,
+    byId = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
+  const sections = [
+    ...d.querySelectorAll("main>section,main>article,.main-wrapper>section"),
+  ].filter(
+    (e) =>
+      (byId.get(e.getAttribute("data-visual-node") || "")?.rect.height || 0) >
+      0,
+  );
+  const properties = [
+    "display",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "line-height",
+    "text-align",
+    "color",
+    "background-color",
+    "margin",
+    "padding",
+    "gap",
+  ];
+  return {
+    screenshot: path.join(archive, view, "original.png"),
+    sectionCrops: path.join(archive, view, "sections/index.json"),
+    snapshot: path.join(archive, view, "snapshot.json"),
+    states: bundle.states || [],
+    viewportWidth: bundle.snapshot.width,
+    pageHeight: bundle.snapshot.height,
+    sections: sections.map((e) => {
+      const n = byId.get(e.getAttribute("data-visual-node") || "")!;
+      const members = new Set(
+        [e, ...e.querySelectorAll("*")].map((e) =>
+          e.getAttribute("data-visual-node"),
+        ),
+      );
+      return {
+        node: n.id,
+        geometry: n.rect,
+        text: visibleText(e).slice(0, 500),
+        styles: Object.fromEntries(
+          properties.filter((k) => n.style[k]).map((k) => [k, n.style[k]]),
+        ),
+        headings: bundle.snapshot.nodes
+          .filter(
+            (n) =>
+              members.has(n.id) &&
+              ["H1", "H2", "H3", "P"].includes(n.tag) &&
+              parseFloat(n.style["font-size"]) >= 20 &&
+              n.rect.width > 0,
+          )
+          .map((n) => ({
+            node: n.id,
+            text: n.text.slice(0, 180),
+            geometry: n.rect,
+            fontSize: n.style["font-size"],
+            lineHeight: n.style["line-height"],
+          })),
+        media: bundle.snapshot.occurrences
+          .filter((o) => members.has(o.node) && o.kind === "image")
+          .map((o) => ({
+            node: o.node,
+            url: o.url,
+            geometry: o.rect,
+            missing: o.missing || false,
+          })),
+      };
+    }),
+  };
+}
+
+export async function composeVisualPages(
+  sources: CapturedPage[],
+  scope: number[],
+  templates: TemplateSet,
+  p: CompositionProduct,
+  id: string,
+  project: string,
+  options: VisualCompositionOptions = {},
+): Promise<ComposedPage[]> {
+  const stage = options.stage || "final";
+  const pages: ComposedPage[] = [];
+  for (const competitor of scope)
+    for (const page of [
+      "advertorial",
+      "content",
+      "checkout",
+      "upsell-thank-you",
+      "upsell-purchase",
+      "thank-you",
+    ] as FinalPage[]) {
+      const source = sources.find(
+        (s) => s.competitor === competitor && s.page === page,
+      )?.capture;
+      const visual = templates.visual?.[page];
+      if (!visual) throw Error("Template visual não validado: " + page);
+      const captures: Record<string, string> = {},
+        context: Record<string, unknown> = {},
+        blocks: TextBlock[] = [],
+        assets: Record<string, string> = {},
+        media: PageCapture["media"] = [];
+      for (const view of ["desktop", "mobile"]) {
+        const template = await materializeVisualArchive(
+          visual.archive,
+          view,
+          project,
+          id,
+        );
+        Object.assign(assets, template.assets);
+        const d = parseHTML(template.html).document;
+        const libraryStyles = new Map<string, string[]>(),
+          libraryPrefix = page + "-" + view + "-library",
+          templateBaseStyles = [...d.head.querySelectorAll("style")]
+            .map((e) => e.textContent || "")
+            .join("\n");
+        const fixed = !["advertorial", "content"].includes(page);
+        if (stage !== "template" && !fixed && source?.visualArchive) {
+          const original = await materializeVisualArchive(
+            source.visualArchive,
+            view,
+            project,
+            id,
+          );
+          Object.assign(assets, original.assets);
+          context[view] = compactVisualContext(
+            original,
+            source.visualArchive,
+            view,
+          );
+          const metadataDoc = parseHTML(original.html).document;
+          const discovered = annotateEditorial(metadataDoc.body, source, view);
+          const byId = new Map(original.snapshot.nodes.map((n) => [n.id, n]));
+          for (const block of discovered) {
+            const e =
+              block.textNode !== undefined
+                ? metadataDoc.querySelector(`[data-funnel-text~="${block.id}"]`)
+                : metadataDoc.querySelector(
+                    `[data-funnel-block="${block.id}"]`,
+                  );
+            if (!e) continue;
+            const n = byId.get(e.getAttribute("data-visual-node") || "");
+            const childHeading = [...e.querySelectorAll("strong,b,span")].some(
+              (child) =>
+                visibleText(child) === visibleText(e) &&
+                parseFloat(
+                  byId.get(child.getAttribute("data-visual-node") || "")?.style[
+                    "font-size"
+                  ] || "0",
+                ) >= 24,
+            );
+            if (
+              n &&
+              (parseFloat(n.style["font-size"]) >= 24 || childHeading) &&
+              n.rect.width > 0
+            )
+              block.role = "headline";
+            else if (/^[✔✓☑✅]/.test(plain(block.source))) block.role = "usp";
+          }
+          const firstHeading = discovered.find((b) => b.role === "headline"),
+            headingElement =
+              firstHeading &&
+              metadataDoc.querySelector(
+                `[data-funnel-block="${firstHeading.id}"]`,
+              ),
+            heroRegion =
+              headingElement?.closest("section") ||
+              metadataDoc.querySelector("main") ||
+              metadataDoc.body;
+          const heroImage = [...heroRegion.querySelectorAll("img")]
+            .filter(
+              (e) =>
+                (byId.get(e.getAttribute("data-visual-node") || "")?.rect
+                  .width || 0) >= 200,
+            )
+            .sort((a, b) => {
+              const area = (e: Element) => {
+                const r = byId.get(
+                  e.getAttribute("data-visual-node") || "",
+                )?.rect;
+                return r ? r.width * r.height : 0;
+              };
+              return area(b) - area(a);
+            })[0];
+          const workingSource = {
+            ...source,
+            blocks: discovered,
+            media: [
+              ...(heroImage
+                ? [
+                    {
+                      id: "visualHero",
+                      kind: "image" as const,
+                      url: heroImage.getAttribute("src") || "",
+                    },
+                  ]
+                : []),
+              ...source.media,
+            ],
+          };
+          const body = sourceBody(original, page as "advertorial" | "content");
+          (context[view] as Record<string, unknown>).transformations =
+            body.actions;
+          for (const image of [...body.main.querySelectorAll("img")]) {
+            const occurrence = original.snapshot.occurrences.find(
+              (o) =>
+                o.node === image.getAttribute("data-visual-node") &&
+                o.kind === "image",
+            );
+            const override =
+              stage !== "source" &&
+              occurrence &&
+              p.assetOverrides?.[normalize(occurrence.url)];
+            if (override) image.setAttribute("src", "project:" + override);
+          }
+          const components = visual.components || {};
+          if (components.navbarStyles?.[view]) {
+            const style = d.createElement("style");
+            style.textContent = components.navbarStyles[view];
+            d.body.append(style);
+          }
+          if (components.sidebarStyles?.[view] && components.sidebar) {
+            const sidebar = d.querySelector(components.sidebar);
+            if (sidebar) {
+              const style = d.createElement("style");
+              style.textContent = components.sidebarStyles[view];
+              sidebar.append(style);
+            }
+          }
+          const sourceBlocks = annotateEditorial(
+            body.main,
+            workingSource,
+            view,
+          );
+          for (const block of sourceBlocks) {
+            if (block.kind !== 'html') continue;
+            const element = body.main.querySelector(block.textNode === undefined ? `[data-funnel-block="${block.id}"]` : `[data-funnel-text~="${block.id}"]`);
+            if (element && !element.closest('a.btn,a.btn-v2,button')) element.setAttribute('data-editorial-type',block.role==='headline'?'headline':'text');
+          }
+          if (stage !== "source" && page === "advertorial" && p.authorImage) {
+            const byline = sourceBlocks.find((b) =>
+              /^(Av |By |Door |Von |Par |Por )/i.test(plain(b.source)),
+            );
+            const label =
+              byline &&
+              body.main.querySelector(`[data-funnel-block="${byline.id}"]`);
+            if (label) {
+              const position = original.snapshot.nodes.find(
+                (n) => n.id === label.getAttribute("data-visual-node"),
+              )?.rect;
+              const candidates = [...body.main.querySelectorAll("img")].filter(
+                (e) => {
+                  const r = original.snapshot.nodes.find(
+                    (n) => n.id === e.getAttribute("data-visual-node"),
+                  )?.rect;
+                  return (
+                    r &&
+                    position &&
+                    r.width > 20 &&
+                    r.width < 150 &&
+                    Math.abs(r.y - position.y) < 120
+                  );
+                },
+              );
+              for (const image of candidates)
+                image.setAttribute("src", "project:" + p.authorImage);
+            }
+          }
+          if (page === "advertorial")
+            applyEditorialDesign(
+              body,
+              original,
+              sourceBlocks,
+              components,
+              view,
+            );
+          if (
+            stage !== "source" &&
+            p.theme?.button &&
+            /^#[a-f0-9]{3,8}$/i.test(p.theme.button)
+          )
+            for (const e of [...body.main.querySelectorAll("a.btn,a.btn-v2")])
+              (e as HTMLElement).style.background = p.theme.button;
+          if (stage !== "source")
+            fillShellFields(d, components, p, template, page, view);
+          let slot: Element | undefined;
+          if (page === "advertorial") {
+            slot = d.querySelector(components.articleSlot) || undefined;
+            if (!slot)
+              throw Error(
+                "Advertorial: articleSlot inexistente na biblioteca validada",
+              );
+            slot.replaceChildren();
+          } else {
+            const hero = d.querySelector(components.hero);
+            if (!hero)
+              throw Error(
+                "Sales Page: hero inexistente na biblioteca validada",
+              );
+            fillHeroTrust(
+              d,
+              p,
+              workingSource,
+              components,
+              view,
+              stage !== "source",
+            );
+            if (stage !== "source")
+              fillHero(hero, p, workingSource, components.heroTypography);
+            else {
+              const raw = parseHTML(original.html).document;
+              const node = original.snapshot.nodes.find(
+                (n) =>
+                  ["H1", "H2", "P"].includes(n.tag) &&
+                  n.rect.width > 0 &&
+                  n.text.length > 20 &&
+                  parseFloat(n.style["font-size"]) >= 24,
+              );
+              const originalHeading =
+                node && raw.querySelector(`[data-visual-node="${node.id}"]`);
+              const field = [...hero.querySelectorAll("p")].find((e) =>
+                /Function\/Promise/.test(e.textContent || ""),
+              );
+              if (field && originalHeading)
+                field.innerHTML = originalHeading.innerHTML;
+            }
+            const row = hero.closest(".row-column");
+            if (!row) throw Error("Sales Page: coluna da hero inexistente");
+            let heroWrapper = hero;
+            while (heroWrapper.parentElement !== row)
+              heroWrapper = heroWrapper.parentElement!;
+            const features = fillFeatureComponents(
+              d,
+              body,
+              original.snapshot,
+              components.bodyFeatures || [],
+            );
+            (context[view] as Record<string, unknown>).mappedFeatures =
+              features.map((e) => {
+                const target = e.querySelector("[data-source-section]") || e;
+                return {
+                  source: target.getAttribute("data-source-section"),
+                  template: target.className,
+                };
+              });
+            row.replaceChildren(heroWrapper, ...features);
+            const footer = d.querySelector(components.footer);
+            const keep = new Set<Element>([
+              ...(((components.navbar || []) as string[])
+                .map((s) => d.querySelector(s))
+                .filter(Boolean) as Element[]),
+              sectionOf(hero),
+              ...(footer ? [sectionOf(footer)] : []),
+            ]);
+            if (components.sticky) {
+              const sticky = d.querySelector(components.sticky);
+              if (sticky) keep.add(sectionOf(sticky));
+            }
+            for (const e of [...(d.querySelector("main") || d.body).children])
+              if (e.tagName !== "STYLE" && !keep.has(e)) e.remove();
+            if (footer) {
+              let f = footer;
+              const section = sectionOf(footer);
+              while (f !== section && f.parentElement) {
+                for (const sibling of [...f.parentElement.children])
+                  if (sibling !== f && sibling.tagName !== "STYLE")
+                    sibling.remove();
+                f = f.parentElement;
+              }
+            }
+            slot = d.createElement("div");
+            slot.setAttribute("data-component", "editorial-body");
+            (slot as HTMLElement).style.width = "100%";
+            sectionOf(hero).after(slot);
+          }
+          if (stage === "final" && options.adaptation) {
+            (context[view] as Record<string, unknown>).adaptation =
+              await applyVisualAdaptation(
+                body.doc,
+                body.main,
+                source.visualArchive,
+                page,
+                view,
+                options.adaptation,
+                components.adaptationCatalogue || {},
+                workingSource.blocks,
+                p.productName,
+                { document: d, slots: components.adaptationSlots || {} },
+              );
+            for (const candidate of workingSource.blocks) {
+              const marker =
+                candidate.textNode !== undefined
+                  ? `[data-funnel-text~="${candidate.id}"]`
+                  : `[data-funnel-${candidate.kind === "html" ? "block" : candidate.attribute}="${candidate.id}"]`;
+              if (
+                !sourceBlocks.some((b) => b.id === candidate.id) &&
+                (body.main.querySelector(marker) || d.querySelector(marker))
+              )
+                sourceBlocks.push(candidate);
+            }
+          }
+          for (const b of sourceBlocks)
+            if (!blocks.some((x) => x.id === b.id)) blocks.push(b);
+          for (const e of [...d.querySelectorAll("[data-funnel-block]")]) {
+            const b = workingSource.blocks.find(
+              (b) => b.id === e.getAttribute("data-funnel-block"),
+            );
+            if (b && !blocks.some((x) => x.id === b.id)) blocks.push(b);
+          }
+          const scopeId = `source-${page}-${view}`;
+          extractLibraryStyles(body.doc.body, libraryStyles, libraryPrefix);
+          const sourceAliases = fontAliases([...body.doc.querySelectorAll('style')].map(e=>e.textContent||''),'source-font-'+sha(source.visualArchive+'/'+view));
+          applyInlineFontAliases(body.doc.body,sourceAliases);
+          const sourceStyles = [...body.doc.querySelectorAll("style")].map(
+            (e) => rewriteFontDeclarations(e.textContent || "",sourceAliases),
+          );
+          body.doc.querySelectorAll("style").forEach((e) => e.remove());
+          const wrapper = sourceWrapper(d, body.doc.body, body.doc, scopeId,sourceAliases);
+          const retainedText = visibleText(body.main).trim();
+          const retainedMedia = body.main.querySelector('img,video,picture,svg,canvas');
+          const retainedBackground = original.snapshot.occurrences.some(o => o.kind === 'background' && body.main.querySelector(`[data-visual-node="${o.node}"]`));
+          if (retainedText || retainedMedia || retainedBackground) slot.append(wrapper);
+          (context[view] as Record<string, unknown>).remainingSource = {textLength:retainedText.length,media:Boolean(retainedMedia),background:retainedBackground};
+          // Keep source rules inside its subtree; template styles remain untouched.
+          for (const style of sourceStyles) {
+            const n = d.createElement("style");
+            n.setAttribute("data-composition-source-style", "true");
+            n.textContent = scopeRules(
+              style,
+              `[data-composition-scope="${scopeId}"]`,
+              "[data-library-instance]",
+            );
+            d.head.append(n);
+          }
+        } else if (stage !== "template" && !fixed)
+          throw Error("Arquivo visual original em falta: " + page);
+        if (!["template", "source"].includes(stage)) {
+          authorizedTemplateText(d, p);
+          nativeDisclosures(d);
+        }
+        for (const image of [...d.querySelectorAll('img[src^="project:"]')]) {
+          const url = image.getAttribute("src")!;
+          let ref = media.find((m) => m.url === url);
+          if (!ref) {
+            ref = { id: "vp" + (media.length + 1), url, kind: "image" };
+            media.push(ref);
+          }
+          image.setAttribute("data-funnel-media", ref.id);
+          image.setAttribute(
+            "src",
+            "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+          );
+        }
+        for (const a of [...d.querySelectorAll("a")]) {
+          const original =
+            a.getAttribute("data-original-href") ||
+            a.getAttribute("href") ||
+            "";
+          if (original === "#next-step" || a.matches(".btn,.btn-v2"))
+            a.setAttribute(
+              "href",
+              `/api/workflows/${id}/translation/preview/${competitor}/${page === "advertorial" ? "content" : page === "content" ? "checkout" : page}`,
+            );
+        }
+        extractLibraryStyles(d.body, libraryStyles, libraryPrefix);
+        for (const [instance, styles] of libraryStyles) {
+          const componentRoot = d.querySelector(`[data-library-instance="${instance}"]`)!;
+          const componentFaces = styles.flatMap(css=>[...css.matchAll(/@font-face\s*\{[^}]*\}/gi)].map(m=>m[0]));
+          const componentAliases = fontAliases(styles,'library-font-'+sha(componentFaces.join('\n')));
+          componentRoot.setAttribute('data-font-aliases',JSON.stringify(componentAliases));
+          applyInlineFontAliases(componentRoot,componentAliases,componentRoot);
+          const rootClasses = (componentRoot.className || "").toString().split(/\s+/).filter(c => /^(?:el-|container_|section_wrapper_)\d+$/.test(c));
+          let componentCss = templateBaseStyles + "\n" + styles.map(css=>rewriteFontDeclarations(css,componentAliases)).join("\n");
+          // A scoped selector cannot climb through its root. Express selectors
+          // that originally named that root as :scope, including its width rule.
+          for (const token of rootClasses)
+            componentCss = componentCss.replace(new RegExp("\\." + token + "(?![\\w-])", "g"), ":scope");
+          const style = d.createElement("style");
+          style.setAttribute("data-composition-source-style", "true");
+          style.textContent = scopeRules(
+            componentCss,
+            `[data-library-instance="${instance}"]`,
+            ":scope [data-library-instance]",
+          );
+          d.head.append(style);
+        }
+        captures[view] = "<!doctype html>\n" + d.documentElement.outerHTML;
+      }
+      // Two independent DOMs are intentionally kept, not collapsed or deduplicated.
+      const combined = parseHTML(captures.desktop).document;
+      const mobile = parseHTML(captures.mobile).document;
+      const desktopSourceStyles = [
+          ...combined.querySelectorAll("style[data-composition-source-style]"),
+        ].map((e) => e.textContent || ""),
+        mobileSourceStyles = [
+          ...mobile.querySelectorAll("style[data-composition-source-style]"),
+        ].map((e) => e.textContent || "");
+      const styles = [
+        ...combined.querySelectorAll(
+          "style:not([data-composition-source-style])",
+        ),
+      ].map((e) => e.textContent || "");
+      const mobileStyles = [
+        ...mobile.querySelectorAll(
+          "style:not([data-composition-source-style])",
+        ),
+      ].map((e) => e.textContent || "");
+      combined.querySelectorAll("style").forEach((e) => e.remove());
+      mobile.querySelectorAll("style").forEach((e) => e.remove());
+      // Radio groups outside a <form> otherwise share one document-wide name:
+      // the hidden mobile variant unchecks the visible desktop selection.
+      for (const [doc, variant] of [
+        [combined, "desktop"],
+        [mobile, "mobile"],
+      ] as const)
+        for (const radio of [
+          ...doc.querySelectorAll('input[type="radio"][name]'),
+        ])
+          radio.setAttribute(
+            "name",
+            variant + "-" + radio.getAttribute("name"),
+          );
+      const wrap = (doc: Document) =>
+        `<div data-original-html ${[...doc.documentElement.attributes]
+          .filter((a) => !a.name.startsWith("data-visual"))
+          .map((a) => a.name + '="' + esc(a.value) + '"')
+          .join(" ")}><div data-original-body ${[...doc.body.attributes]
+          .filter((a) => !a.name.startsWith("data-visual"))
+          .map((a) => a.name + '="' + esc(a.value) + '"')
+          .join(" ")}>${doc.body.innerHTML}</div></div>`;
+      const desktopBody = wrap(combined),
+        mobileBody = wrap(mobile);
+      combined.body.innerHTML = `<div data-visual-layout="desktop">${desktopBody}</div><div data-visual-layout="mobile">${mobileBody}</div>`;
+      // Root rules now target the mirrored template html/body. Reset the *real*
+      // browser body too, otherwise its default 8px margin alters every page.
+      combined.documentElement.removeAttribute("style");
+      combined.body.removeAttribute("style");
+      combined.documentElement.setAttribute("style", "margin:0;padding:0");
+      combined.body.setAttribute("style", "margin:0;padding:0");
+      // Scope per-viewport rules as well: separate captures can have dynamic inline CSS.
+      const css = combined.createElement("style");
+      css.textContent =
+        '@media(min-width:768px){' +
+        styles
+          .map((s) =>
+            scopeRules(
+              s,
+              '[data-visual-layout="desktop"]',
+              "[data-composition-scope],[data-library-instance]",
+            ),
+          )
+          .join("\n") +
+        "\n}\n@media(max-width:767px){" +
+        mobileStyles
+          .map((s) =>
+            scopeRules(
+              s,
+              '[data-visual-layout="mobile"]',
+              "[data-composition-scope],[data-library-instance]",
+            ),
+          )
+          .join("\n") +
+        "\n}\n@media(min-width:768px){" +
+        desktopSourceStyles.join("\n") +
+        "\n}\n@media(max-width:767px){" +
+        mobileSourceStyles.join("\n") + "\n}" +
+        '\n[data-visual-layout="mobile"]{display:none}@media(max-width:767px){[data-visual-layout="desktop"]{display:none}[data-visual-layout="mobile"]{display:block}}';
+      const fontFaces = new Map<string,string>();
+      css.textContent = css.textContent.replace(/\.faq\.active\b/g, ".faq:is(.active,[open])");
+      css.textContent = css.textContent.replace(/\.faq:not\(\.active\)/g, ".faq:not(.active,[open])");
+      const extractedFonts = extractFontFaces(css.textContent);
+      css.textContent = extractedFonts.css;
+      for (const {css:face,conditions} of extractedFonts.faces) {
+        const declaration = combined.createElement('span');
+        declaration.setAttribute('style',face.slice(face.indexOf('{')+1,-1).replace(/url\(\s*["']?([^"')]+)["']?\s*\)/g, (all,url:string) => {
+          const relative = assets[url.split('/').pop() || ''];
+          const digest = relative && path.basename(relative).match(/^[a-f0-9]{64}/)?.[0];
+          if (digest) return `url(content:${digest})`;
+          if (url.startsWith('data:')) return `url(content:${createHash('sha256').update(Buffer.from(url.slice(url.indexOf(',')+1),'base64')).digest('hex')})`;
+          return all;
+        }));
+        const style = declaration.style;
+        const family = style.getPropertyValue('font-family').replace(/["']/g,'').trim().toLowerCase();
+        const descriptor = (key:string,fallback:string) => (style.getPropertyValue(key)||fallback).replace(/\s+/g,'').replace(/["']/g,'');
+        const weight = descriptor('font-weight','400').replace(/^normal$/,'400').replace(/^bold$/,'700');
+        const key = JSON.stringify([conditions.map(c=>c.replace(/\s+/g,' ')),family,weight,descriptor('font-style','normal'),descriptor('font-stretch','normal'),descriptor('unicode-range','U+0-10FFFF'),descriptor('font-feature-settings','normal'),descriptor('font-variation-settings','normal'),descriptor('size-adjust','100%'),descriptor('ascent-override','normal'),descriptor('descent-override','normal'),descriptor('line-gap-override','normal'),descriptor('src','')]);
+        if (!fontFaces.has(key)) fontFaces.set(key,conditions.reduceRight((rule,condition)=>condition+'{'+rule+'}',face));
+      }
+      const fonts = combined.createElement("style");
+      fonts.setAttribute("data-composition-fonts", "true");
+      fonts.textContent = [...fontFaces.values()].join("\n")+'\n'+await localPoppinsFontCss();
+      context.fontDefinitions = [...fontFaces.keys()];
+      combined.head.append(fonts, css);
+      if (stage !== 'template' && ['advertorial','content'].includes(page)) {
+        const typography = combined.createElement('style');
+        typography.setAttribute('data-editorial-typography-policy','true');
+        typography.textContent = editorialTypographyCss;
+        combined.head.append(typography);
+        context.editorialTypography = editorialTypographyPolicy;
+      }
+      const usedBlocks = blocks.filter((b) =>
+        combined.querySelector(
+          b.textNode !== undefined
+            ? `[data-funnel-text~="${b.id}"]`
+            : `[data-funnel-${b.kind === "html" ? "block" : b.attribute}="${b.id}"]`,
+        ),
+      );
+      context.replacedTextFields = blocks
+        .filter((b) => !usedBlocks.includes(b))
+        .map((b) => ({
+          id: b.id,
+          source: b.source,
+          reason:
+            "Original field replaced by a Library component/approved field; not sent for translation.",
+        }));
+      pages.push({
+        competitor,
+        page,
+        directory: "",
+        fixed: !["advertorial", "content"].includes(page),
+        capture: {
+          url: source?.url || "",
+          title: p.productName,
+          language: "",
+          html: "<!doctype html>\n" + combined.documentElement.outerHTML,
+          css: "",
+          blocks: usedBlocks,
+          media,
+          limitations: [],
+          localAssets: assets,
+          visualVariants: captures,
+          visualContext: context,
+          ...(!["template", "source"].includes(stage) &&
+          ["advertorial", "content"].includes(page)
+            ? {
+                approvedFacts: {
+                  sourceBrand: p.sourceBrand,
+                  productName: p.productName,
+                  bundleText: p.bundleText,
+                  guaranteeDays: p.guaranteeDays,
+                },
+              }
+            : {}),
+        },
+      });
+    }
+  return pages;
+}

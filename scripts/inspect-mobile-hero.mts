@@ -1,0 +1,1 @@
+import fs from'node:fs';let p=JSON.parse(fs.readFileSync('tmp/section4-visual-integration/manual-content-1200.json','utf8')),s=JSON.parse(fs.readFileSync(p.directory+'/mobile/snapshot.json','utf8'));console.log(s.nodes.filter(n=>n.tag==='IMG'&&n.rect.y<700&&n.rect.width>100).map(n=>({id:n.id,rect:n.rect,aspect:n.style['aspect-ratio'],margin:n.style.margin})))

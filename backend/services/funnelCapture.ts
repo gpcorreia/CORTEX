@@ -8,10 +8,19 @@ export interface TextBlock {
   source: string;
   kind: "html" | "attribute";
   attribute?: string;
+  /** Existing direct text node, addressed without inserting layout wrappers. */
+  textNode?: number;
   section: string;
   role?: "headline" | "usp";
 }
 export interface PageCapture {
+  localAssets?: Record<string,string>;
+  visualVariants?: Record<string,string>;
+  /** Compact visual evidence for editorial planning; never executable HTML. */
+  visualContext?: Record<string,unknown>;
+  approvedFacts?: {sourceBrand?:string;productName:string;bundleText?:string;guaranteeDays?:number};
+  visualArchive?: string;
+  responsive?: { mobileHtml: string; mobileCss: string };
   url: string;
   requestedUrl?: string;
   title: string;
@@ -158,6 +167,7 @@ function inspectDocument() {
     url: location.href,
     title: document.title,
     language: document.documentElement.lang,
+    nativeCss: [...document.querySelectorAll('style')].map(e=>e.textContent||'').join('\n')+'\n'+all.filter(e=>e.hasAttribute('style')&&(e as HTMLElement).dataset.funnelNode).map(e=>`[data-funnel-node="${(e as HTMLElement).dataset.funnelNode}"]{${e.getAttribute('style')}}`).join('\n'),
     backgrounds,
   };
 }
@@ -271,8 +281,8 @@ function normalizeAccordions(document: Document) {
 }
 
 export function sanitizeCapture(
-  desktop: Awaited<ReturnType<typeof captureViewport>>,
-  mobile?: Awaited<ReturnType<typeof captureViewport>>,
+  desktop: Omit<Awaited<ReturnType<typeof captureViewport>>, 'nativeCss'> & {nativeCss?:string},
+  mobile?: Omit<Awaited<ReturnType<typeof captureViewport>>, 'nativeCss'> & {nativeCss?:string},
 ): PageCapture {
   const { document } = parseHTML(
     `<!doctype html><html><head></head>${desktop.html}</html>`,
@@ -440,7 +450,7 @@ export function sanitizeCapture(
     title: desktop.title,
     language: desktop.language,
     html: document.body.outerHTML,
-    css: `html,body{margin:0}img{max-width:100%}\n${cleanCss(desktop.css)}\n${mobile ? `@media(max-width:767px){${cleanCss(mobile.css)}}` : ""}\n[data-funnel-accordion-header]{cursor:pointer;list-style:none}\n[data-funnel-accordion-header]::-webkit-details-marker{display:none}\n[data-funnel-accordion-body]{display:block!important;grid-template-rows:1fr!important;overflow:visible!important}`,
+    css: `html,body{margin:0}img{max-width:100%}\n${cleanCss(desktop.nativeCss || '')}\n${cleanCss(desktop.css)}\n${mobile ? `@media(max-width:767px){${cleanCss(mobile.css)}}` : ""}\n[data-funnel-accordion-header]{cursor:pointer;list-style:none}\n[data-funnel-accordion-header]::-webkit-details-marker{display:none}\n[data-funnel-accordion-body]{display:block!important;grid-template-rows:1fr!important;overflow:visible!important}`,
     blocks,
     media,
     limitations,
@@ -506,7 +516,7 @@ export async function savePageCapture(
   await writeFile(path.join(dir, "styles.css"), capture.css);
   await writeFile(
     path.join(dir, "page.json"),
-    JSON.stringify(capture, null, 2),
+    JSON.stringify({...capture,visualArchive:capture.visualArchive&&path.isAbsolute(capture.visualArchive)&&path.resolve(capture.visualArchive).startsWith(path.resolve(project)+path.sep)?path.relative(project,capture.visualArchive).replaceAll('\\','/'):capture.visualArchive}, null, 2),
   );
 }
 export async function readPageCaptures(
@@ -531,6 +541,7 @@ export async function readPageCaptures(
       }
     }
   }
+  for(const page of result)if(page.capture.visualArchive&&!path.isAbsolute(page.capture.visualArchive))page.capture.visualArchive=path.resolve(project,page.capture.visualArchive);
   return result.sort(
     (a, b) => a.competitor - b.competitor || a.page.localeCompare(b.page),
   );

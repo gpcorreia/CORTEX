@@ -1,0 +1,433 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import os from "node:os";
+import { createHash } from "node:crypto";
+import { chromium } from "playwright";
+import { parseHTML } from "linkedom";
+import { applyVisualAdaptation, type VisualAdaptationPlan } from "../backend/services/visualAdaptationPlan.js";
+import {extractFontFaces} from '../backend/services/fontIsolation.js';
+import {
+  composeVisualPages,
+  materializeVisualArchive,
+} from "../backend/services/visualComposition.js";
+import {
+  renderComposedPage,
+  type TemplateSet,
+} from "../backend/services/templateComposition.js";
+import { validateCompositionPlan } from "../backend/services/compositionPlan.js";
+import {
+  savePageCapture,
+  readPageCaptures,
+  type PageCapture,
+} from "../backend/services/funnelCapture.js";
+import {
+  inspectVisual,
+  compareImages,
+} from "../backend/services/originalCapture.js";
+
+const empty = (html = ""): PageCapture => ({
+  url: "https://fixture.invalid/",
+  title: "Fixture",
+  language: "en",
+  html,
+  css: "",
+  blocks: [],
+  media: [],
+  limitations: [],
+});
+const product = {
+  productName: "OtherBrand",
+  storeName: "OtherStore",
+  colour: "#123456",
+  master: "",
+  logo: "",
+  heroHeading: "OtherBrand | Original promise",
+  heroUsps: ["One", "Two", "Three", "Four", "Five"],
+};
+
+test('font extraction retains responsive/support conditions and ignores braces in strings',()=>{
+  const result=extractFontFaces('@media(max-width:767px){@scope(.card){@supports(display:grid){@font-face{font-family:Demo;src:url(demo.woff2)}}.card::before{content:"}"}}}');
+  assert.equal(result.faces.length,1);
+  assert.deepEqual(result.faces[0].conditions,['@media(max-width:767px)','@supports(display:grid)']);
+  assert.match(result.css,/content:"}"/);
+  assert.doesNotMatch(result.css,/@font-face/);
+});
+
+test("visual adaptation binds ordered source paragraphs and rejects stale or foreign plans", async () => {
+  const archive = await mkdtemp(path.join(os.tmpdir(), "visual-plan-"));
+  try {
+    await mkdir(path.join(archive, "desktop"));
+    const bytes = JSON.stringify({ nodes: [] });
+    await writeFile(path.join(archive, "desktop/snapshot.json"), bytes);
+    const plan: VisualAdaptationPlan = {version:1, locale:"nl-NL", productName:product.productName,
+      captures:{"advertorial/desktop":createHash("sha256").update(bytes).digest("hex")}, references:{},
+      pages:{advertorial:{operations:[{kind:"replace",nodes:{desktop:["v1"]},reason:"Retain editorial order",evidence:"fixture source",component:"story",sourceFields:{body:["a","b"]}}]}}};
+    const catalogue = {story:{markup:{desktop:'<section><div data-component-field="body"></div></section>'}}};
+    const source = [{id:"a",source:"<strong>First</strong>",kind:"html" as const,section:"body"},{id:"b",source:"Second < literal",kind:"html" as const,section:"body",textNode:0}];
+    const document = () => parseHTML('<html><body><main><div data-visual-node="prefix-v1">Old</div></main></body></html>').document;
+    const d = document();
+    await applyVisualAdaptation(d,d.querySelector('main')!,archive,'advertorial','desktop',plan,catalogue,source,product.productName);
+    const paragraphs = [...d.querySelectorAll('p')];
+    assert.equal(paragraphs.length,2);
+    assert.equal(paragraphs[0].getAttribute('data-funnel-block'),'a');
+    assert.equal(paragraphs[1].textContent,'Second < literal');
+    assert.equal(paragraphs[1].getAttribute('data-funnel-text-b'),'0');
+    for (const [badPlan,name,message] of [[{...plan,captures:{}},product.productName,/desatualizado/],[plan,'ForeignBrand',/outro produto/]] as const) {
+      const doc = document();
+      await assert.rejects(applyVisualAdaptation(doc,doc.querySelector('main')!,archive,'advertorial','desktop',badPlan,catalogue,source,name),message);
+    }
+  } finally { await rm(archive,{recursive:true,force:true}); }
+});
+
+test('approved product facts update text without altering markup or unrelated numbers',()=>{
+ const capture={...empty('<html><body><p>OldBrand™ — 1+1 GRATIS</p><p>60 dagen geld-terug-garantie</p><p>Ik ben 60 jaar.</p><style>.x{width:60px}</style></body></html>'),visualVariants:{desktop:'',mobile:''},approvedFacts:{sourceBrand:'OldBrand',productName:'OtherBrand',bundleText:'2+1 GRATIS',guaranteeDays:90}};
+ const d=parseHTML(renderComposedPage(capture,{},'nl-NL',{})).document;assert.equal(d.querySelector('p')!.textContent,'OtherBrand™ — 2+1 GRATIS');assert.equal(d.querySelectorAll('p')[1].textContent,'90 dagen geld-terug-garantie');assert.equal(d.querySelectorAll('p')[2].textContent,'Ik ben 60 jaar.');assert.equal(d.querySelector('style')!.textContent,'.x{width:60px}');
+});
+
+test("section boundaries retain prefixes and insert missing IDs in captured order", () => {
+  const capture = {
+    ...empty(
+      '<p data-funnel-block="b1">A</p><img data-funnel-media="m1"><p data-funnel-block="b2">B</p><p data-funnel-block="b3">C</p>',
+    ),
+    blocks: ["b1", "b2", "b3"].map((id) => ({
+      id,
+      source: id,
+      kind: "html" as const,
+      section: "body",
+    })),
+    media: [{ id: "m1", kind: "image" as const, url: "a" }],
+  };
+  for (const planned of [
+    { sectionStarts: ["b2"] },
+    { sections: [["b1"], ["b3"]] },
+  ]) {
+    const plan = validateCompositionPlan(
+      {
+        version: 1,
+        pages: { advertorial: planned, content: { sections: [] } },
+      },
+      [{ page: "advertorial", capture }],
+    );
+    assert.deepEqual(plan.pages.advertorial.sections.flat(), [
+      "b1",
+      "m1",
+      "b2",
+      "b3",
+    ]);
+  }
+});
+
+test("direct text nodes translate in both responsive DOMs without new layout wrappers", () => {
+  const capture = {
+    ...empty(
+      '<html><body><div data-funnel-text="b1" data-funnel-text-b1="0">Question <i>?</i></div><div data-funnel-text="b1" data-funnel-text-b1="1"><i>?</i>Question </div><img data-funnel-media="m1"><img data-funnel-media="m1"><div data-funnel-background="m2"></div></body></html>',
+    ),
+    visualVariants: { desktop: "", mobile: "" },
+    blocks: [
+      {
+        id: "b1",
+        source: "Question ",
+        kind: "html" as const,
+        section: "body",
+        textNode: 0,
+      },
+    ],
+    media: [
+      { id: "m1", url: "project:image.webp", kind: "image" as const },
+      { id: "m2", url: "project:background.webp", kind: "background" as const },
+    ],
+  };
+  const d = parseHTML(
+    renderComposedPage(capture, { b1: "Vraag " }, "nl-NL", {
+      m1: "/image.webp",
+      m2: "/background.webp",
+    }),
+  ).document;
+  const elements = [...d.querySelectorAll("[data-funnel-text]")];
+  assert.equal(elements[0].firstChild?.textContent, "Vraag ");
+  assert.equal(elements[1].lastChild?.textContent, "Vraag ");
+  assert.equal(d.querySelectorAll("span").length, 0);
+  assert.ok(
+    [...d.querySelectorAll("img")].every(
+      (e) => e.getAttribute("src") === "/image.webp",
+    ),
+  );
+  assert.match(
+    d.querySelector("[data-funnel-background]")!.getAttribute("style")!,
+    /background\.webp/,
+  );
+});
+
+test("archive references remain portable when projects move", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "portable-capture-"));
+  try {
+    const project = path.join(root, "project");
+    await savePageCapture(project, 1, "content", {
+      ...empty(),
+      visualArchive: path.join(project, "funil/original-captures/a"),
+    });
+    const saved = JSON.parse(
+      await readFile(
+        path.join(project, "funil/copy/competitor-1/content/page.json"),
+        "utf8",
+      ),
+    );
+    assert.equal(saved.visualArchive, "funil/original-captures/a");
+    assert.equal(
+      (await readPageCaptures(project))[0].capture.visualArchive,
+      path.join(project, "funil/original-captures/a"),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("full archive composition preserves template pixels, nested CSS, responsive source text and native FAQ", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "visual-composition-")),
+    project = path.join(root, "project");
+  const template = path.join(root, "template"),
+    source = path.join(root, "source");
+  const cssHash = createHash("sha256").update("nested").digest("hex"),
+    outerHash = createHash("sha256").update("outer").digest("hex");
+  const regularFont=(await readFile('node_modules/@fontsource/poppins/files/poppins-latin-400-normal.woff2')).toString('base64');
+  const boldFont=(await readFile('node_modules/@fontsource/poppins/files/poppins-latin-700-normal.woff2')).toString('base64');
+  const templateHtml = `<!doctype html><html><head><style>@font-face{font-family:FixtureFace;font-weight:400;src:url(data:font/woff2;base64,${regularFont})}@media(max-width:767px){@font-face{font-family:FixtureFace;font-weight:400;src:url(data:font/woff2;base64,${boldFont})}}footer{font-family:FixtureFace}html,body{margin:0;padding:0;font:18px Arial;color:#123}nav{height:48px;background:#aee}.hero{padding:10px;display:flex;gap:12px}.article{width:75%}.sidebar{width:25%}footer{height:70px;background:#ddd}.desktop{display:block}.mobile{display:none}@media(max-width:767px){.desktop{display:none}.mobile{display:block}}</style></head><body><main><nav class="nav">Template nav</nav><section><div class="row-column"><div class="hero"><p>Function/Promise</p><p>USP1</p></div></div></section><section><div class="article">Sample</div><aside class="sidebar">Sidebar</aside></section><footer class="footer">Template footer</footer><input type="radio" name="plan" checked></main></body></html>`;
+  const sourceHtml = `<!doctype html><html><head><link rel="stylesheet" href="../resources/${outerHash}.css"><style>@font-face{font-family:FixtureFace;font-weight:400;src:url(data:font/woff2;base64,${boldFont})}.source-grid{font-family:FixtureFace}html,body{margin:0;padding:0}.source-grid{display:grid;grid-template-columns:1fr 1fr}.faq-content-wrapper{display:grid;grid-template-rows:0fr}.faq-content{overflow:hidden}.faq:not(.active) .faq-content{visibility:hidden}.faq-header{display:flex;justify-content:space-between}.faq.active>.faq-header{border-bottom:1px solid silver}@media(max-width:767px){.source-grid{grid-template-columns:1fr}}</style></head><body><main><section><div>Breadcrumb</div><h1 data-visual-node="v1">Editorial headline longer than twenty</h1></section><section><div class="source-grid"><p>Original <strong>emphasis</strong>.</p><div class="badge">Direct badge</div></div><div class="faq"><div class="faq-header"><div class="faq-title">A question?</div></div><div class="faq-content-wrapper"><div class="faq-content"><p>Full answer.</p></div></div></div></section></main></body></html>`;
+  for (const [archive, html] of [
+    [template, templateHtml],
+    [source, sourceHtml],
+  ]) {
+    await mkdir(path.join(archive, "resources"), { recursive: true });
+    for (const view of ["desktop", "mobile"]) {
+      await mkdir(path.join(archive, view), { recursive: true });
+      await writeFile(
+        path.join(archive, view, "preview.html"),
+        html.replace(
+          "Direct badge",
+          view === "mobile" ? "Mobile-only badge" : "Direct badge",
+        ),
+      );
+      await writeFile(
+        path.join(archive, view, "snapshot.json"),
+        JSON.stringify({
+          height: 900,
+          width: view === "mobile" ? 390 : 1200,
+          overflow: 0,
+          html,
+          nodes:
+            archive === source
+              ? [
+                  {
+                    id: "v1",
+                    parent: null,
+                    tag: "H1",
+                    text: "Editorial headline longer than twenty",
+                    rect: { x: 0, y: 0, width: 400, height: 40 },
+                    style: { "font-size": "32px" },
+                    before: {},
+                    after: {},
+                    lines: 1,
+                  },
+                ]
+              : [],
+          occurrences: [],
+          sheets: [],
+          fonts: [],
+        }),
+      );
+    }
+  }
+  await writeFile(
+    path.join(source, "resources", outerHash + ".css"),
+    `@import "${cssHash}.css"; .badge{color:rgb(120,0,0)}`,
+  );
+  await writeFile(
+    path.join(source, "resources", cssHash + ".css"),
+    ".source-grid{gap:17px}",
+  );
+  const pages = [
+    "advertorial",
+    "content",
+    "checkout",
+    "upsell-thank-you",
+    "upsell-purchase",
+    "thank-you",
+  ] as const;
+  const templates: TemplateSet = {
+    html: Object.fromEntries(
+      pages.map((p) => [p, templateHtml]),
+    ) as TemplateSet["html"],
+    fingerprint: "fixture",
+    visual: Object.fromEntries(
+      pages.map((p) => [
+        p,
+        {
+          archive: template,
+          components: {
+            articleSlot: ".article",
+            sidebar: ".sidebar",
+            hero: ".hero",
+            navbar: [".nav"],
+            footer: ".footer",
+          },
+        },
+      ]),
+    ),
+  };
+  const captures = ["advertorial", "content"].map((page) => ({
+    competitor: 1,
+    page: page as "advertorial" | "content",
+    directory: "",
+    capture: { ...empty(), visualArchive: source },
+  }));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  const server = createServer(async (req, res) => {
+    try {
+      if (req.url?.startsWith("/api/")) {
+        const relative = registry[req.url.split("/").pop()!];
+        res.setHeader(
+          "content-type",
+          relative.endsWith(".css") ? "text/css" : "image/svg+xml",
+        );
+        res.end(await readFile(path.join(project, relative)));
+      } else {
+        res.setHeader("content-type", "text/html");
+        res.end(htmlByPath[req.url || "/"]);
+      }
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  const registry: Record<string, string> = {},
+    htmlByPath: Record<string, string> = {};
+  try {
+    const original = await materializeVisualArchive(
+      template,
+      "desktop",
+      project,
+      "id",
+    );
+    Object.assign(registry, original.assets);
+    htmlByPath["/original"] = original.html;
+    const untouched = await composeVisualPages(
+      captures,
+      [1],
+      templates,
+      product,
+      "id",
+      project,
+      { stage: "template" },
+    );
+    htmlByPath["/template"] = untouched[0].capture.html;
+    const composed = await composeVisualPages(
+      captures,
+      [1],
+      templates,
+      product,
+      "id",
+      project,
+    );
+    const ad = composed[0];
+    Object.assign(registry, ad.capture.localAssets);
+    assert.ok(ad.capture.blocks.some((b) => b.source === "Direct badge"));
+    assert.ok(ad.capture.blocks.some((b) => b.source === "Mobile-only badge"));
+    assert.ok(ad.capture.blocks.some((b) => b.source === "A question?"));
+    assert.ok(!ad.capture.blocks.some((b) => b.source === "Breadcrumb"));
+    assert.doesNotMatch(ad.capture.html, /@import/);
+    const ids = [
+      ...parseHTML(ad.capture.html).document.querySelectorAll(
+        "[data-visual-node]",
+      ),
+    ].map((e) => e.getAttribute("data-visual-node"));
+    assert.equal(ids.length, new Set(ids).size);
+    htmlByPath["/composed"] = renderComposedPage(
+      ad.capture,
+      Object.fromEntries(ad.capture.blocks.map((b) => [b.id, b.source])),
+      "en",
+      {},
+    );
+    // Reused Funnelish class names must not let source !important rules enter
+    // a Library component. Exercise both responsive DOMs in the real browser.
+    for (const view of ["desktop", "mobile"]) {
+      const file = path.join(source, view, "preview.html");
+      await writeFile(file,(await readFile(file,"utf8")).replace('</head>','<style>.collision{color:red!important;padding:99px!important}</style></head>'));
+    }
+    templates.visual!.advertorial!.components!.adaptationCatalogue = {fixture:{markup:{
+      desktop:'<section class="section_wrapper_42" data-library-component="fixture"><style>.section_wrapper_42{width:181px}.section_wrapper_42 .collision{color:rgb(0,128,0);padding:3px}</style><p class="collision">Library text</p></section>',
+      mobile:'<section class="section_wrapper_42" data-library-component="fixture"><style>.section_wrapper_42{width:181px}.section_wrapper_42 .collision{color:rgb(0,128,0);padding:3px}</style><p class="collision">Library text</p></section>'}}};
+    const adaptation:VisualAdaptationPlan={version:1,locale:'en',captures:{},references:{},pages:{advertorial:{operations:[{kind:'replace',nodes:{desktop:['v1'],mobile:['v1']},component:'fixture',reason:'Preserve Library style isolation',evidence:'fixture'}]}}};
+    for(const page of ['advertorial','content'])for(const view of ['desktop','mobile'])adaptation.captures[page+'/'+view]=createHash('sha256').update(await readFile(path.join(source,view,'snapshot.json'))).digest('hex');
+    const adapted=(await composeVisualPages(captures,[1],templates,product,'id',project,{adaptation}))[0];
+    htmlByPath['/adapted']=renderComposedPage(adapted.capture,Object.fromEntries(adapted.capture.blocks.map(b=>[b.id,b.source])),'en',{});
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const address = server.address() as { port: number };
+    browser = await chromium.launch({ channel: "chrome" });
+    for (const viewport of [
+      { width: 1200, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      const context = await browser.newContext({ viewport }),
+        p = await context.newPage();
+      await p.goto(`http://127.0.0.1:${address.port}/original`);
+      await p.screenshot({
+        path: path.join(root, "original.png"),
+        fullPage: true,
+      });
+      await p.goto(`http://127.0.0.1:${address.port}/template`);
+      await p.screenshot({
+        path: path.join(root, "local.png"),
+        fullPage: true,
+      });
+      const diff = await compareImages(
+        path.join(root, "original.png"),
+        path.join(root, "local.png"),
+        root,
+      );
+      assert.equal(
+        diff.changedPixels,
+        0,
+        "template wrappers must not change its pixels",
+      );
+      await p.evaluate(()=>document.fonts.ready);
+      const footerWidth=await p.locator('footer:visible').evaluate(e=>{const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width;});
+      await p.goto(`http://127.0.0.1:${address.port}/composed`);
+      await p.evaluate(()=>document.fonts.ready);
+      assert.equal(await p.locator('footer:visible').evaluate(e=>{const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width;}),footerWidth,'source font with identical family name must not override template font bytes');
+      const wrapper = p.locator(
+        `[data-visual-layout="${viewport.width === 390 ? "mobile" : "desktop"}"] [data-composition-scope]`,
+      );
+      assert.equal(
+        await wrapper
+          .locator(".source-grid")
+          .evaluate((e) => getComputedStyle(e).gap),
+        "17px",
+      );
+      assert.equal(
+        await wrapper.locator(".badge").textContent(),
+        viewport.width === 390 ? "Mobile-only badge" : "Direct badge",
+      );
+      assert.equal(await wrapper.locator('h1').evaluate(e=>getComputedStyle(e).fontSize),'26px');
+      assert.equal(await wrapper.locator('.source-grid p').evaluate(e=>getComputedStyle(e).fontSize),'18px');
+      assert.equal(await wrapper.locator('.source-grid p').evaluate(e=>getComputedStyle(e).fontFamily),'Poppins');
+      await wrapper.locator("summary").click();
+      assert.equal(await wrapper.locator("details").getAttribute("open"), "");assert.equal(await wrapper.locator("summary").evaluate(e=>getComputedStyle(e).borderBottomWidth),"1px");
+      assert.ok(await wrapper.locator(".faq-content p").isVisible());
+      assert.ok((await wrapper.locator('.faq-content-wrapper').boundingBox())!.height>10,'native disclosure must expand the actual clipped answer, not only its hidden child box');
+      const snapshot = await inspectVisual(p);
+      assert.equal(snapshot.overflow, 0);
+      await p.goto(`http://127.0.0.1:${address.port}/adapted`);
+      const collision=p.locator(`[data-visual-layout="${viewport.width===390?'mobile':'desktop'}"] .collision`);
+      assert.equal(await collision.evaluate(e=>getComputedStyle(e).color),'rgb(0, 128, 0)');
+      assert.equal(await collision.evaluate(e=>getComputedStyle(e).padding),'3px');assert.equal(await collision.evaluate(e=>getComputedStyle(e.parentElement!).width),'181px');
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+    await new Promise<void>((r) => server.close(() => r()));
+    await rm(root, { recursive: true, force: true });
+  }
+});

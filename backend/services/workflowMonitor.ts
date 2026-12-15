@@ -23,8 +23,9 @@ import { translationInfo } from "./siteTranslation.js";
 import { readFunnelInputs } from "./funnelInputs.js";
 import { getAdsState } from "./ads.service.js";
 import { adsAccountSettings } from "../configs/ads.js";
+import {readPipeline,lifecycleFor} from './workflowPipeline.js';
 export async function workflowView(id: string, paths = jobPaths) {
-  const record = await readInputs(paths.inputsDir, id);
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
   if (!record) return null;
   const media = await getMediaJob(id, paths),
     brand = await getBrandState(id, paths);
@@ -38,6 +39,7 @@ export async function workflowView(id: string, paths = jobPaths) {
   const translation = await translationInfo(id, paths);
   const funnelInputs = await readFunnelInputs(id, paths);
   const ads = await getAdsState(id, paths);
+  const pipeline=await readPipeline(paths), lifecycle=lifecycleFor(pipeline,id,pipeline.products.find(p=>p.id===id));
   const brandInputsChanged = Boolean(
     branding &&
     brand &&
@@ -153,6 +155,8 @@ export async function workflowView(id: string, paths = jobPaths) {
     ? "needs_attention"
     : stages.some((s) => s.status === "running")
       ? "running"
+      : stages.some((s)=>s.status==='queued')
+        ? 'queued'
       : stages.some((s) => s.status === "pending_validation")
         ? "pending_validation"
         : stages.some((s) => ["failed", "needs_attention"].includes(s.status))
@@ -178,7 +182,10 @@ export async function workflowView(id: string, paths = jobPaths) {
       (media?.projectPath
         ? path.basename(media.projectPath)
         : `Produto ${id.slice(0, 8)}`),
-    status,
+    status: lifecycle?.active===false?'completed':status,
+    executionStatus:status,
+    active:lifecycle?.active!==false,
+    lifecycle,
     stages,
     progress: Math.round(
       (stages.filter((s) => ["completed", "skipped"].includes(s.status))
@@ -189,7 +196,7 @@ export async function workflowView(id: string, paths = jobPaths) {
     updatedAt:
       [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelInputs?.savedAt]
         .filter((time): time is string => Boolean(time)).sort().pop() ?? record.savedAt,
-    projectPath: media?.projectPath ?? null,
+    projectPath: record.projectPath ?? media?.projectPath ?? null,
     createBrand: branding,
     locale: record.inputs.locale,
     currency: record.inputs.currency,
@@ -202,6 +209,7 @@ export async function workflowView(id: string, paths = jobPaths) {
           status: media.status,
           summary: media.summary,
           count: media.assets.length,
+          visualCaptures: media.visualCaptures ?? [],
           limitations: media.limitations,
           inputsChanged: media.inputsChanged,
         }
@@ -231,10 +239,17 @@ export async function listWorkflows(paths = jobPaths) {
       updatedAt: v!.updatedAt,
       locale: v!.locale,
       createBrand: v!.createBrand,
+      active:v!.active,
+      lifecycle:v!.lifecycle,
+      stages:v!.stages.map(s=>({id:s.id,name:s.name,status:s.status})),
+      executionStatus:v!.executionStatus,
+      projectPath:v!.projectPath,
+      description:v!.stages.find(s=>['running','queued'].includes(s.status))?.description??v!.stages.find(s=>['pending_validation','needs_attention','failed','ready'].includes(s.status))?.description??'Execução preservada.',
       currentStep:
         v!.stages.find((s) =>
           [
             "running",
+            "queued",
             "pending_validation",
             "needs_attention",
             "failed",
@@ -250,7 +265,7 @@ export async function startWorkflow(
   paths = jobPaths,
   deps?: MediaDependencies,
 ) {
-  const record = await readInputs(paths.inputsDir, id);
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
   if (!record) throw Error("Guarda os inputs primeiro.");
   validateInputs(record.inputs);
   const current = await getMediaJob(id, paths);
@@ -265,7 +280,7 @@ export async function validateWorkflowMedia(
   brandDeps?: BrandDependencies,
   customBrandName?: unknown,
 ) {
-  const record = await readInputs(paths.inputsDir, id),
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir),
     inputs = validateInputs(record?.inputs);
   if (customBrandName !== undefined) normalizeBrandName(customBrandName);
   const media = await getMediaJob(id, paths);

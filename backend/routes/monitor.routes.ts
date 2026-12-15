@@ -3,15 +3,22 @@ import type { Product } from "../services/research.js";
 import { createMonitorController, workflowIdGuard } from "../controllers/monitor.controller.js";
 import { createTranslationController } from "../controllers/translation.controller.js";
 import { adsRoutes } from "./ads.routes.js";
+import {downloadCaptureFile} from '../controllers/downloadCapture.controller.js';
+import {assertWorkflowActive} from '../services/workflowPipeline.js';
 
 export function monitorRoutes(provider: () => Promise<Product[]>) {
   const router = Router();
   const controller = createMonitorController(provider);
   const translation = createTranslationController();
   router.get("/workflows", controller.list);
+  router.post('/workflows/sync',controller.sync);
   router.use("/workflows/:id", workflowIdGuard());
+  router.post('/workflows/:id/lifecycle',controller.lifecycle);
+  router.use('/workflows/:id',async(req,_res,next)=>{try{if(req.method==='POST')await assertWorkflowActive(String(req.params.id));next();}catch(error){next(error);}});
   router.use("/workflows/:id/ads", adsRoutes());
   router.get("/workflows/:id", controller.get);
+  router.get('/workflows/:id/download/capture/:competitor/:page/resources/:asset',downloadCaptureFile());
+  router.get('/workflows/:id/download/capture/:competitor/:page/:viewport/:artifact',downloadCaptureFile());
   router.post("/workflows/:id/start", controller.start);
   router.post("/workflows/:id/validate-media", controller.validateMedia);
   router.post("/workflows/:id/branding/retry", controller.retryBranding);

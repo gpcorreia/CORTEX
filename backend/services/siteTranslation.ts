@@ -123,6 +123,7 @@ async function ensureCompositionPlans(
   paths: JobPaths,
   task: typeof codexTask,
 ) {
+  if(ctx.visualComposition)return; // The validated DOM already defines the grouping/order; no paid planner is needed.
   const directory = path.join(ctx.project, "funil", "composition");
   await mkdir(directory, { recursive: true });
   for (const competitor of [...new Set(ctx.captured.map(page => page.competitor))]) {
@@ -229,7 +230,7 @@ export async function collectMissingFunnel(
 ) {
   if (starting.has(id) || isAiWorkQueued(key(id)))
     throw Error("Este workflow está ocupado.");
-  const record = await readInputs(paths.inputsDir, id),
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir),
     inputs = validateInputs(record?.inputs),
     media = await getMediaJob(id, paths);
   if (!media?.projectPath || media.status === "running")
@@ -357,6 +358,13 @@ export async function startTranslation(
     );
     const blockKey = (block: TextBlock) =>
       sha(cachePrefix + block.kind + (block.role ?? "body") + block.source);
+    // Classification can improve with the new visual archive without changing
+    // the text. Reuse an existing compatible body translation in that case.
+    for(const page of ctx.pages)for(const block of page.capture.blocks){const next=blockKey(block),previousKey=sha(cachePrefix+block.kind+'body'+block.source);if(cache[next]===undefined&&cache[previousKey]!==undefined){validateBlock(block,cache[previousKey]);cache[next]=cache[previousKey];}}
+    // Local review files may contain corrections newer than the shared cache.
+    // Seed only exact source matches in the same target locale, and validate
+    // their markup before reuse. No paid request is needed for these blocks.
+    for(const page of ctx.pages)if(!page.fixed){try{const old=JSON.parse(await readFile(path.join(ctx.project,'funil/traducao',`competitor-${page.competitor}`,page.page+'.json'),'utf8'));if(old.locale===ctx.inputs.locale&&Array.isArray(old.blocks)){const bySource=new Map<string,string>(old.blocks.filter((b:any)=>typeof b.translation==='string').map((b:any)=>[b.source,b.translation]));for(const block of page.capture.blocks){const value=bySource.get(block.source);if(value!==undefined){validateBlock(block,value);cache[blockKey(block)]=value;}}}}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}
     const unique = new Map<string, TextBlock>();
     for (const p of ctx.pages)
       for (const b of p.capture.blocks) unique.set(blockKey(b), b);
@@ -382,6 +390,7 @@ export async function startTranslation(
           ? [...new Set(competitors)].sort((a, b) => a - b)
           : undefined,
     };
+    state.notes=[...new Set([...state.notes,...ctx.unmappedBrandMedia.map(s=>`Brand & Media · ${s.path}: ${s.reason}`)])];
     await save(state, paths);
     enqueueAiWork(key(id), async () => {
       try {
@@ -517,6 +526,7 @@ async function makePreviews(
   blockKey: (block: TextBlock) => string,
 ) {
   for (const p of ctx.pages) {
+    Object.assign(state.assets,p.capture.localAssets??{});
     const translations = Object.fromEntries(
       p.capture.blocks.map((b) => [b.id, cache[blockKey(b)]]),
     );

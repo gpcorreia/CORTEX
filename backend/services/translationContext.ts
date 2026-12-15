@@ -5,12 +5,15 @@ import { readInputs, validateInputs } from "./inputs.js";
 import { getMediaJob, type JobPaths } from "./mediaJobs.js";
 import { getBrandState } from "./branding.js";
 import { classifyTextBlocks, readPageCaptures } from "./funnelCapture.js";
-import { loadTemplates, composePages } from "./templateComposition.js";
+import { loadTemplates, composePages, type ComposedPage } from "./templateComposition.js";
 import { readFunnelInputs } from "./funnelInputs.js";
 import { validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
+import {composeVisualPages} from './visualComposition.js';
+import{readVisualAdaptation}from'./visualAdaptationPlan.js';
 
 const sha = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+const visualCompilations=new Map<string,Promise<ComposedPage[]>>();
 
 /**
  * Translation starts only after the deterministic download and Brand & Media
@@ -21,7 +24,7 @@ export async function buildTranslationContext(
   paths: JobPaths,
   competitors?: number[],
 ) {
-  const record = await readInputs(paths.inputsDir, id);
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
   const inputs = validateInputs(record?.inputs);
   const media = await getMediaJob(id, paths);
   const brand = await getBrandState(id, paths);
@@ -44,7 +47,21 @@ export async function buildTranslationContext(
     )
   )
     throw Error("Âmbito de concorrentes inválido para tradução.");
-  const captured = (await readPageCaptures(media.projectPath)).filter((page) => {
+  const available=await readPageCaptures(media.projectPath);
+  // The visual archive is authoritative. A missing legacy page.json must not
+  // make an otherwise complete Download unusable in Section 4.
+  for(const entry of [...(media.visualCaptures||[])].reverse()){
+    if(entry.page!=='advertorial'&&entry.page!=='content')continue;
+    if(available.some(p=>p.competitor===entry.competitor&&p.page===entry.page&&p.capture.visualArchive))continue;
+    const archive=path.resolve(media.projectPath,entry.directory);
+    const manifest=JSON.parse(await readFile(path.join(archive,'manifest.json'),'utf8'));
+    const expected=inputs.competitors[entry.competitor-1]?.[entry.page==='advertorial'?'advertorialUrl':'salesPageUrl'];
+    if(!expected||manifest.url.split('#')[0]!==expected.split('#')[0])continue;
+    const old=available.find(p=>p.competitor===entry.competitor&&p.page===entry.page);
+    if(old)old.capture={...old.capture,visualArchive:archive,requestedUrl:expected};
+    else available.push({competitor:entry.competitor,page:entry.page,directory:archive,capture:{url:manifest.url,requestedUrl:expected,title:'',language:'',html:'',css:'',blocks:[],media:[],limitations:[],visualArchive:archive}});
+  }
+  const captured = available.filter((page) => {
     if (!scope.includes(page.competitor)) return false;
     if (page.competitor > inputs.competitors.length) return false;
     const expected = inputs.competitors[page.competitor - 1][
@@ -53,7 +70,7 @@ export async function buildTranslationContext(
     if (!expected) return false;
     return (page.capture.requestedUrl ?? page.capture.url).split("#")[0] ===
       expected.split("#")[0];
-  }).map((page) => ({ ...page, capture: classifyTextBlocks(page.capture) }));
+  }).map((page) => page.capture.visualArchive?page:({ ...page, capture: classifyTextBlocks(page.capture) }));
   const expectedPages = scope.reduce(
     (total, competitorNumber) => {
       const competitor = inputs.competitors[competitorNumber - 1];
@@ -67,6 +84,7 @@ export async function buildTranslationContext(
     );
 
   const templates=await loadTemplates(paths.root);
+  const visualAdaptation=await readVisualAdaptation(media.projectPath);if(visualAdaptation&&visualAdaptation.locale!==inputs.locale)throw Error('O plano visual pertence a outro locale.');
   const profileFile=path.join(media.projectPath,"run/product-profile.json");
   let profile:Record<string,string>={};
   try {profile=JSON.parse(await readFile(profileFile,"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
@@ -75,13 +93,27 @@ export async function buildTranslationContext(
   try{heroOffer=JSON.parse(await readFile(path.join(media.projectPath,"funil/hero-offer.json"),"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
   const money=(cents?:number)=>Number.isInteger(cents)&&cents!>0?new Intl.NumberFormat(inputs.locale,{style:"currency",currency:heroOffer.currency||inputs.currency}).format(cents!/100):undefined;
   let logoColour="";if(brand?.logo?.endsWith(".svg")){const svg=await readFile(path.join(media.projectPath,brand.logo),"utf8").catch(()=>"");logoColour=svg.match(/(?:fill|stroke)=["'](#[a-fA-F0-9]{6})["']/)?.[1]||"";}
-  const product={productName:profile.productName||brand?.brandName||record.productName||"[Product Name em falta]",storeName:profile.storeName||"",colour:profile.colour||logoColour||"#36573b",master:brand?.master||"",logo:brand?.logo||"",price:profile.price||(offer?`${inputs.currency} ${offer.productPrice}`:money(heroOffer.priceCents)),compareAtPrice:profile.compareAtPrice||(offer?`${inputs.currency} ${offer.compareAtPrice}`:money(heroOffer.compareAtCents)),description:profile.description};
+  const heroUsps=Array.isArray((profile as any).heroUsps)?(profile as any).heroUsps.filter((value:any):value is string=>typeof value==="string"):undefined;
+  const themeValue=(profile as any).theme;const theme=themeValue&&typeof themeValue==='object'?Object.fromEntries(Object.entries(themeValue).filter((entry):entry is [string,string]=>typeof entry[1]==='string'&&/^#[a-f0-9]{3,8}$/i.test(entry[1]))):undefined;
+  const generatedHero=brand?.selection.find(s=>s.status==='completed'&&!s.animated&&s.generatedSource&&/(?:^|\/)hero[-_.]/i.test(s.generatedSource));
+  const namedHero=media.assets.find(a=>/(?:^|[-_])(hero|main(?:[-_ ]|%20)?image)(?:[-_.]|$)/i.test(a.sourceUrl));
+  const editedHero=namedHero&&brand?.selection.find(s=>s.status==='completed'&&(s.hash===namedHero.hash||s.hash===namedHero.downloadedHash));
+  const product={theme,productName:profile.productName||brand?.brandName||record.productName||"[Product Name em falta]",storeName:profile.storeName||"",colour:profile.colour||logoColour||"#36573b",master:profile.master||brand?.master||"",logo:brand?.logo||"",heroImage:profile.heroImage||generatedHero?.output||generatedHero?.generatedSource||editedHero?.output||(!inputs.createBrand?namedHero?.optimized||namedHero?.original:undefined)||"",heroHeading:profile.heroHeading,heroHeadingRichText:profile.heroHeadingRichText,authorImage:profile.authorImage,heroUsps,sidebarUsps:Array.isArray((profile as any).sidebarUsps)?(profile as any).sidebarUsps.filter((v:any)=>typeof v==='string'):undefined,price:profile.price||(offer?`${inputs.currency} ${offer.productPrice}`:money(heroOffer.priceCents)),compareAtPrice:profile.compareAtPrice||(offer?`${inputs.currency} ${offer.compareAtPrice}`:money(heroOffer.compareAtCents)),offerText:profile.offerText,ctaText:profile.ctaText,heroSubheadline:profile.heroSubheadline,heroReviewHtml:profile.heroReviewHtml,heroReviewName:profile.heroReviewName,heroRating:profile.heroRating,heroReviewCount:profile.heroReviewCount,description:profile.description,bundleText:profile.bundleText,guaranteeDays:Number.isInteger(Number(profile.guaranteeDays))&&Number(profile.guaranteeDays)>0?Number(profile.guaranteeDays):undefined};
+  const visualComposition=captured.every(p=>Boolean(p.capture.visualArchive))&&['advertorial','content','checkout','upsell-thank-you','upsell-purchase','thank-you'].every(p=>Boolean(templates.visual?.[p as keyof typeof templates.html]));
   const plans:Record<number,CompositionPlan>={};
-  for(const competitor of scope){
+  for(const competitor of visualComposition?[]:scope){
     try { plans[competitor]=validateCompositionPlan(JSON.parse(await readFile(path.join(media.projectPath,"funil","composition",`competitor-${competitor}.json`),"utf8")),captured.filter(p=>p.competitor===competitor)); }
     catch(e){ if((e as NodeJS.ErrnoException).code!=="ENOENT") throw e; }
   }
-  const pages=composePages(captured,scope,templates,product,id,plans);
+  const normalizeAssetUrl=(u:string)=>{try{return decodeURIComponent(u).replace(/^https?:/,'').split('?')[0];}catch{return u;}};
+  const assetOverrides:Record<string,string>={};
+  const mappedSelection=new Set<string>();
+  for(const selection of brand?.selection||[])if(selection.status==='completed'&&selection.output)for(const url of selection.sourceUrls||[]){assetOverrides[normalizeAssetUrl(url)]=selection.output;mappedSelection.add(selection.path);}
+  for(const a of media.assets){const selected=brand?.selection.find(s=>s.hash===a.hash||s.hash===a.downloadedHash);if(selected?.status==='completed'&&selected.output)for(const u of [a.sourceUrl,...(a.sources??[]).map(s=>s.url)])assetOverrides[normalizeAssetUrl(u)]=selected.output;}
+  for(const source of captured)if(source.capture.visualArchive){const archive=JSON.parse(await readFile(path.join(source.capture.visualArchive,'manifest.json'),'utf8'));for(const resource of archive.resources||[]){const selected=brand?.selection.find(s=>s.status==='completed'&&s.output&&(resource.sha256===s.hash||Boolean(s.sourceHash&&resource.sha256===s.sourceHash)));if(selected?.output){assetOverrides[normalizeAssetUrl(resource.url)]=selected.output;mappedSelection.add(selected.path);}}}
+  let pages:ComposedPage[];
+  if(visualComposition){const cacheKey=sha(JSON.stringify({id,project:media.projectPath,sources:captured,scope,adaptation:visualAdaptation,templates:templates.fingerprint,product,sourceBrand:profile.sourceBrand,assetOverrides}));let compilation=visualCompilations.get(cacheKey);if(!compilation){compilation=composeVisualPages(captured,scope,templates,{...product,sourceBrand:profile.sourceBrand,assetOverrides},id,media.projectPath,{adaptation:visualAdaptation});visualCompilations.set(cacheKey,compilation);void compilation.catch(()=>visualCompilations.delete(cacheKey));if(visualCompilations.size>4)visualCompilations.delete(visualCompilations.keys().next().value!);}pages=await compilation;}
+  else pages=composePages(captured,scope,templates,product,id,plans);
   const translationInstructions = await Promise.all([
     readFile(
       path.join(paths.root, "agents/references/translation-prompt.md"),
@@ -118,6 +150,10 @@ export async function buildTranslationContext(
     fingerprint,
     project: media.projectPath,
     brandingReady: true,
+    visualComposition,
+    visualAdaptation,
+    compositionProduct:{...product,sourceBrand:profile.sourceBrand,assetOverrides},
+    unmappedBrandMedia:(brand?.selection||[]).filter(s=>s.status==='completed'&&s.output&&!mappedSelection.has(s.path)&&!media.assets.some(a=>s.hash===a.hash||s.hash===a.downloadedHash)).map(s=>({path:s.path,output:s.output,reason:'Sem correspondência exata de proveniência no Download atual; resultado preservado e não aplicado por aproximação.'})),
   };
 }
 

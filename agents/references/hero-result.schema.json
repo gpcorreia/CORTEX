@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["static","gif","notes"],"properties":{"static":{"type":"string"},"gif":{"type":"string"},"notes":{"type":"array","items":{"type":"string"}}}}
