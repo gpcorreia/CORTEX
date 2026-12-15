@@ -1190,7 +1190,7 @@ function fillShellFields(
  * only: values are not invented here; missing data is reported for review. */
 const templatePlaceholders: [RegExp, string][] = [
   [/Product[_ ]?Name|\bProduct™/i, "nome do produto do template"],
-  [/STORE[_ ]?NAME/i, "nome da loja do template (falta storeName no perfil)"],
+  [/STORE[_ ]?NAME|@STORE\.com\b/i, "nome da loja do template (falta storeName no perfil)"],
   [/\bUSP\s?\d?\b|BASED ON USP/i, "USP de exemplo"],
   [/Lorem ipsum/i, "texto Lorem ipsum"],
   [/Function\/Promise|Pain-point solution|DESCRIBE_/i, "headline de exemplo"],
@@ -1211,6 +1211,14 @@ function templateLeftovers(d: Document) {
         if (!found.has(label)) found.set(label, new Set());
         found.get(label)!.add(text.slice(0, 80));
       }
+    // Copy taken from the competitor must not keep the competitor's contact
+    // address: customers would write to another shop.
+    const email = text.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);
+    if (email && n.parentElement?.closest("[data-funnel-block],[data-funnel-text]")) {
+      const label = "email de contacto do concorrente no texto copiado";
+      if (!found.has(label)) found.set(label, new Set());
+      found.get(label)!.add(email[0]);
+    }
   }
   return [...found].map(([label, samples]) => ({ label, samples: [...samples].slice(0, 5) }));
 }
@@ -1895,6 +1903,10 @@ export async function composeVisualPages(
           reason:
             "Original field replaced by a Library component/approved field; not sent for translation.",
         }));
+      // Template <title> placeholders (DESCRIBE_ADV_ARTICLE, ProductName™ …) show in the tab.
+      const title = combined.querySelector("head > title");
+      if (stage === "final" && title && templatePlaceholders.some(([r]) => r.test(title.textContent || "")))
+        title.textContent = p.productName;
       const leftovers = stage === "final" ? templateLeftovers(combined) : [];
       context.templateLeftovers = leftovers;
       pages.push({
