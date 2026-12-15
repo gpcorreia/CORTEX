@@ -11,6 +11,7 @@ export async function codexTask(
   schema: string,
   writable: boolean,
   progress: (message: string) => void = () => {},
+  images: string[] = [],
 ) {
   const timeoutMs = 10 * 60 * 1000;
   const auth = await cliStatus();
@@ -38,6 +39,8 @@ export async function codexTask(
           'model_verbosity="low"',
           "--output-schema",
           schema,
+          // Optional screenshots attached to the prompt (read-only evidence).
+          ...images.map((image) => "--image=" + image),
           "-",
         ],
         {
