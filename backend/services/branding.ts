@@ -725,7 +725,7 @@ async function approveBrandBatchInternal(
 
       for (const asset of pending) {
         try {
-          await importBatchAsset(
+          const importNote = await importBatchAsset(
             media.projectPath!,
             asset,
             state.revision,
@@ -734,6 +734,7 @@ async function approveBrandBatchInternal(
             response.result.edits as BatchEdit[],
             deps.importImage,
           );
+          if (importNote) state.notes.push(importNote);
           await save(state, paths);
           if (asset.output !== asset.path)
             await unlink(safeFile(media.projectPath!, asset.path));

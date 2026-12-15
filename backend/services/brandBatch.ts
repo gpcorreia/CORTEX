@@ -98,16 +98,31 @@ export async function importBatchAsset(
     }
   };
   if (asset.animated) {
-    await adaptAnimation(path.resolve(project, asset.source), target,
-      path.join(cache, createHash("sha256").update(asset.path).digest("hex")),
-      async (_source, destination, index) => {
-        if (index > 0)
-          throw Error("A alteração não pertence a uma região estática da animação.");
-        await importEntry(entries[0], destination);
-        return true;
-      }, undefined, false, true);
+    try {
+      await adaptAnimation(path.resolve(project, asset.source), target,
+        path.join(cache, createHash("sha256").update(asset.path).digest("hex")),
+        async (_source, destination, index) => {
+          if (index > 0)
+            throw Error("A alteração não pertence a uma região estática da animação.");
+          await importEntry(entries[0], destination);
+          return true;
+        }, undefined, false, true);
+    } catch (error) {
+      if (!/região estática/.test((error as Error).message)) throw error;
+      // The competitor brand moves with the animation, so the single edited frame
+      // cannot be reused. Leaving the animation pending blocks the workflow and
+      // keeping it would publish the competitor brand: use the edited first frame
+      // as a still image with the same dimensions, and report it for review.
+      const still = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}-still.webp`;
+      await importEntry(entries[0], path.resolve(project, still));
+      asset.action = "both";
+      asset.output = still;
+      asset.status = "completed";
+      return `${asset.path}: a marca do concorrente move-se na animação; usado o primeiro frame editado como imagem estática (${still}). Revê se a animação é necessária.`;
+    }
   } else await importEntry(entries[0], target);
   asset.action = "both";
   asset.output = output;
   asset.status = "completed";
+  return "";
 }
