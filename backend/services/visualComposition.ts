@@ -560,6 +560,13 @@ function fillHeroTrust(
     const e = component.querySelector(`[data-component-field="${key}"]`);
     if (e) e.textContent = value;
   }
+  // The Trustpilot mark and an aggregate rating/count are store claims: show
+  // them only when the product profile states them, never the competitor's.
+  if (!(branded && (p.heroRating || p.heroReviewCount)))
+    for (const e of [...component.querySelectorAll(".tp-logo,.tp-footer")]) {
+      (e as HTMLElement).style.display = "none";
+      e.setAttribute("data-hidden-template-sample", "true");
+    }
   slot.replaceChildren(component);
 }
 
