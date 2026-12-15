@@ -1,4 +1,5 @@
 import { atomicWrite } from "./atomicWrite.js";
+import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -24,7 +25,7 @@ import { buildTranslationContext } from "./translationContext.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { compositionPrompt, validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
 
-export interface TranslationState {
+export interface TranslationState extends RunnerLease {
   productId: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
   fingerprint: string;
@@ -183,6 +184,7 @@ const statePath = (id: string, paths: JobPaths) => {
 };
 async function save(state: TranslationState, paths: JobPaths) {
   state.updatedAt = new Date().toISOString();
+  stampRunner(state);
   const file = statePath(state.productId, paths);
   await mkdir(path.dirname(file), { recursive: true });
   const content = JSON.stringify(state, null, 2);
@@ -210,7 +212,8 @@ export async function getTranslationState(
     if (
       ["running", "queued"].includes(state.status) &&
       !starting.has(id) &&
-      !isAiWorkQueued(key(id))
+      !isAiWorkQueued(key(id)) &&
+      !ownedByOtherLiveProcess(state)
     ) {
       state.status = "failed";
       state.message =

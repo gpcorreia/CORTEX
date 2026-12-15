@@ -22,6 +22,7 @@ import { ensureSourceBackup, rasterLogoReference } from "./mediaSources.js";
 import { importGeneratedImage, convertImageToWebp } from "../tools/images.js";
 import { normalizeTrademarkLogo } from "../tools/logo.js";
 import { readableOnWhite } from "../tools/contrast.js";
+import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
 import { prepareProductReference, productEditPolicy } from "./productReference.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 export interface SelectedAsset {
@@ -41,7 +42,7 @@ export interface SelectedAsset {
   attempts?: number;
   generatedSource?: string;
 }
-export interface BrandState {
+export interface BrandState extends RunnerLease {
   productId: string;
   status:
     | "queued"
@@ -101,6 +102,7 @@ function stateFile(id: string, paths: JobPaths) {
 }
 async function save(state: BrandState, paths: JobPaths) {
   state.updatedAt = new Date().toISOString();
+  stampRunner(state);
   const file = stateFile(state.productId, paths);
   await mkdir(path.dirname(file), { recursive: true });
   const text = JSON.stringify(state, null, 2);
@@ -137,7 +139,8 @@ export async function getBrandState(
       ["queued", "generating_names", "preparing", "adapting"].includes(
         state.status,
       ) &&
-      !isBrandBusy(id)
+      !isBrandBusy(id) &&
+      !ownedByOtherLiveProcess(state)
     ) {
       state.status = "failed";
       state.message =
