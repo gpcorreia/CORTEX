@@ -1008,6 +1008,35 @@ function fillShellFields(
     }
 }
 
+/** Template sample copy that must never reach a reviewed page unnoticed. Detection
+ * only: values are not invented here; missing data is reported for review. */
+const templatePlaceholders: [RegExp, string][] = [
+  [/Product[_ ]?Name|\bProduct™/i, "nome do produto do template"],
+  [/STORE[_ ]?NAME/i, "nome da loja do template (falta storeName no perfil)"],
+  [/\bUSP\s?\d?\b|BASED ON USP/i, "USP de exemplo"],
+  [/Lorem ipsum/i, "texto Lorem ipsum"],
+  [/Function\/Promise|Pain-point solution|DESCRIBE_/i, "headline de exemplo"],
+  [/Long Testimonial/i, "testemunho de exemplo"],
+  [/\bLOCATION\b/, "morada de exemplo"],
+  [/\$\s?0\b/, "valor em dólares do template"],
+];
+function templateLeftovers(d: Document) {
+  const found = new Map<string, Set<string>>();
+  const walker = d.createTreeWalker(d.body, 4);
+  let n: Node | null;
+  while ((n = walker.nextNode())) {
+    if (n.parentElement?.closest("style,script,[data-visual-layout=mobile]")) continue;
+    const text = (n.nodeValue || "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    for (const [pattern, label] of templatePlaceholders)
+      if (pattern.test(text)) {
+        if (!found.has(label)) found.set(label, new Set());
+        found.get(label)!.add(text.slice(0, 80));
+      }
+  }
+  return [...found].map(([label, samples]) => ({ label, samples: [...samples].slice(0, 5) }));
+}
+
 /** Restore editorial disclosure without copying the competitor's JavaScript. */
 function nativeDisclosures(d: Document) {
   for (const header of [...d.querySelectorAll(".faq-header")]) {
@@ -1653,6 +1682,8 @@ export async function composeVisualPages(
           reason:
             "Original field replaced by a Library component/approved field; not sent for translation.",
         }));
+      const leftovers = stage === "final" ? templateLeftovers(combined) : [];
+      context.templateLeftovers = leftovers;
       pages.push({
         competitor,
         page,
@@ -1666,7 +1697,9 @@ export async function composeVisualPages(
           css: "",
           blocks: usedBlocks,
           media,
-          limitations: [],
+          limitations: leftovers.map(
+            (l) => `${page} · texto de exemplo do template por preencher (${l.label}): ${l.samples.join(" | ")}`,
+          ),
           localAssets: assets,
           visualVariants: captures,
           visualContext: context,
