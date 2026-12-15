@@ -10,6 +10,7 @@ import { readFunnelInputs } from "./funnelInputs.js";
 import { validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
 import {composeVisualPages} from './visualComposition.js';
 import{readVisualAdaptation}from'./visualAdaptationPlan.js';
+import{readableOnWhite}from'../tools/contrast.js';
 
 const sha = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -92,7 +93,7 @@ export async function buildTranslationContext(
   let heroOffer:{currency?:string;priceCents?:number;compareAtCents?:number}={};
   try{heroOffer=JSON.parse(await readFile(path.join(media.projectPath,"funil/hero-offer.json"),"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
   const money=(cents?:number)=>Number.isInteger(cents)&&cents!>0?new Intl.NumberFormat(inputs.locale,{style:"currency",currency:heroOffer.currency||inputs.currency}).format(cents!/100):undefined;
-  let logoColour="";if(brand?.logo?.endsWith(".svg")){const svg=await readFile(path.join(media.projectPath,brand.logo),"utf8").catch(()=>"");logoColour=svg.match(/(?:fill|stroke)=["'](#[a-fA-F0-9]{6})["']/)?.[1]||"";}
+  let logoColour="";if(brand?.logo?.endsWith(".svg")){const svg=await readFile(path.join(media.projectPath,brand.logo),"utf8").catch(()=>"");logoColour=[...svg.matchAll(/(?:fill|stroke)=["'](#[a-fA-F0-9]{6})["']/g)].map(m=>m[1]).find(readableOnWhite)||"";}
   const heroUsps=Array.isArray((profile as any).heroUsps)?(profile as any).heroUsps.filter((value:any):value is string=>typeof value==="string"):undefined;
   const themeValue=(profile as any).theme;const theme=themeValue&&typeof themeValue==='object'?Object.fromEntries(Object.entries(themeValue).filter((entry):entry is [string,string]=>typeof entry[1]==='string'&&/^#[a-f0-9]{3,8}$/i.test(entry[1]))):undefined;
   const generatedHero=brand?.selection.find(s=>s.status==='completed'&&!s.animated&&s.generatedSource&&/(?:^|\/)hero[-_.]/i.test(s.generatedSource));
