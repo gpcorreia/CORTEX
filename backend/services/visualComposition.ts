@@ -785,11 +785,30 @@ function fillHero(
     `[data-component-field="review"][data-funnel-block="${sourceTestimonial.id}"]`,
   );
   if (testimonial && sourceTestimonial && alreadyShown)
-    hideOptional(testimonial.closest(".container-wrapper") || testimonial); // no duplicate quote
+    hideOptional(testimonialCard(testimonial, hero)); // no duplicate quote
   else if (testimonial && sourceTestimonial) {
     testimonial.innerHTML = sourceTestimonial.source;
     testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
-  } else if (testimonial) hideOptional(testimonial.closest(".container-wrapper") || testimonial);
+  } else if (testimonial) hideOptional(testimonialCard(testimonial, hero));
+}
+
+/** The whole sample comment card (quote, avatar, likes, "3d"), never the hero around it. */
+function testimonialCard(testimonial: Element, hero: Element) {
+  const text = (e: Element) =>
+    [...e.querySelectorAll("style")]
+      .reduce((t, s) => t.replace(s.textContent || "", ""), e.textContent || "")
+      .replace(/[\s‎]+/g, "");
+  const own = text(testimonial).length;
+  let card: Element = testimonial;
+  for (
+    let e = testimonial.parentElement?.closest(".element-wrapper");
+    e && e !== hero;
+    e = e.parentElement?.closest(".element-wrapper")
+  ) {
+    if (text(e).length - own > 40 || e.querySelector("a.btn,.btn-container")) break;
+    card = e;
+  }
+  return card;
 }
 
 /** Use the Library's real benefit components, never a hand-written replica. */
