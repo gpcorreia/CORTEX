@@ -1,0 +1,531 @@
+{
+  "product": "Liviara",
+  "locale": "nl-NL",
+  "operations": [
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-intro",
+      "regions": 2,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-intro"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-story",
+      "regions": 2,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-story"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-attempts",
+      "regions": 3,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-attempts"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-discovery",
+      "regions": 7,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-discovery"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-proof",
+      "regions": 9,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-proof"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-resolution",
+      "regions": 3,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-resolution"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "narrative-guarantee",
+      "regions": 1,
+      "reason": "Map the observed editorial region to its reusable Library component: narrative-guarantee"
+    },
+    {
+      "page": "advertorial",
+      "kind": "remove",
+      "component": "",
+      "regions": 1,
+      "reason": "The manual version omits the second block of portrait testimonials"
+    },
+    {
+      "page": "advertorial",
+      "kind": "remove",
+      "component": "",
+      "regions": 1,
+      "reason": "The final source CTA is represented inside our guarantee component"
+    },
+    {
+      "page": "advertorial",
+      "kind": "replace",
+      "component": "comments",
+      "regions": 1,
+      "reason": "Preserve our Library comment components and reuse approved manual field values"
+    },
+    {
+      "page": "advertorial",
+      "kind": "remove",
+      "component": "",
+      "regions": 1,
+      "reason": "The trailing source offer banner is absent from the manual adaptation"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "feature-1",
+      "regions": 0,
+      "reason": "Populate real feature component 1 including its trust caption"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "feature-2",
+      "regions": 0,
+      "reason": "Populate real feature component 2 including its trust caption"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "feature-3",
+      "regions": 0,
+      "reason": "Populate real feature component 3 including its trust caption"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "feature-4",
+      "regions": 0,
+      "reason": "Populate real feature component 4 including its trust caption"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "hero-comment",
+      "regions": 0,
+      "reason": "Fill the existing hero social comment slot"
+    },
+    {
+      "page": "content",
+      "kind": "move",
+      "component": "",
+      "regions": 1,
+      "reason": "The manual version places ingredients/mechanism before customer reviews"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "science",
+      "regions": 1,
+      "reason": "Render the complete ingredients information in the reusable grid"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "testimonials",
+      "regions": 1,
+      "reason": "Use the real Library review cards and their approved fields"
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "faq",
+      "regions": 1,
+      "reason": "Use the five populated Library FAQ entries"
+    },
+    {
+      "page": "content",
+      "kind": "remove",
+      "component": "",
+      "regions": 1,
+      "reason": "The manual Sales Page uses the offer in its existing hero/CTA components, without a second offer card"
+    }
+  ],
+  "components": {
+    "narrative-intro": {
+      "fields": {
+        "f1": "Ik ben 58, maar vanbinnen heb ik me altijd jong gevoeld. Ik werk parttime op de administratie van een school, "
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "narrative-story": {
+      "fields": {
+        "f1": "Al snel gebeurde het vaker. Een lachbui bij de koffie met vrienden. Een hoestbui tijdens de rijles van mijn zo",
+        "f2": "De schaamte die mijn leven overnam"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "narrative-attempts": {
+      "fields": {
+        "f1": "Ik probeerde alles. Dure inlegkruisjes die aanvoelden als luiers. Bekkenbodemoefeningen die niets opleverden, ",
+        "f2": "Ik heb echt alles geprobeerd, maar niets hielp"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "narrative-discovery": {
+      "fields": {
+        "f1": "Ik hield het probleem voor bijna iedereen verborgen. Ik voelde me onaantrekkelijk. Ouder dan ik eigenlijk was.",
+        "f2": "Op een dinsdagochtend kwam ik bij de apotheek in Amsterdam toevallig mijn oud-collega Marjan tegen. Ze was twe",
+        "f3": "Mijn dieptepunt...",
+        "f4": "Een onverwachte ontmoeting bij de apotheek",
+        "f5": "Bekijk beschikbaarheid ➤➤"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "narrative-proof": {
+      "fields": {
+        "f1": "De echte test kwam de volgende dag bij de leesclub. Normaal ben ik zo gespannen dat ik me nauwelijks kan conce",
+        "f2": "Ik was zo onder de indruk dat ik wilde uitzoeken hoe Liviara ™ precies werkt. De crème bevat een unieke combin",
+        "f3": "De test die alles veranderde",
+        "f4": "Hoe werkt Liviara nu precies?",
+        "f5": "Wat Nederlandse vrouwen zeggen:",
+        "f6": "Wat klanten over Inhalis™ zeggen",
+        "f7": "Weer meer vertrouwen",
+        "f8": "Ik twijfelde echt of zo'n crème zou werken, want ik had er al zoveel geprobeerd. Maar eerlijk gezegd voelde ik",
+        "f9": "Eenvoudig en discreet",
+        "f10": "Ik twijfelde echt of zo'n crème zou werken, want ik had er al zoveel geprobeerd. Maar eerlijk gezegd voelde ik",
+        "f11": "Minder druk, meer spontaniteit",
+        "f12": "De onzekerheid rondom intimiteit vond ik altijd het lastigste. Ik was vooral op zoek naar iets discreets, zond",
+        "f13": "Bekijk beschikbaarheid ➤➤",
+        "f14": "★",
+        "f15": "★",
+        "f16": "★",
+        "f17": "★",
+        "f18": "★",
+        "f19": "Beoordeling 4,8 / 5,0 | «Uitstekend»",
+        "f20": "★",
+        "f21": "★",
+        "f22": "★",
+        "f23": "★",
+        "f24": "★",
+        "f25": "5,0",
+        "f26": "Peter van Dijk, 59",
+        "f27": "Geverifieerde klant",
+        "f28": "8 december 2026",
+        "f29": "★",
+        "f30": "★",
+        "f31": "★",
+        "f32": "★",
+        "f33": "★",
+        "f34": "5,0",
+        "f35": "Mark de Jong, 47",
+        "f36": "Geverifieerde klant",
+        "f37": "5 december 2026",
+        "f38": "★",
+        "f39": "★",
+        "f40": "★",
+        "f41": "★",
+        "f42": "★",
+        "f43": "5,0",
+        "f44": "Erik van den Berg, 51",
+        "f45": "Geverifieerde klant",
+        "f46": "2 december 2026",
+        "f47": "‹",
+        "f48": "›",
+        "f49": "5 / 5",
+        "f50": "5 / 5",
+        "f51": "Peter van Dijk, 59",
+        "f52": "5 / 5",
+        "f53": "Mark de Jong, 47",
+        "f54": "5 / 5",
+        "f55": "Erik van den Berg, 51",
+        "f56": "Vorige beoordeling",
+        "f57": "Volgende beoordeling"
+      },
+      "images": [
+        "i0",
+        "i1",
+        "i2",
+        "i3",
+        "i4"
+      ]
+    },
+    "narrative-resolution": {
+      "fields": {
+        "f1": "Zes maanden later is mijn leven helemaal veranderd. Ik loop weer mee met de wandelgroep. Ik draag wat ik wil. ",
+        "f2": "Krijg 50% korting op Liviara ™ vandaag! Op de volgende pagina kun je eenvoudig de optie kiezen die het beste b",
+        "f3": "Mijn leven na de ontdekking van Liviara",
+        "f4": "Bekijk beschikbaarheid ➤➤"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "narrative-guarantee": {
+      "fields": {
+        "f1": "Maak kennis met Liviara™ , een revolutionaire oplossing die je helpt je blaas onder controle te houden en in h",
+        "f2": "100% geld-terug-garantie – probeer het zonder risico",
+        "f3": "Bekijk beschikbaarheid ➤➤"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "social-proof": {
+      "fields": {
+        "f1": "Wat klanten over Inhalis™ zeggen",
+        "f2": "Weer meer vertrouwen",
+        "f3": "Ik twijfelde echt of zo'n crème zou werken, want ik had er al zoveel geprobeerd. Maar eerlijk gezegd voelde ik",
+        "f4": "Eenvoudig en discreet",
+        "f5": "Ik twijfelde echt of zo'n crème zou werken, want ik had er al zoveel geprobeerd. Maar eerlijk gezegd voelde ik",
+        "f6": "Minder druk, meer spontaniteit",
+        "f7": "De onzekerheid rondom intimiteit vond ik altijd het lastigste. Ik was vooral op zoek naar iets discreets, zond",
+        "f8": "★",
+        "f9": "★",
+        "f10": "★",
+        "f11": "★",
+        "f12": "★",
+        "f13": "Beoordeling 4,8 / 5,0 | «Uitstekend»",
+        "f14": "★",
+        "f15": "★",
+        "f16": "★",
+        "f17": "★",
+        "f18": "★",
+        "f19": "5,0",
+        "f20": "Peter van Dijk, 59",
+        "f21": "Geverifieerde klant",
+        "f22": "8 december 2026",
+        "f23": "★",
+        "f24": "★",
+        "f25": "★",
+        "f26": "★",
+        "f27": "★",
+        "f28": "5,0",
+        "f29": "Mark de Jong, 47",
+        "f30": "Geverifieerde klant",
+        "f31": "5 december 2026",
+        "f32": "★",
+        "f33": "★",
+        "f34": "★",
+        "f35": "★",
+        "f36": "★",
+        "f37": "5,0",
+        "f38": "Erik van den Berg, 51",
+        "f39": "Geverifieerde klant",
+        "f40": "2 december 2026",
+        "f41": "‹",
+        "f42": "›",
+        "f43": "5 / 5",
+        "f44": "5 / 5",
+        "f45": "Peter van Dijk, 59",
+        "f46": "5 / 5",
+        "f47": "Mark de Jong, 47",
+        "f48": "5 / 5",
+        "f49": "Erik van den Berg, 51",
+        "f50": "Vorige beoordeling",
+        "f51": "Volgende beoordeling"
+      },
+      "images": [
+        "i0",
+        "i1",
+        "i2"
+      ]
+    },
+    "editorial-cta": {
+      "fields": {
+        "f1": "Bekijk beschikbaarheid ➤➤"
+      },
+      "images": []
+    },
+    "offer-guarantee": {
+      "fields": {
+        "f1": "Bekijk beschikbaarheid ➤➤",
+        "f2": "100% geld-terug-garantie – probeer het zonder risico",
+        "f3": "Maak kennis met Liviara™ , een revolutionaire oplossing die je helpt je blaas onder controle te houden en in h",
+        "f4": "Door de zeldzame hoofdingrediënten is de voorraad beperkt. Dit is het moment om te ervaren hoeveel opluchting ",
+        "f5": "Bekijk beschikbaarheid ➤➤"
+      },
+      "images": [
+        "i0"
+      ]
+    },
+    "comments": {
+      "fields": {
+        "f1": "Reacties",
+        "f2": "Suzanne Kuiper",
+        "f3": "Ik heb al mijn incontinentiemateriaal weggegooid. Echt ongelooflijk, ik had bijna botox laten spuiten!",
+        "f4": "Like · Comment · 👍 34 · 29 min",
+        "f5": "Suzanne Kuiper",
+        "f6": "Dankzij deze crème heb ik al snel minder last gekregen van dat gênante urineverlies. Ik ben onder de indruk!",
+        "f7": "Like · Comment · 👍 34 · 29 min",
+        "f8": "Maria Van Dijk",
+        "f9": "Eerlijk gezegd voelde ik meteen verschil nadat ik het had gebruikt.",
+        "f10": "Like · Comment · 👍 8 · 1 h",
+        "f11": "Janine Koning",
+        "f12": "En ik ben niet meer bang om te niezen of te hoesten!",
+        "f13": "Like · Comment · 👍 6 · 1 h",
+        "f14": "Elise Mesman",
+        "f15": "Dat gevoel dat ik de hele tijd moest plassen, was na een paar dagen al bijna weg!",
+        "f16": "Like · Comment · 👍 12 · 1 h",
+        "f17": "Brenda Stegenga",
+        "f18": "Het kwam ook in een neutrale verpakking. Dat vond ik echt fijn.",
+        "f19": "Like · Comment · 👍 3 · 33 min",
+        "f20": "Stefan van Linden",
+        "f21": "Geen urineverlies meer, geen nat ondergoed, geen ongelukjes meer!",
+        "f22": "Like · Comment · 👍 24 · 51 min",
+        "f23": "Plaats een reactie..."
+      },
+      "images": [
+        "i0",
+        "i1",
+        "i2",
+        "i3",
+        "i4",
+        "i5",
+        "i6"
+      ]
+    },
+    "feature-1": {
+      "fields": {
+        "f1": "Vertrouwensscore 4,7 | 15.456 beoordelingen",
+        "f2": "Stop lekkage in 11 minuten en krijg je blaascontrole terug zonder ongemak!",
+        "f3": "Last hebben van een zwakke blaas kan frustrerend zijn, maar Liviara biedt een revolutionaire oplossing om je b",
+        "f4": "Geen maandverband of incontinentieverband meer nodig – gebruik het gewoon dagelijks voor merkbare verbetering.",
+        "f5": "Binnen enkele minuten voel je je zelfverzekerder, vrijer en klaar om volop van het leven te genieten!",
+        "f6": "BESTEL SNEL! NOG MAAR 5 STUKS OP VOORRAAD",
+        "f7": "NU BESTELLEN →",
+        "f8": "50% KORTING eindigt vanavond 23:59"
+      },
+      "images": [
+        "i0",
+        "i1"
+      ]
+    },
+    "feature-2": {
+      "fields": {
+        "f1": "Vertrouwensscore 4,7 | 15.456 beoordelingen",
+        "f2": "Krijg je vrijheid terug! Geen zorgen meer over lekkage!",
+        "f3": "Ben je klaar om je zelfvertrouwen terug te krijgen en je dagelijkse leven te leiden zonder angst voor ongelukj",
+        "f4": "Met Liviara krijg je de controle over je blaas terug en geniet je weer van zorgeloze dagen.",
+        "f5": "Geen zorgen meer over ongelukjes – ervaar het comfort van volledige controle.",
+        "f6": "Voel je fris, zelfverzekerd en vrij om van elk moment van je dag te genieten zonder onderbrekingen!",
+        "f7": "90 dagen geld-terug-garantie",
+        "f8": "NU BESTELLEN →",
+        "f9": "50% KORTING eindigt vanavond 23:59"
+      },
+      "images": [
+        "i0",
+        "i1"
+      ]
+    },
+    "feature-3": {
+      "fields": {
+        "f1": "Vertrouwensscore 4,7 | 15.456 beoordelingen",
+        "f2": "Geen lekkages meer , geniet van eenvoudige controle!",
+        "f3": "Stel je voor dat je je dagelijkse activiteiten kunt doen zonder stress en ongemak. Liviara helpt je blaas te v",
+        "f4": "Laat onzekerheid achter je en voel je weer krachtig, fris en zorgeloos – elke dag!",
+        "f5": "BESTEL SNEL! NOG MAAR 5 STUKS OP VOORRAAD",
+        "f6": "NU BESTELLEN →",
+        "f7": "50% KORTING eindigt vanavond 23:59"
+      },
+      "images": [
+        "i0",
+        "i1"
+      ]
+    },
+    "feature-4": {
+      "fields": {
+        "f1": "Vertrouwensscore 4,7 | 15.456 beoordelingen",
+        "f2": "Aanbevolen door specialisten! Herstel moeiteloos je blaascontrole!",
+        "f3": "Ontdek waarom Liviara de favoriete keuze is onder experts op het gebied van blaasgezondheid.",
+        "f4": "Dit is geen tijdelijke oplossing , maar een doorbraak in natuurlijke blaasherstel!",
+        "f5": "Duizenden mensen ervaren al de voordelen van een zorgeloos leven zonder lekkages – en nu is dit jouw kans!",
+        "f6": "Wacht niet langer, kies voor zekerheid en krijg vandaag de controle terug!",
+        "f7": "90 dagen geld-terug-garantie",
+        "f8": "NU BESTELLEN →",
+        "f9": "50% KORTING eindigt vanavond 23:59"
+      },
+      "images": [
+        "i0",
+        "i1"
+      ]
+    },
+    "science": {
+      "fields": {
+        "f1": "Wetenschappelijk ontwikkeld voor snelle en natuurlijke blaasversterking",
+        "f2": "Stel je een leven voor zonder zorgen over onverwachte lekkages – met hernieuwde controle en zelfvertrouwen , z",
+        "f3": "L-Carnitine-extract",
+        "f4": "Helpt de blaasspieren te versterken en ondersteunt een gezonde spierfunctie.",
+        "f5": "Magnesium",
+        "f6": "Essentieel voor spierontspanning en een evenwichtige vochtregulatie.",
+        "f7": "Alfa-liponzuur",
+        "f8": "Ondersteunt de zenuwfunctie en helpt de reacties van de blaas te reguleren.",
+        "f9": "Omega-3",
+        "f10": "Bevordert een gezonde bloedcirculatie en vermindert ontstekingen in het blaasweefsel."
+      },
+      "images": []
+    },
+    "testimonials": {
+      "fields": {
+        "f1": "★★★★★",
+        "f2": "Je bent niet de enige.",
+        "f3": "Ontdek de indrukwekkende resultaten van echte gebruikers.",
+        "f4": "Beoordeeld met een 4,7/5 door meer dan 15.000 tevreden klanten",
+        "f5": "Sophie S.",
+        "f6": "“Ik voelde me altijd beperkt door mijn urineverlies, vooral tijdens sociale momenten zoals koffiedrinken met v",
+        "f7": "Emma N.",
+        "f8": "\"Jarenlang schaamde ik me voor mijn urineverlies en was ik altijd bang dat anderen het zouden merken. Toen ik ",
+        "f9": "Elise S.",
+        "f10": "\"In het begin vond ik het product best duur, maar ik besloot het een kans te geven omdat ik echt iets nodig ha"
+      },
+      "images": [
+        "i0",
+        "i1",
+        "i2",
+        "i3",
+        "i4",
+        "i5",
+        "i6",
+        "i7",
+        "i8",
+        "i9",
+        "i10",
+        "i11"
+      ]
+    },
+    "faq": {
+      "fields": {
+        "f1": "Veelgestelde vragen",
+        "f2": "Wanneer ontvang ik mijn bestelling?",
+        "f3": "We verzenden je bestelling binnen twee dagen na aankoop. Vervolgens wordt deze overgedragen aan je lokale bezo",
+        "f4": "Wat is jullie retourbeleid?",
+        "f5": "We hebben vertrouwen in de kwaliteit van Liviara™ en bieden daarom een 100% geld terug garantie van 90 dagen. ",
+        "f6": "Hoe snel merk ik resultaat met Liviara™?",
+        "f7": "Hoe snel je resultaat merkt, verschilt per persoon. Liviara™ is ontwikkeld voor regelmatig gebruik en onderste",
+        "f8": "Is Liviara™ geschikt voor dagelijks gebruik?",
+        "f9": "Liviara™ bevat zorgvuldig geselecteerde ingrediënten, waaronder L-carnitine, magnesium, alfa-liponzuur en omeg",
+        "f10": "Kan ik Liviara™ combineren met andere behandelingen of supplementen voor de blaas?",
+        "f11": "Gebruik je andere behandelingen, medicijnen of supplementen voor je blaas? Raadpleeg dan bij twijfel je arts o"
+      },
+      "images": []
+    },
+    "hero-comment": {
+      "fields": {
+        "f1": "Na jaren van ongemak voel ik me eindelijk weer vrij en zelfverzekerd. Geen zorgen meer over lekkage!",
+        "f2": "Vind ik leuk ‎ ‎ ‎ Antwoorden ‎ ‎ ‎ ‎ 3d",
+        "f3": "32"
+      },
+      "images": [
+        "i0",
+        "i1"
+      ]
+    }
+  }
+}

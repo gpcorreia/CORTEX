@@ -1,4 +1,6 @@
 import { atomicWrite } from "./atomicWrite.js";
+import { loadTemplates } from "./templateComposition.js";
+import { plannerEnabled, ensureVisualAdaptationPlan } from "./visualPlanner.js";
 import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
@@ -327,6 +329,12 @@ export async function startTranslation(
     let ctx = await buildTranslationContext(id, paths, competitors),
       previous = await getTranslationState(id, paths);
     await ensureCompositionPlans(id, ctx, paths, task);
+    // Optional (VISUAL_PLANNER=1): adapt competitor sections into Library
+    // components. Never replaces an existing plan; rejected plans are kept aside.
+    if (plannerEnabled())
+      await ensureVisualAdaptationPlan(paths.root, id, ctx as any, await loadTemplates(paths.root), task, () =>
+        buildTranslationContext(id, paths, competitors),
+      );
     ctx = await buildTranslationContext(id, paths, competitors);
     const rules = await readFile(
       path.join(paths.root, "agents/references/translation-prompt.md"),
