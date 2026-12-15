@@ -1,0 +1,37 @@
+{
+  "page": "upsell-thank-you",
+  "reference_url": "https://www.louvidian.com/Template/upsell-thankyou-1796731171293857",
+  "title": "Thank you page 1",
+  "bytes": 27572,
+  "sha256": "405ea00a6fbaf1fc1f61187b1446ed8299f9279f0673162cc22e7a59f393dccb",
+  "section_ids": [
+    "188278"
+  ],
+  "visible_markup_actions": [
+    "#next-step"
+  ],
+  "referenced_urls": [
+    "https://fonts.gstatic.com",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z11lFc-K.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1JlFc-K.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJbecmNE.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJfecg.woff2",
+    "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJnecmNE.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3-UBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3CUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3GUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3KUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3OUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3iUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3yUBA.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMawCUBGEe.woff2",
+    "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMaxKUBGEe.woff2",
+    "https://img.funnelish.com",
+    "https://img.funnelish.com/58528/606884/1730331577-symbol.png?auto=webp&fit=bounds&width=40&height=40",
+    "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+    "https://pixel.wetracked.io/funnel/init.js",
+    "https://www.louvidian.com/core.min.css",
+    "https://www.louvidian.com/core.min.js"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "directory": "visual-reference/2026-12-15T00-27-31-226Z",
+  "url": "https://www.louvidian.com/Template/Upsell-Checkout-1-1796731171272969",
+  "desktop": {
+    "changedPixels": 0,
+    "totalPixels": 1681920,
+    "ratio": 0,
+    "thresholdPerChannel": 16,
+    "height": [
+      1168,
+      1168
+    ],
+    "overflow": [
+      0,
+      0
+    ],
+    "geometry": [],
+    "excludedRegions": [],
+    "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "passed": true
+  },
+  "mobile": {
+    "changedPixels": 0,
+    "totalPixels": 394680,
+    "ratio": 0,
+    "thresholdPerChannel": 16,
+    "height": [
+      1012,
+      1012
+    ],
+    "overflow": [
+      0,
+      0
+    ],
+    "geometry": [],
+    "excludedRegions": [],
+    "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "passed": true
+  },
+  "missingResources": [
+    {
+      "url": "https://www.louvidian.com/public/img/check_input.svg",
+      "file": "",
+      "mime": "",
+      "bytes": 0,
+      "status": 0,
+      "sha256": "",
+      "error": "Error: HTTP 404"
+    }
+  ]
+}

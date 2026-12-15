@@ -1,0 +1,9 @@
+{
+  "referenceUrl": "https://www.louvidian.com/liviara/advertorial",
+  "capture": "C:\\Users\\gonca\\Documents\\Ecomm\\tmp\\section4-visual-integration\\manual-advertorial\\2026-12-15T00-36-58-401Z",
+  "description": "Reusable author component extracted from the supplied manual design. Personal text and portrait replaced by fields; source capture preserved.",
+  "fields": [
+    "author",
+    "portrait"
+  ]
+}

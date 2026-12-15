@@ -1,0 +1,360 @@
+{
+  "advertorial": {
+    "narrative-intro": {
+      "files": {
+        "desktop": "components/adaptation/narrative-intro/desktop.html",
+        "mobile": "components/adaptation/narrative-intro/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-story": {
+      "files": {
+        "desktop": "components/adaptation/narrative-story/desktop.html",
+        "mobile": "components/adaptation/narrative-story/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-attempts": {
+      "files": {
+        "desktop": "components/adaptation/narrative-attempts/desktop.html",
+        "mobile": "components/adaptation/narrative-attempts/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-discovery": {
+      "files": {
+        "desktop": "components/adaptation/narrative-discovery/desktop.html",
+        "mobile": "components/adaptation/narrative-discovery/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-proof": {
+      "files": {
+        "desktop": "components/adaptation/narrative-proof/desktop.html",
+        "mobile": "components/adaptation/narrative-proof/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-resolution": {
+      "files": {
+        "desktop": "components/adaptation/narrative-resolution/desktop.html",
+        "mobile": "components/adaptation/narrative-resolution/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "narrative-guarantee": {
+      "files": {
+        "desktop": "components/adaptation/narrative-guarantee/desktop.html",
+        "mobile": "components/adaptation/narrative-guarantee/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "social-proof": {
+      "files": {
+        "desktop": "components/adaptation/social-proof/desktop.html",
+        "mobile": "components/adaptation/social-proof/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "editorial-cta": {
+      "files": {
+        "desktop": "components/adaptation/editorial-cta/desktop.html",
+        "mobile": "components/adaptation/editorial-cta/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        }
+      }
+    },
+    "offer-guarantee": {
+      "files": {
+        "desktop": "components/adaptation/offer-guarantee/desktop.html",
+        "mobile": "components/adaptation/offer-guarantee/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "articleFullBleed": 10
+    },
+    "comments": {
+      "files": {
+        "desktop": "components/adaptation/comments/desktop.html",
+        "mobile": "components/adaptation/comments/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Roboto",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      }
+    }
+  },
+  "content": {
+    "feature-1": {
+      "files": {
+        "desktop": "components/adaptation/feature-1/desktop.html",
+        "mobile": "components/adaptation/feature-1/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      }
+    },
+    "feature-2": {
+      "files": {
+        "desktop": "components/adaptation/feature-2/desktop.html",
+        "mobile": "components/adaptation/feature-2/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      }
+    },
+    "feature-3": {
+      "files": {
+        "desktop": "components/adaptation/feature-3/desktop.html",
+        "mobile": "components/adaptation/feature-3/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      }
+    },
+    "feature-4": {
+      "files": {
+        "desktop": "components/adaptation/feature-4/desktop.html",
+        "mobile": "components/adaptation/feature-4/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      }
+    },
+    "science": {
+      "files": {
+        "desktop": "components/adaptation/science/desktop.html",
+        "mobile": "components/adaptation/science/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "start"
+        }
+      },
+      "pageMaxWidth": 1170
+    },
+    "testimonials": {
+      "files": {
+        "desktop": "components/adaptation/testimonials/desktop.html",
+        "mobile": "components/adaptation/testimonials/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(37, 42, 50)",
+          "text-align": "center"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(37, 42, 50)",
+          "text-align": "center"
+        }
+      },
+      "viewportWide": true
+    },
+    "faq": {
+      "files": {
+        "desktop": "components/adaptation/faq/desktop.html",
+        "mobile": "components/adaptation/faq/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(37, 42, 50)",
+          "text-align": "center"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(37, 42, 50)",
+          "text-align": "center"
+        }
+      },
+      "viewportWide": true
+    },
+    "hero-comment": {
+      "files": {
+        "desktop": "components/adaptation/hero-comment/desktop.html",
+        "mobile": "components/adaptation/hero-comment/mobile.html"
+      },
+      "inheritedStyle": {
+        "desktop": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        },
+        "mobile": {
+          "font-family": "Poppins",
+          "color": "rgb(48, 48, 48)",
+          "text-align": "center"
+        }
+      }
+    }
+  }
+}
