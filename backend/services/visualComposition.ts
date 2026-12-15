@@ -754,14 +754,13 @@ function fillHero(
   }
   const image = hero.querySelector(".is-image-wrapper img");
   const sourceHero = source.media.find((m) => m.id === "visualHero")?.url;
-  if (image && (p.heroImage || p.master || sourceHero)) {
+  // Explicit profile hero > the competitor's own hero edited by Brand & Media >
+  // a generated hero > the approved master > the untouched source hero.
+  const editedSourceHero = sourceHero && p.assetOverrides?.[normalize(sourceHero)];
+  const heroFile = p.heroImage || editedSourceHero || p.generatedHeroImage || p.master;
+  if (image && (heroFile || sourceHero)) {
     image.setAttribute("data-product-image", "true");
-    image.setAttribute(
-      "src",
-      p.heroImage || p.master
-        ? "project:" + (p.heroImage || p.master)
-        : sourceHero!,
-    );
+    image.setAttribute("src", heroFile ? "project:" + heroFile : sourceHero!);
     (image as HTMLElement).style.aspectRatio = "1";
     (image as HTMLElement).style.objectFit = "contain";
     // Optional gallery slots remain in the template. With one approved hero,

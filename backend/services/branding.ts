@@ -584,7 +584,13 @@ async function ensureGeneratedHero(
   const background = state.selection.find((asset) => asset.path.startsWith("advertorial/"))
     ?? state.selection.find((asset) => asset.path.startsWith("content/"));
   if (!background) throw Error("Não foi possível escolher o background para o hero.");
-  const backgroundMeta = await sharp(await readFile(safeFile(media.projectPath, background.source))).metadata();
+  // Use the already branded/localized edit when it exists: the original still
+  // carries the competitor brand and source-language text.
+  const backgroundFile =
+    background.status === "completed" && background.output && background.output !== background.path
+      ? background.output
+      : background.source;
+  const backgroundMeta = await sharp(await readFile(safeFile(media.projectPath, backgroundFile)), { page: 0 }).metadata();
   if ((backgroundMeta.width ?? 0) < 120 || (backgroundMeta.height ?? 0) < 100) {
     state.notes.push("Hero adiado: o background selecionado não tem dimensões válidas.");
     return false;
@@ -592,7 +598,7 @@ async function ensureGeneratedHero(
   const staticTarget = `advertorial/generator/hero-r${state.revision}.webp`;
   const gifTarget = `advertorial/generator/hero-r${state.revision}.gif`;
   const prompt = await renderPrompt(paths, "hero", {
-    BACKGROUND: safeFile(media.projectPath, background.source),
+    BACKGROUND: safeFile(media.projectPath, backgroundFile),
     MASTER: safeFile(media.projectPath, state.master),
     LOCALE: inputs.locale,
     PRODUCT_CONTEXT: String(media.productName ?? ""),
