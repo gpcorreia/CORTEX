@@ -17,9 +17,12 @@ export async function loadTemplates(root:string):Promise<TemplateSet> {
   const html={} as Record<FinalPage,string>;
   // The checked-in library lives inside the extracted audit package. Keep the
   // legacy path as a compatibility fallback for older workspaces.
+  // The audited library (with visual-reference archives and component catalogue)
+  // must win. The old flat copy lacks visual archives and silently forces the
+  // legacy composer if it is restored next to it (e.g. by a git checkout/deploy).
   const roots=[
-    path.join(root,"funnelish-library","Templates"),
     path.join(root,"funnelish-library","auditoria-templates-louvidian","Templates"),
+    path.join(root,"funnelish-library","Templates"),
   ];
   let templateRoot="";
   for(const candidate of roots){
