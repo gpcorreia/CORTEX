@@ -439,15 +439,21 @@ async function prepareBrandPreviewInternal(
       await save(state, paths);
       // The uploaded input image is the authoritative product reference.
       // Files manually placed in brand are only a fallback when no upload exists.
+      // Same product without upload: a manual brand reference still wins; otherwise
+      // reuse a downloaded photograph from the human selection (documented path).
+      const automatic = () =>
+        prepareProductReference(
+          media.projectPath!,
+          revision,
+          inputs,
+          media.assets ?? [],
+          selection,
+        );
       const reference = inputs.productImage
-        ? await prepareProductReference(
-            media.projectPath!,
-            revision,
-            inputs,
-            media.assets ?? [],
-            selection,
-          )
-        : await manualBrandReference(media.projectPath!);
+        ? await automatic()
+        : inputs.sameProduct
+          ? await manualBrandReference(media.projectPath!).catch(automatic)
+          : await manualBrandReference(media.projectPath!);
       const logo = "brand/logo.svg";
       const master = `brand/product-master-r${revision}.webp`;
       const prompt = await renderPrompt(paths, "branding", {
