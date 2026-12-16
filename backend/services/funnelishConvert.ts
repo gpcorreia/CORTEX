@@ -551,10 +551,44 @@ export function textOf(html: string) {
 }
 
 export function sanitizeCustom(html: string) {
-  return html
+  return responsiveInline(html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<(iframe|object|embed)[\s\S]*?(<\/\1>|\/?>)/gi, "")
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ""));
+}
+
+/** Inline styles in custom code are the desktop's computed values. Two of them
+ *  break phones (safe-scissor advertorial, 2026-12-16): a full-bleed trick
+ *  (margin-left: calc(50% - 50vw)) frozen as "-281.25px", which pushed the
+ *  article off-screen, and fixed container widths (896px). Negative side
+ *  margins become 0, centring margins frozen as equal pixels become auto again
+ *  wide fixed widths become a max-width, and pinned media keep their aspect ratio. */
+export function responsiveInline(html: string) {
+  const side = (v: string) => (/^-\d/.test(v.trim()) && /px$/.test(v.trim()) ? "0px" : v);
+  return html.replace(/\sstyle="([^"]*)"/gi, (_all, css: string) => {
+    const out = css
+      .replace(/(^|;)\s*margin\s*:\s*([^;]+)/gi, (_m, lead: string, value: string) => {
+        const parts = value.trim().split(/\s+/);
+        if (parts.length === 4) { parts[1] = side(parts[1]); parts[3] = side(parts[3]); }
+        else if (parts.length === 2 || parts.length === 3) parts[1] = side(parts[1]);
+        // "margin: 0 auto" is frozen as equal pixel sides: centre it again.
+        const [l, r] = parts.length === 4 ? [parts[3], parts[1]] : parts.length >= 2 ? [parts[1], parts[1]] : ["", ""];
+        if (l === r && /^\d+(\.\d+)?px$/.test(l) && parseFloat(l) > 40) {
+          if (parts.length === 4) parts[1] = parts[3] = "auto"; else parts[1] = "auto";
+        }
+        return `${lead}margin:${parts.join(" ")}`;
+      })
+      .replace(/(^|;)\s*margin-(left|right)\s*:\s*([^;]+)/gi, (_m, lead: string, s: string, value: string) => `${lead}margin-${s}:${side(value)}`)
+      .replace(/(^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)px/gi, (m, lead: string, n: string) =>
+        Number(n) >= 600 ? `${lead}width:100%;max-width:${n}px` : m);
+    // Pinned media boxes (width + height in px) keep their shape when a phone
+    // narrows them, instead of stretching to the desktop height.
+    const w = css.match(/(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)px/i), h = out.match(/(?:^|;)\s*height\s*:\s*(\d+(?:\.\d+)?)px/i);
+    const sized = w && h && Number(w[1]) > 0 && Number(h[1]) > 0
+      ? out.replace(/((?:^|;)\s*)height\s*:\s*\d+(?:\.\d+)?px/i, `$1height:auto;aspect-ratio:${w[1]} / ${h[1]};max-width:100%`)
+      : out;
+    return ` style="${sized}"`;
+  });
 }
 
 /** Every image source the converted page needs, for upload before conversion. */

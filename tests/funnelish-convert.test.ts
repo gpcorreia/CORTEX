@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { chromium } from "playwright";
 import { decodeConfig, encodeConfig } from "../backend/services/funnelishApi.js";
-import { convertPage, configTexts, layoutImages, walkConfig, type NativeConfig } from "../backend/services/funnelishConvert.js";
+import { convertPage, configTexts, layoutImages, walkConfig, responsiveInline, type NativeConfig } from "../backend/services/funnelishConvert.js";
 import { extractPageLayout, type LayoutNode, type LayoutStyle } from "../backend/services/funnelishLayout.js";
 
 const st = (n: any) => n.parent_states.default.states.default;
@@ -178,6 +178,36 @@ test("approved page markup is read with its computed look (browser)", async () =
     assert.equal(c.children[0].children[0].img?.src, "/x/a.png", "lazy image source");
     assert.equal(c.children[1].children[0].sample, true);
     assert.ok(h.style.mobile, "mobile styles merged");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("custom code keeps working on phones: frozen desktop margins and widths are made responsive", () => {
+  // safe-scissor advertorial (2026-12-16): full-bleed margin frozen as -281.25px,
+  // "margin: 0 auto" frozen as equal pixels, a 896px container and a 896x504 photo.
+  const html = `<div style="display:block;margin:0px 0px 0px -281.25px"><div style="margin:0px 281.25px;max-width:944px"><img style="display:block;max-width:100%;width:896px;height:504px"><p style="margin:0px 20px">x</p><i style="width:40px;height:40px"></i></div></div>`;
+  const out = responsiveInline(html);
+  assert.match(out, /margin:0px 0px 0px 0px/, "negative side margin removed");
+  assert.match(out, /margin:0px auto/, "frozen centring restored");
+  assert.match(out, /margin:0px 20px/, "small symmetric margins kept");
+  assert.match(out, /width:100%;max-width:896px;height:auto;aspect-ratio:896 \/ 504/, "wide photo shrinks with its shape");
+  assert.match(out, /width:40px;height:auto;aspect-ratio:40 \/ 40/, "small icons keep their size and shape");
+});
+
+test("grid cards in custom code keep their desktop columns and stack on phones (browser)", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    const html = `<!doctype html><html><head><style>.card{display:grid;grid-template-columns:200px 400px;gap:20px}</style></head><body><div data-visual-layout="desktop">
+      <section class="section el-1" data-eid="1"><div class="section_row el-2" data-eid="2"><div class="row-column" style="width:100%">
+        <div class="element-wrapper" data-eid="31"><div class="el-31 custom"><div class="custom-inner"><div class="card"><div>img</div><div>text</div></div></div></div></div>
+      </div></div></section></div></body></html>`;
+    const { desktop } = await extractPageLayout(page, html);
+    const custom = desktop.children[0].children[0].children[0].children[0];
+    assert.equal(custom.kind, "custom");
+    assert.match(custom.html!, /grid-template-columns:minmax\(0,200fr\) minmax\(0,400fr\)/, "desktop proportions kept");
+    assert.match(custom.html!, /@media \(max-width: 767px\)\{\.fl-stack\{grid-template-columns:minmax\(0,1fr\)!important\}\}/, "phones stack the cards");
   } finally {
     await browser.close();
   }

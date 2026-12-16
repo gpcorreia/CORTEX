@@ -93,7 +93,7 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
     return { x, y, blur, spread, color: hex(color), inset: /inset/.test(first) };
   };
   // Approved look of code blocks without their stylesheet: computed styles pinned inline.
-  const PINNED = ["display", "flex-direction", "flex-wrap", "align-items", "justify-content", "gap", "font-family", "font-size", "font-weight", "font-style", "line-height", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat", "padding", "margin", "border-top", "border-right", "border-bottom", "border-left", "border-radius", "text-align", "text-decoration", "letter-spacing", "box-shadow", "max-width"];
+  const PINNED = ["display", "flex-direction", "flex-wrap", "align-items", "justify-content", "gap", "font-family", "font-size", "font-weight", "font-style", "line-height", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat", "padding", "margin", "border-top", "border-right", "border-bottom", "border-left", "border-radius", "text-align", "text-decoration", "letter-spacing", "box-shadow", "max-width", "object-fit", "object-position"];
   const pinStyles = (el) => {
     const c = el.cloneNode(true);
     const originals = [el, ...el.querySelectorAll("*")], copies = [c, ...c.querySelectorAll("*")];
@@ -103,9 +103,20 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
       const parts = PINNED.map((p) => { let v = cs.getPropertyValue(p); if (p === "font-family") v = family(v); if (p === "background-image") v = v.replace(location.origin, ""); return v && v !== "none" && v !== "normal" && v !== "0px" && v !== "rgba(0, 0, 0, 0)" ? p + ":" + v : ""; }).filter(Boolean);
       if (!o.children.length && !(o.textContent || "").trim() || o.tagName === "IMG" || o.tagName === "SVG") parts.push("width:" + cs.width, "height:" + cs.height);
       if (cs.display === "none") parts.push("display:none");
+      // Grid tracks were lost (only "display:grid" was pinned), so side-by-side
+      // cards stacked on desktop (safe-scissor advertorial, 2026-12-16). Keep the
+      // desktop proportions as fr and stack them on phones (rule below).
+      if (/grid/.test(cs.display)) {
+        const tracks = cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter((t) => /px$/.test(t));
+        if (tracks.length > 1) {
+          parts.push("grid-template-columns:" + tracks.map((t) => "minmax(0," + Math.max(1, Math.round(px(t))) + "fr)").join(" "));
+          e.classList.add("fl-stack");
+        }
+      }
       e.setAttribute("style", parts.join(";"));
     });
-    return clean(c);
+    const out = clean(c);
+    return /fl-stack/.test(out) ? "<style>@media (max-width: 767px){.fl-stack{grid-template-columns:minmax(0,1fr)!important}}</style>" + out : out;
   };
   const style = (el, text) => {
     if (!el) return {};
