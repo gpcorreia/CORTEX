@@ -366,7 +366,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       case "unknown": {
         if (!l.html) return [];
         const n = fresh("custom", l, parent);
-        styleOf(n).desktop.html = sanitizeCustom(html(l.html));
+        styleOf(n).desktop.html = l.mobileHtml ? byViewport(sanitizeCustom(html(l.html)), sanitizeCustom(html(l.mobileHtml))) : sanitizeCustom(html(l.html));
         if (l.kind === "unknown") report.fallbacks.push(`bloco sem tipo nativo convertido em código: ${(l.text ?? "").slice(0, 60)}`);
         return [n];
       }
@@ -550,6 +550,12 @@ export function textOf(html: string) {
   return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Desktop and phone versions of pinned custom code in one block, switched at the editor's breakpoint. */
+export function byViewport(desktop: string, mobile: string) {
+  return "<style>.fl-view-m{display:none}@media (max-width: 767px){.fl-view-d{display:none!important}.fl-view-m{display:block}}</style>"
+    + '<div class="fl-view-d">' + desktop + '</div><div class="fl-view-m">' + mobile + "</div>";
+}
+
 export function sanitizeCustom(html: string) {
   return responsiveInline(html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
@@ -598,7 +604,7 @@ export function layoutImages(layout: LayoutNode) {
     if (n.img?.src) out.add(n.img.src);
     for (const s of n.slides ?? []) out.add(s);
     if (n.style.desktop.backgroundImage) out.add(n.style.desktop.backgroundImage);
-    for (const m of (n.html ?? "").matchAll(ASSET_IN_HTML)) out.add(m[1] ?? m[2]);
+    for (const m of ((n.html ?? "") + (n.mobileHtml ?? "")).matchAll(ASSET_IN_HTML)) out.add(m[1] ?? m[2]);
     n.children.forEach(walk);
   };
   walk(layout);

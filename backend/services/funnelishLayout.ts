@@ -50,6 +50,8 @@ export interface LayoutNode {
   /** Template sample hidden by the composition (data-hidden-template-sample). */
   sample?: boolean;
   html?: string;
+  /** Custom code as approved on phones (pinned at 390px); html is the desktop one. */
+  mobileHtml?: string;
   text?: string;
   img?: { src: string; alt: string; width: number; height: number; naturalWidth?: number; naturalHeight?: number; fit?: string };
   href?: string;
@@ -272,6 +274,9 @@ export function mergeMobile(desktop: LayoutNode, mobile: LayoutNode | null) {
   const zip = (d: LayoutNode, m: LayoutNode | undefined) => {
     if (!m || m.kind !== d.kind || (d.eid && m.eid && d.eid !== m.eid)) return;
     d.style.mobile = m.style.desktop;
+    // Custom code is pinned to one viewport: keep the phone version too, or phones get
+    // the 1440px layout (safe-scissor sales page, 2026-12-16: 753px wide, 3 squeezed columns).
+    if ((d.kind === "custom" || d.kind === "unknown") && m.html && m.html !== d.html) d.mobileHtml = m.html;
     d.children.forEach((c, i) => zip(c, m.children[i]));
   };
   zip(desktop, mobile ?? undefined);
