@@ -174,6 +174,17 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
         e cópia de segurança antes.
       - Nunca aplicar sem essa confirmação.
     - **Proteção:** `tests/video-gifs.test.ts`.
+13. **A tradução falhou: "A tradução alterou a estrutura ou a ênfase do bloco b77".**
+    - **Causa (erro meu):** a 2.ª linha do botão do concorrente ("+ free test glass →")
+      foi acrescentada como `<span data-funnel-block>` *dentro* do elemento do bloco
+      b77. Ao reaplicar o texto traduzido, `funnelPreview.applyBlock` compara a
+      estrutura do elemento e rejeita-o, porque surge uma tag que o bloco não tem.
+    - **Correção:** o texto extra entra como irmão a seguir ao elemento do bloco, nunca
+      dentro dele.
+    - **Regra:** um bloco marcado (`data-funnel-block`) nunca recebe filhos novos depois
+      de recolhido. Conteúdo novo vai noutro elemento, com o seu próprio bloco.
+    - **Proteção:** `scripts/check-composition.mts` passa cada bloco de cada página pelo
+      mesmo `applyBlock` da tradução e falha antes de a tradução começar.
 
 **Ainda por decidir ou por fazer:**
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
