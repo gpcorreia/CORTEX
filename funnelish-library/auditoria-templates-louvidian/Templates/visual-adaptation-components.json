@@ -355,6 +355,13 @@
           "text-align": "center"
         }
       }
+    },
+    "comparison-table": {
+      "files": {
+        "desktop": "components/adaptation/comparison-table/desktop.html",
+        "mobile": "components/adaptation/comparison-table/mobile.html"
+      },
+      "viewportWide": true
     }
   }
 }

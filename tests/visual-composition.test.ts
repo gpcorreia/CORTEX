@@ -446,3 +446,32 @@ test("a bare competitor promise drops its own trailing brand before our 'Product
     "a word that is not the page's brand stays",
   );
 });
+
+test("the comparison-table component takes the competitor's rows in our design, theme colour and product photo", async () => {
+  const { finishComparison } = await import("../backend/services/visualComposition.js");
+  const markup = await readFile("funnelish-library/auditoria-templates-louvidian/Templates/sales-page/components/adaptation/comparison-table/desktop.html", "utf8");
+  const { document } = parseHTML(`<html><body>${markup}</body></html>`);
+  // As applyVisualAdaptation leaves it: three rows bound, the rest hidden.
+  const field = (k: string) => document.querySelector(`[data-component-field="${k}"]`)!;
+  field("f1").innerHTML = "8 features that count"; field("f1").setAttribute("data-funnel-block", "b32");
+  field("f3").innerHTML = "Cheap hammer"; field("f3").setAttribute("data-funnel-block", "b85");
+  ["Breaks glass", "Works underwater", "Child-safe"].forEach((t, i) => {
+    field(`f${i + 4}`).innerHTML = t;
+    field(`f${i + 4}`).setAttribute("data-funnel-block", `b${90 + i}`);
+  });
+  for (let i = 7; i <= 11; i++) field(`f${i}`).setAttribute("data-hidden-template-sample", "true");
+  finishComparison(document, { productName: "Knipora", colour: "#173551", master: "brand/product-master-r1.webp" });
+  const block = document.querySelector("[data-comparison-block]")!;
+  assert.equal(block.querySelectorAll(".vc-product .vc-feature").length, 3);
+  assert.deepEqual(
+    [...block.querySelectorAll(".vc-other .vc-feature-text")].map((e) => [e.textContent, e.getAttribute("data-funnel-block")]),
+    [["Breaks glass", "b90"], ["Works underwater", "b91"], ["Child-safe", "b92"]],
+    "the alternative's column repeats the rows (crosses), translatable",
+  );
+  const css = [...block.querySelectorAll("style")].map((s) => s.textContent).join("");
+  assert.match(css, /grid-template-rows: repeat\(3,/);
+  assert.match(css, /--section-bg: #173551;/, "theme colour, not the template green");
+  assert.doesNotMatch(css, /#2D553C|@import/);
+  assert.equal(block.querySelector("img[data-comparison-product]")!.getAttribute("src"), "project:brand/product-master-r1.webp");
+  assert.match(block.querySelector(".vc-product .vc-product-name")!.textContent!, /Product™/, "named by authorizedTemplateText afterwards");
+});

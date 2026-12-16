@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { convertPlannerOperations, plannerPages, recordApprovedAdaptation, learnedExamplesDir, type Candidate } from "../backend/services/visualPlanner.js";
+import { convertPlannerOperations, plannerPages, recordApprovedAdaptation, learnedExamplesDir, adaptationCandidates, plannerEnabled, type Candidate } from "../backend/services/visualPlanner.js";
 import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -101,4 +101,35 @@ test("approval stores the plan and review lessons as an example for the next pro
   assert.deepEqual(example.components.faq.fields, { f1: "Vragen" });
   assert.deepEqual(example.sourceBound, ["faq"]);
   assert.deepEqual(example.lessons, [{ page: "content", text: "FAQ past." }]);
+});
+
+test("the planner runs by default and can be switched off", () => {
+  const before = process.env.VISUAL_PLANNER;
+  delete process.env.VISUAL_PLANNER;
+  assert.equal(plannerEnabled(), true);
+  process.env.VISUAL_PLANNER = "0";
+  assert.equal(plannerEnabled(), false);
+  if (before === undefined) delete process.env.VISUAL_PLANNER; else process.env.VISUAL_PLANNER = before;
+});
+
+test("sections whose desktop and mobile differ by a button or by table vs cards still reach the planner, on shared blocks", () => {
+  // safe-scissor (2026-12-16): a desktop-only CTA and a desktop <table> shown as mobile cards.
+  const p = (id: string, t: string) => `<p data-funnel-block="${id}">${t}</p>`;
+  const html = `<html><body>
+    <div data-visual-layout="desktop"><div data-composition-scope="s">
+      <section data-visual-node="a-v1">${p("b1", "Know it works")}${p("b2", "Try it with the test glass")}${p("b3", "You feel it trigger")}<a data-funnel-block="b4">Get yours now</a></section>
+      <div data-visual-node="a-v2"><table data-visual-node="a-v3"><tr><td>${p("b10", "Breaks glass")}</td></tr><tr><td>${p("b11", "Works underwater")}</td></tr><tr><td>${p("b12", "Child-safe")}</td></tr><tr><td>${p("b13", "Feature")}</td></tr></table></div>
+    </div></div>
+    <div data-visual-layout="mobile"><div data-composition-scope="s">
+      <section data-visual-node="b-v1">${p("b1", "Know it works")}${p("b2", "Try it with the test glass")}${p("b3", "You feel it trigger")}</section>
+      <div data-visual-node="b-v2"><div data-visual-node="b-v9">${p("b10", "Breaks glass")}${p("b11", "Works underwater")}${p("b12", "Child-safe")}</div></div>
+    </div></div></body></html>`;
+  const blocks = ["b1", "b2", "b3", "b4", "b10", "b11", "b12", "b13"].map((id) => ({ id, source: id, kind: "html" as const, section: "x" }));
+  const found = adaptationCandidates({ html, blocks, media: [], url: "", title: "", language: "", css: "", limitations: [] } as any, { blocks } as any);
+  const intro = found.find((c) => c.nodes.desktop === "v1")!;
+  assert.deepEqual(intro.nodes, { desktop: "v1", mobile: "v1" });
+  assert.deepEqual(intro.blocks.map((b) => b.id).sort(), ["b1", "b2", "b3"], "the desktop-only button is not offered");
+  const table = found.find((c) => c.blocks.some((b) => b.id === "b10"))!;
+  assert.deepEqual(table.nodes, { desktop: "v2", mobile: "v2" }, "desktop table paired with the mobile cards through their shared wrapper");
+  assert.deepEqual(table.blocks.map((b) => b.id).sort(), ["b10", "b11", "b12"]);
 });

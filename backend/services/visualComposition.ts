@@ -15,6 +15,7 @@ import type {
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
 import { ensureMarketFlags } from "./marketFlags.js";
+import { themeComparison } from "./funnelishLibrary.js";
 import {
   applyVisualAdaptation,
   type VisualAdaptationPlan,
@@ -935,6 +936,37 @@ function testimonialCard(testimonial: Element, hero: Element) {
   return card;
 }
 
+/** The comparison-table component (the user's comparison design) after the
+ *  planner bound the competitor's rows: the alternative's column repeats the
+ *  rows with crosses, empty rows disappear, and the product name, photo and
+ *  theme colour are ours (never the template's sample). */
+export function finishComparison(root: Document | Element, p: Pick<CompositionProduct, "productName" | "colour" | "master">) {
+  for (const block of [...root.querySelectorAll("[data-comparison-block]")]) {
+    let rows = 0;
+    for (const mirror of [...block.querySelectorAll("[data-comparison-mirror]")]) {
+      const key = mirror.getAttribute("data-comparison-mirror");
+      const field = block.querySelector(`[data-component-field="${key}"]`);
+      if (!field || field.closest("[data-hidden-template-sample]") || !visibleText(field).trim()) {
+        mirror.closest(".vc-feature")?.remove();
+        field?.closest(".vc-feature")?.remove();
+        continue;
+      }
+      mirror.innerHTML = field.innerHTML;
+      for (const a of [...field.attributes])
+        if (a.name.startsWith("data-funnel-")) mirror.setAttribute(a.name, a.value);
+      mirror.removeAttribute("data-comparison-mirror");
+      rows++;
+    }
+    for (const style of [...block.querySelectorAll("style")])
+      style.textContent = themeComparison(style.textContent || "", p.colour, Math.max(1, rows));
+    for (const photo of [...block.querySelectorAll("img[data-comparison-product]")]) {
+      if (p.master) photo.setAttribute("src", "project:" + p.master);
+      else photo.remove();
+      photo.setAttribute("alt", p.productName);
+    }
+  }
+}
+
 /** Use the Library's real benefit components, never a hand-written replica. */
 function fillFeatureComponents(
   d: Document,
@@ -1811,6 +1843,7 @@ export async function composeVisualPages(
                 { document: d, slots: components.adaptationSlots || {} },
                 await ensureMarketFlags(project, options.adaptation.locale),
               );
+            finishComparison(body.doc, p);
             for (const candidate of workingSource.blocks) {
               const marker =
                 candidate.textNode !== undefined

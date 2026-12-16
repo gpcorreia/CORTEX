@@ -1,0 +1,770 @@
+<div class="product-comparison-block" data-comparison-block=""><style>
+
+
+/* ========================================
+   01. CONFIGURATION
+======================================== */
+
+.product-comparison {
+    --section-bg: #2D553C;
+    --other-bg: #42664E;
+    --product-bg: #AFE4C3;
+
+    --heading-color: #FFFFFF;
+    --heading-accent: #AFE4C3;
+    --other-text: #E5EEE7;
+    --product-text: #14291C;
+
+    --check-bg: #2D6040;
+    --cross-bg: #B5CCBC;
+
+    --card-radius: 6px;
+    --card-gap: 60px;
+    --max-width: 1408px;
+
+    width: 100%;
+    margin: 0;
+    padding: 46px 24px 50px;
+
+    background: var(--section-bg);
+    font-family: 'Poppins', sans-serif !important;
+
+    box-sizing: border-box;
+}
+
+.product-comparison * {
+    box-sizing: border-box;
+    font-family: 'Poppins', sans-serif !important;
+}
+
+
+/* ========================================
+   02. HEADER
+======================================== */
+
+.product-comparison .vc-header {
+    max-width: var(--max-width);
+    margin: 0 auto 34px;
+    text-align: center;
+}
+
+.product-comparison .vc-title {
+    color: var(--heading-color);
+
+    font-size: 40px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.8px;
+
+    margin: 0 0 14px !important;
+    padding: 0 !important;
+}
+
+.product-comparison .vc-title span {
+    color: var(--heading-accent);
+}
+
+.product-comparison .vc-subtitle {
+    color: var(--other-text);
+
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+
+/* ========================================
+   03. COMPARISON GRID
+======================================== */
+
+.product-comparison .vc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    gap: var(--card-gap);
+
+    width: 100%;
+    max-width: var(--max-width);
+
+    margin: 0 auto;
+}
+
+
+/* ========================================
+   04. CARDS
+======================================== */
+
+.product-comparison .vc-card {
+    display: grid;
+    grid-template-columns: 56% 44%;
+    grid-template-areas: "features product";
+
+    align-items: center;
+
+    min-width: 0;
+    min-height: 480px;
+
+    padding: 22px;
+
+    border: none !important;
+    border-radius: var(--card-radius) !important;
+    box-shadow: none !important;
+}
+
+.product-comparison .vc-other {
+    background: var(--other-bg);
+    color: var(--other-text);
+}
+
+.product-comparison .vc-product {
+    background: var(--product-bg);
+    color: var(--product-text);
+}
+
+
+/* ========================================
+   05. PRODUCT IMAGES
+======================================== */
+
+.product-comparison .vc-product-display {
+    grid-area: product;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 0;
+
+    padding: 0 0 0 14px;
+}
+
+.product-comparison .vc-product-name {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.6px;
+
+    text-align: center;
+
+    margin: 0 0 20px !important;
+}
+
+.product-comparison .vc-product .vc-product-name {
+    color: #101D14;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.product-comparison .vc-product-image {
+    display: block !important;
+
+    width: 100% !important;
+    max-width: 270px !important;
+
+    aspect-ratio: 1 / 1;
+
+    height: auto !important;
+    object-fit: contain !important;
+
+    background: transparent !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+
+/* ========================================
+   06. FEATURES
+======================================== */
+
+.product-comparison .vc-features {
+    grid-area: features;
+
+    display: grid;
+    grid-template-rows: repeat(8, minmax(0, 1fr));
+
+    align-self: stretch;
+
+    min-width: 0;
+
+    margin: 0;
+    padding: 8px 0;
+}
+
+.product-comparison .vc-feature {
+    display: flex;
+    align-items: center;
+
+    gap: 10px;
+
+    min-height: 78px;
+    padding: 16px 0;
+
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+}
+
+.product-comparison .vc-product .vc-feature {
+    border-bottom-color: rgba(45,85,60,0.14);
+}
+
+.product-comparison .vc-feature:last-child {
+    border-bottom: none;
+}
+
+.product-comparison .vc-feature-text {
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: -0.35px;
+
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+
+/* ========================================
+   07. CHECK AND CROSS ICONS
+======================================== */
+
+.product-comparison .vc-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    width: 17px;
+    height: 17px;
+
+    border-radius: 50%;
+}
+
+.product-comparison .vc-cross {
+    background: var(--cross-bg);
+    color: var(--other-bg);
+}
+
+.product-comparison .vc-check {
+    background: var(--check-bg);
+    color: #D5F3DF;
+}
+
+.product-comparison .vc-icon svg {
+    display: block;
+
+    width: 10px;
+    height: 10px;
+
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+
+/* ========================================
+   08. SMALL DESKTOP
+======================================== */
+
+@media (max-width: 1400px) {
+
+    .product-comparison {
+        --card-gap: 32px;
+
+        padding: 40px 20px;
+    }
+
+    .product-comparison .vc-title {
+        font-size: 34px;
+    }
+
+    .product-comparison .vc-subtitle {
+        font-size: 15px;
+    }
+
+    .product-comparison .vc-card {
+        min-height: 420px;
+        padding: 18px;
+    }
+
+    .product-comparison .vc-feature-text {
+        font-size: 14px;
+    }
+
+    .product-comparison .vc-feature {
+        min-height: 70px;
+        padding: 14px 0;
+    }
+
+    .product-comparison .vc-product-name {
+        font-size: 19px;
+    }
+}
+
+
+/* ========================================
+   09. TABLET
+======================================== */
+
+@media (max-width: 1000px) {
+
+    .product-comparison {
+        --card-gap: 18px;
+    }
+
+    .product-comparison .vc-card {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "product"
+            "features";
+
+        padding: 0;
+    }
+
+    .product-comparison .vc-product-display {
+        flex-direction: row;
+        justify-content: space-between;
+
+        height: 110px;
+        padding: 12px 20px;
+
+        border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+
+    .product-comparison .vc-product .vc-product-display {
+        border-bottom-color: rgba(45,85,60,0.14);
+    }
+
+    .product-comparison .vc-product-name {
+        text-align: left;
+        margin: 0 !important;
+    }
+
+    .product-comparison .vc-product-image {
+        max-width: 125px !important;
+    }
+
+    .product-comparison .vc-features {
+        padding: 0;
+    }
+
+    .product-comparison .vc-feature {
+        padding: 18px;
+    }
+}
+
+
+/* ========================================
+   10. MOBILE
+======================================== */
+
+@media (max-width: 600px) {
+
+    .product-comparison {
+        --card-gap: 10px;
+        --card-radius: 6px;
+
+        padding: 36px 15px 28px;
+    }
+
+    .product-comparison .vc-header {
+        margin: 0 auto 65px;
+        padding: 0 4px;
+    }
+
+    .product-comparison .vc-title {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.15;
+        letter-spacing: -0.6px;
+
+        margin-bottom: 12px !important;
+    }
+
+    .product-comparison .vc-subtitle {
+        font-size: 12px;
+        line-height: 1.5;
+        letter-spacing: -0.15px;
+    }
+
+    .product-comparison .vc-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .product-comparison .vc-card {
+        display: grid;
+
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 62px 1fr;
+        grid-template-areas:
+            "product"
+            "features";
+
+        min-height: 0;
+        padding: 0;
+
+        overflow: visible;
+    }
+
+    /* PRODUCT HEADER */
+
+    .product-comparison .vc-product-display {
+        position: relative;
+
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+
+        height: 62px;
+
+        padding: 10px 11px;
+
+        border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+
+    .product-comparison .vc-product-name {
+        position: relative;
+        z-index: 2;
+
+        width: 46%;
+
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.3px;
+
+        text-align: left;
+    }
+
+    .product-comparison .vc-product .vc-product-name {
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .product-comparison .vc-product-image {
+        position: absolute;
+
+        right: 5px;
+        bottom: 8px;
+
+        width: 54% !important;
+        max-width: 90px !important;
+
+        aspect-ratio: 1 / 1;
+    }
+
+    /* FEATURES */
+
+    .product-comparison .vc-features {
+        grid-template-rows: repeat(8, minmax(112px, 1fr));
+        padding: 0;
+    }
+
+    .product-comparison .vc-feature {
+        display: flex;
+        flex-direction: column;
+
+        align-items: center;
+        justify-content: center;
+
+        gap: 8px;
+
+        min-height: 112px;
+
+        padding: 16px 12px;
+
+        text-align: center;
+    }
+
+    .product-comparison .vc-feature-text {
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1.4;
+        letter-spacing: -0.2px;
+
+        text-align: center;
+    }
+
+    .product-comparison .vc-icon {
+        width: 16px;
+        height: 16px;
+    }
+
+    .product-comparison .vc-icon svg {
+        width: 9px;
+        height: 9px;
+    }
+}
+
+@media (max-width: 350px) {
+
+    .product-comparison {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .product-comparison .vc-title {
+        font-size: 23px;
+    }
+
+    .product-comparison .vc-feature {
+        padding: 14px 8px;
+    }
+
+    .product-comparison .vc-feature-text {
+        font-size: 11px;
+    }
+}
+
+</style>
+
+
+
+
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;overflow:hidden;" aria-hidden="true">
+    <defs>
+
+        <symbol id="vc-cross-icon" viewBox="0 0 12 12">
+            <path d="M3 3L9 9M9 3L3 9" />
+        </symbol>
+
+        <symbol id="vc-check-icon" viewBox="0 0 12 12">
+            <path d="M2.5 6L5 8.5L9.5 3.5" />
+        </symbol>
+
+    </defs>
+</svg>
+
+
+
+
+<section class="product-comparison">
+
+    
+
+    <div class="vc-header">
+
+        <h2 class="vc-title"><span data-component-field="f1">Waarom kiezen voor Product™?</span></h2>
+
+        <p data-component-field="f2" class="vc-subtitle">
+            Ontdek hoe Veloma zich onderscheidt
+            van gewone vloeibare zeep.
+        </p>
+
+    </div>
+
+
+    <div class="vc-grid">
+
+
+        
+
+        <article class="vc-card vc-other">
+
+            <div class="vc-product-display">
+
+                <h3 data-component-field="f3" class="vc-product-name">
+                    Andere merken
+                </h3>
+
+                
+
+            </div>
+
+
+            <div class="vc-features"><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f4" class="vc-feature-text">Kenmerk 1</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f5" class="vc-feature-text">Kenmerk 2</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f6" class="vc-feature-text">Kenmerk 3</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f7" class="vc-feature-text">Kenmerk 4</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f8" class="vc-feature-text">Kenmerk 5</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f9" class="vc-feature-text">Kenmerk 6</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f10" class="vc-feature-text">Kenmerk 7</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-cross">
+                        <svg>
+                            <use href="#vc-cross-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-comparison-mirror="f11" class="vc-feature-text">Kenmerk 8</p>
+
+                </div></div>
+
+        </article>
+
+
+        
+
+        <article class="vc-card vc-product">
+
+            <div class="vc-product-display">
+
+                <h3 class="vc-product-name">Product™</h3>
+
+                <img data-comparison-product="" class="vc-product-image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Product™" loading="lazy">
+
+            </div>
+
+
+            <div class="vc-features"><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f4" class="vc-feature-text">Kenmerk 1</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f5" class="vc-feature-text">Kenmerk 2</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f6" class="vc-feature-text">Kenmerk 3</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f7" class="vc-feature-text">Kenmerk 4</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f8" class="vc-feature-text">Kenmerk 5</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f9" class="vc-feature-text">Kenmerk 6</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f10" class="vc-feature-text">Kenmerk 7</p>
+
+                </div><div class="vc-feature">
+
+                    <span class="vc-icon vc-check">
+                        <svg>
+                            <use href="#vc-check-icon" />
+                        </svg>
+                    </span>
+
+                    <p data-component-field="f11" class="vc-feature-text">Kenmerk 8</p>
+
+                </div></div>
+
+        </article>
+
+    </div>
+
+</section>
+</div>

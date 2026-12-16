@@ -329,7 +329,7 @@ export async function startTranslation(
     let ctx = await buildTranslationContext(id, paths, competitors),
       previous = await getTranslationState(id, paths);
     await ensureCompositionPlans(id, ctx, paths, task);
-    // Optional (VISUAL_PLANNER=1): adapt competitor sections into Library
+    // On by default (VISUAL_PLANNER=0 turns it off): adapt competitor sections into Library
     // components. Never replaces an existing plan; rejected plans are kept aside.
     if (plannerEnabled())
       await ensureVisualAdaptationPlan(paths.root, id, ctx as any, await loadTemplates(paths.root), task, () =>

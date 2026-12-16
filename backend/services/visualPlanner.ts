@@ -8,8 +8,11 @@ import type { PageCapture } from "./funnelCapture.js";
 import type { AdaptationOperation, VisualAdaptationPlan } from "./visualAdaptationPlan.js";
 import type { codexTask as CodexTask } from "./codexTask.js";
 
-/** Optional AI step. Off unless VISUAL_PLANNER=1 for the server process. */
-export const plannerEnabled = () => process.env.VISUAL_PLANNER === "1";
+/** AI step that puts competitor sections into our Library components (reviews,
+ *  FAQ, comparison table, image/title/text/button features…). On by default
+ *  since 2026-12-16 (user: copy the competitor, but in our template wherever we
+ *  have the component); VISUAL_PLANNER=0 turns it off. */
+export const plannerEnabled = () => process.env.VISUAL_PLANNER !== "0";
 /** Pages the planner adapts. Sales Page only by default: on the advertorial the
  *  narrative components flattened lists, paragraph spacing and comment rows
  *  (irritation-cream, 2026-12-15), while the code composition already keeps the
@@ -19,8 +22,11 @@ export const plannerPages = () =>
 
 const PAGES = ["advertorial", "content"] as const;
 type PlannerPage = (typeof PAGES)[number];
-/** Slots the composer already fills by code from the competitor's own sections. */
-const CODE_MANAGED = new Set(["feature-1", "feature-2", "feature-3", "feature-4", "hero-comment"]);
+/** Slots the composer fills by code. Feature cards are code-managed only when
+ *  the code actually filled them from native competitor sections; otherwise
+ *  (e.g. a competitor page in one custom-HTML block) the planner may use them. */
+const CODE_MANAGED = new Set(["hero-comment"]);
+const FEATURES = ["feature-1", "feature-2", "feature-3", "feature-4"];
 const MAX_BLOCKS = 20;
 
 export interface Candidate {
@@ -82,11 +88,21 @@ export function adaptationCandidates(composed: PageCapture, source: PageCapture)
   visit(desktop);
   const result: Candidate[] = [];
   for (const [index, e] of found.entries()) {
-    const ids = blockIds(e);
+    let ids = blockIds(e);
     let match: Element | null = null;
     // Same archive node in the mobile layout, when it holds the same blocks.
     const twinNode = mobile.querySelector(`[data-visual-node$="-${nodeId(e)}"]`);
-    if (twinNode && sameSet(blockIds(twinNode), ids)) match = twinNode;
+    const twinIds = twinNode ? blockIds(twinNode) : new Set<string>();
+    const shared = new Set([...ids].filter((id) => twinIds.has(id)));
+    if (twinNode && sameSet(twinIds, ids)) match = twinNode;
+    // Same node whose views differ only by blocks one of them does not show
+    // (a desktop-only button; a desktop table vs mobile cards). Only the blocks
+    // both views hold are offered, so a binding never misses in one view
+    // (safe-scissor sales page, 2026-12-16).
+    else if (twinNode && shared.size && shared.size * 2 >= Math.max(ids.size, twinIds.size)) {
+      match = twinNode;
+      ids = shared;
+    }
     else if (ids.size) {
       // Repeated CTA texts share a block id across sections: anchor on the
       // blocks that occur only once in the page.
@@ -103,6 +119,16 @@ export function adaptationCandidates(composed: PageCapture, source: PageCapture)
         while (lca && lca.parentElement && lca.parentElement !== mobile && sameSet(blockIds(lca.parentElement), ids))
           lca = lca.parentElement;
         if (lca && sameSet(blockIds(lca), ids)) match = lca;
+        else if (lca && lca !== mobile) {
+          // Different markup per view (desktop <table>, mobile cards) holding
+          // mostly the same texts: pair them on the blocks they share.
+          const other = blockIds(lca);
+          const common = new Set([...ids].filter((id) => other.has(id)));
+          if (common.size >= 3 && common.size * 2 >= Math.max(ids.size, other.size)) {
+            match = lca;
+            ids = common;
+          }
+        }
         while (match && !nodeId(match)) match = match.parentElement;
       }
     } else {
@@ -181,7 +207,8 @@ export async function recordApprovedAdaptation(root: string, projectPath: string
 
 /** Library components the planner may use, with each field's role learned
  *  from approved plans of earlier products. */
-export async function plannerCatalogue(root: string, templates: TemplateSet, page: PlannerPage) {
+export async function plannerCatalogue(root: string, templates: TemplateSet, page: PlannerPage, codeFilledFeatures = FEATURES.length) {
+  const codeManaged = new Set([...CODE_MANAGED, ...FEATURES.slice(0, codeFilledFeatures)]);
   const catalogue = templates.visual?.[page]?.components?.adaptationCatalogue || {};
   const learned: Record<string, Record<string, string>> = {};
   const examples: unknown[] = [];
@@ -202,7 +229,7 @@ export async function plannerCatalogue(root: string, templates: TemplateSet, pag
   }
   const components = [];
   for (const [name, component] of Object.entries(catalogue) as [string, any][]) {
-    if (CODE_MANAGED.has(name) || !component?.markup?.desktop) continue;
+    if (codeManaged.has(name) || !component?.markup?.desktop) continue;
     const d = parseHTML("<html><body>" + component.markup.desktop + "</body></html>").document;
     // Fields that need approved reference text cannot be filled from the competitor.
     if ([...d.querySelectorAll("*")].some((e) => [...e.attributes].some((a) => a.name.startsWith("data-component-text-"))))
@@ -407,7 +434,8 @@ export async function ensureVisualAdaptationPlan(
     const composed = ctx.pages.find((c) => c.page === page)?.capture;
     if (!source?.visualArchive || !composed) continue;
     const candidates = adaptationCandidates(composed, source);
-    const { components, examples } = await plannerCatalogue(root, templates, page);
+    const filled = (composed as any).visualContext?.desktop?.mappedFeatures?.length ?? FEATURES.length;
+    const { components, examples } = await plannerCatalogue(root, templates, page, page === "content" ? filled : FEATURES.length);
     if (!candidates.length || !components.length) {
       plan.pages[page] = { operations: [] };
       continue;

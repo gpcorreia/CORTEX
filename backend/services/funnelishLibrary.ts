@@ -254,11 +254,14 @@ export function buildComparison(lib: NonNullable<Library["comparison"]>, data: C
     });
     list.replaceChildren(...items);
   }
-  let html = document.body.innerHTML;
   // Number of rows, product-neutral class name and brand colours.
-  html = html.replace(/repeat\(5,/g, `repeat(${data.features.length},`).replace(/veloma-comparison/g, "product-comparison");
-  for (const [k, v] of Object.entries(comparisonColours(opts.brandColour))) html = html.replace(new RegExp(`${k}:\\s*#[0-9A-Fa-f]{3,8};`), `${k}: ${v};`);
-  const c = comparisonColours(opts.brandColour);
-  html = html.replace(/#101D14/g, c["--product-text"]).replace(/#D5F3DF/g, "#FFFFFF").replace(/rgba\(45,85,60,0\.14\)/g, `${c["--section-bg"]}24`);
-  return html;
+  return themeComparison(document.body.innerHTML.replace(/veloma-comparison/g, "product-comparison"), opts.brandColour, data.features.length);
+}
+
+/** Theme colours and row count of the comparison markup (Section 4 component and Section 5 block). */
+export function themeComparison(html: string, brandColour: string, rows: number) {
+  html = html.replace(/grid-template-rows:\s*repeat\(\d+,/g, `grid-template-rows: repeat(${rows},`);
+  for (const [k, v] of Object.entries(comparisonColours(brandColour))) html = html.replace(new RegExp(`${k}:\\s*#[0-9A-Fa-f]{3,8};`), `${k}: ${v};`);
+  const c = comparisonColours(brandColour);
+  return html.replace(/#101D14/g, c["--product-text"]).replace(/#D5F3DF/g, "#FFFFFF").replace(/rgba\(45,85,60,0\.14\)/g, `${c["--section-bg"]}24`);
 }
