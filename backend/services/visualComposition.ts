@@ -409,7 +409,26 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
         e,
         "Inactive alternative widget in this viewport (archive retained)",
       );
-  const sections = [...main.children].filter((e) => e.tagName !== "STYLE");
+  // Competitors often put the whole page inside one wrapper (e.g. a single
+  // Funnelish custom-HTML element holding every <section>). Descend through
+  // single-child wrappers so "the hero section" is the hero, not the page
+  // (safe-scissor, 2026-12-16: the whole sales page was excluded as "hero").
+  const meaningful = (e: Element) =>
+    !e.matches("style,script,link,meta,title,noscript") &&
+    (visibleText(e).trim().length > 0 ||
+      Boolean(e.querySelector("img,video,picture,svg,canvas")));
+  let root: Element = main;
+  for (;;) {
+    const kids = [...root.children].filter(meaningful);
+    if (kids.length !== 1 || !kids[0].children.length) break;
+    root = kids[0];
+  }
+  const sectionIn = (e: Element) => {
+    let n = e;
+    while (n.parentElement && n.parentElement !== root) n = n.parentElement;
+    return n.parentElement === root ? n : sectionOf(e);
+  };
+  const sections = [...root.children].filter((e) => e.tagName !== "STYLE");
   // Locate editorial start through actual headings/geometry, never competitor IDs.
   const largeHeading = bundle.snapshot.nodes
     .filter(
@@ -428,7 +447,7 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
     [...main.querySelectorAll("h2,.headline")].find(
       (e) => plain(e.textContent || "").length > 20,
     );
-  const headingSection = heading ? sectionOf(heading) : undefined;
+  const headingSection = heading ? sectionIn(heading) : undefined;
   const headingIndex = headingSection ? sections.indexOf(headingSection) : -1;
   if (headingIndex >= 0)
     for (const e of sections.slice(0, headingIndex))
@@ -455,7 +474,15 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
     ),
   ])
     exclude(e, "Navigation/footer/sticky supplied by the Library template");
-  const remaining = [...main.children].filter((e) => e.tagName !== "STYLE");
+  // Fixed bars of the competitor (sticky buy bar, cookie bars) carry its own
+  // name/CTA; our template has its own sticky CTA (safe-scissor, 2026-12-16).
+  if (page === "content")
+    for (const e of [...main.querySelectorAll("[data-visual-node]")]) {
+      const position = metrics.get(e.getAttribute("data-visual-node") || "")?.style.position;
+      if (position === "fixed" && visibleText(e).trim())
+        exclude(e, "Competitor fixed bar replaced by the Library sticky CTA");
+    }
+  const remaining = [...root.children].filter((e) => e.tagName !== "STYLE");
   for (const e of remaining) {
     const t = visibleText(e);
     if (
@@ -545,7 +572,13 @@ function fillHeroTrust(
       plain(b.source).length > 70,
   );
   // Without a real review the template's sample rating/count must not show.
-  if (!p.heroReviewHtml && !testimonial) return hideOptional(slot);
+  if (!p.heroReviewHtml && !testimonial) {
+    // The slot is a container-box: hiding its closest .element-wrapper hid the
+    // whole hero copy column (headline, USPs, price, CTA). Hide the slot only.
+    (slot as HTMLElement).style.display = "none";
+    slot.setAttribute("data-hidden-template-sample", "true");
+    return;
+  }
   const holder = d.createElement("div");
   holder.innerHTML = markup;
   const component = holder.firstElementChild!,
@@ -597,10 +630,28 @@ const priceText =
 /** Hero facts read from the competitor's own hero, in DOM order. Never invented. */
 export interface SourceHero {
   usps: TextBlock[];
+  /** Title + description pairs that share one list item in the source
+   *  (e.g. <li><strong>Built to last</strong> <span>Hardened steel tip.</span></li>):
+   *  one USP slot each, never one slot per fragment. */
+  uspGroups?: TextBlock[][];
   price?: TextBlock;
   cta?: TextBlock;
   caption?: TextBlock;
   discountPercent?: number;
+  /** A real customer comment from the competitor page, when none is quoted. */
+  review?: TextBlock;
+}
+/** "…with SafePro X." at the end of a heading, when that name is the source
+ *  brand (repeated elsewhere on the page). Our template already prints the
+ *  product name before the "|", so keeping it would repeat the brand. */
+export function promiseWithoutBrand(html: string, blocks: TextBlock[]) {
+  const match = html.match(
+    /(?:\s|&#160;|&nbsp;)+(?:with|met|mit|avec|con|com|med|z)(?:\s|&#160;|&nbsp;)+((?:<[^>]+>)*[A-Z][\w-]*(?:(?:\s|&#160;|&nbsp;)+[A-Z0-9][\w-]*){0,2}(?:<\/[^>]+>)*)[™®]?[.!]?\s*$/,
+  );
+  if (!match) return html;
+  const name = plain(match[1].replace(/&#160;|&nbsp;/g, " ")).trim();
+  const uses = blocks.filter((b) => plain(b.source.replace(/&#160;|&nbsp;/g, " ")).includes(name)).length;
+  return uses >= 3 ? html.slice(0, match.index) : html;
 }
 function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
   const element = (b: TextBlock) =>
@@ -616,13 +667,16 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
     .filter((x): x is { b: TextBlock; e: Element } => Boolean(x.e))
     .sort((x, y) => order.get(x.e)! - order.get(y.e)!);
   const isCta = (e: Element) =>
-    Boolean(e.closest('a.btn,a.btn-v2,button,[class*="btn" i],[role=button]'));
+    Boolean(e.closest('a.btn,a.btn-v2,button,[class*="btn" i],[role=button],a[class*="button" i],a[class*="cta" i]'));
   const headline = located.findIndex((x) => x.b.role === "headline");
   const ctaIndex = located.findIndex((x, i) => i > headline && isCta(x.e));
   const facts: SourceHero = { usps: [] };
+  const groups = new Map<Element, TextBlock[]>();
   for (const [i, { b, e }] of located.entries()) {
     const text = plain(b.source);
     if (i <= headline) continue;
+    // Captions of the hero video/photo (an expert's name) are not benefits.
+    if (e.closest("figure,figcaption")) continue;
     if (!facts.price && priceText.test(text)) {
       facts.price = b;
       const numbers = (text.match(/\d[\d.,]*/g) || []).map((n) =>
@@ -644,8 +698,26 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
       text.length >= 8 &&
       text.length <= 140 &&
       !isCta(e)
-    )
+    ) {
       facts.usps.push(b);
+      const item = e.closest("li");
+      if (item && region.contains(item)) {
+        const group = groups.get(item);
+        if (group) group.push(b);
+        else groups.set(item, [b]);
+      }
+    }
+  }
+  if ([...groups.values()].some((g) => g.length > 1)) {
+    const grouped = new Set([...groups.values()].flat());
+    const seen = new Set<TextBlock[]>();
+    facts.uspGroups = facts.usps.flatMap((b) => {
+      if (!grouped.has(b)) return [[b]];
+      const g = [...groups.values()].find((x) => x.includes(b))!;
+      if (seen.has(g)) return [];
+      seen.add(g);
+      return [g];
+    });
   }
   // A percentage the competitor states itself (e.g. on the CTA) wins over arithmetic.
   const stated = [facts.cta, facts.caption, ...located.map((x) => x.b)]
@@ -699,7 +771,20 @@ function fillHero(
     const [label, ...rest] = heading.split("|");
     const brandSlot = [...headline.querySelectorAll("strong")].find(e => /ProductName/i.test(e.textContent || ""));
     const promiseSlot = [...headline.querySelectorAll("span")].find(e => /Function\/Promise/i.test(e.textContent || ""));
-    if (brandSlot && promiseSlot && rest.length) {
+    // Only when the competitor title is a bare promise; a title that already
+    // reads "Brand | promise" keeps its own structure (Kalmera, Liviara).
+    const promiseFromSource = !p.heroHeading && Boolean(sourceHeading && brandSlot && promiseSlot) &&
+      !plain(sourceHeading!.source).includes("|");
+    if (promiseFromSource) {
+      // Keep the template's "Product™ | Promise" headline: our product name in
+      // its slot, the competitor's promise as the translatable part.
+      brandSlot!.textContent = p.productName;
+      for (const strong of [...headline.querySelectorAll("strong")])
+        if (/^\s*Product\s*$/.test(strong.textContent || "")) strong.textContent = " ";
+      sourceHeading!.source = promiseWithoutBrand(sourceHeading!.source, source.blocks);
+      promiseSlot!.innerHTML = sourceHeading!.source;
+      promiseSlot!.setAttribute("data-funnel-block", sourceHeading!.id);
+    } else if (brandSlot && promiseSlot && rest.length) {
       brandSlot.textContent = label.trim().replace(/[™®]$/, "");
       promiseSlot.textContent = rest.join("|").trim();
       for (const strong of [...headline.querySelectorAll("strong")]) {
@@ -713,7 +798,7 @@ function fillHero(
         "</strong> | " +
         esc(rest.join("|").trim())
       : esc(heading);
-    if (!p.heroHeading && sourceHeading) {
+    if (!p.heroHeading && sourceHeading && !promiseFromSource) {
       headline.innerHTML = sourceHeading.source;
       headline.setAttribute("data-funnel-block", sourceHeading.id);
     }
@@ -731,9 +816,21 @@ function fillHero(
     else {
       // The competitor's own hero USPs (between headline and CTA) come first;
       // ✔-prefixed lines elsewhere (e.g. a final offer box) are only a fallback.
+      const group = facts.uspGroups?.[i];
+      if (group && group.length > 1) {
+        e.replaceChildren();
+        group.forEach((part, index) => {
+          const piece = e.ownerDocument.createElement(index ? "span" : "strong");
+          fillFromBlock(piece, part);
+          if (index) e.append(e.ownerDocument.createTextNode(" "));
+          e.append(piece);
+        });
+        return;
+      }
+      if (facts.uspGroups && !group) return hideOptional(e);
       const b =
         facts.usps.length
-          ? facts.usps[i]
+          ? (facts.uspGroups ? group![0] : facts.usps[i])
           : source.blocks.filter(
               (b) => b.kind === "html" && b.role === "usp",
             )[i];
@@ -807,7 +904,7 @@ function fillHero(
       b.kind === "html" &&
       opensQuote(plain(b.source)) &&
       plain(b.source).length > 70,
-  );
+  ) || facts.review;
   const alreadyShown = sourceTestimonial && hero.ownerDocument.querySelector(
     `[data-component-field="review"][data-funnel-block="${sourceTestimonial.id}"]`,
   );
@@ -1466,13 +1563,24 @@ export async function composeVisualPages(
               };
               return area(b) - area(a);
             })[0];
-          const heroFacts =
+          const heroFacts: SourceHero =
             page === "content" ? sourceHeroFacts(heroRegion, discovered) : { usps: [] };
+          // No quoted testimonial: the first real customer comment from the
+          // competitor's testimonials/reviews section fills the hero comment.
+          if (page === "content")
+            heroFacts.review = discovered.find((b) => {
+              const t = plain(b.source);
+              const e = metadataDoc.querySelector(`[data-funnel-block="${b.id}"]`);
+              return b.kind === "html" && t.length > 70 && t.length < 420 && !heroRegion.contains(e) &&
+                Boolean(e?.closest('[class*="review" i],[class*="testimonial" i],[class*="social-proof" i]')) &&
+                !e?.closest("h1,h2,h3,table,a,button,details,[class*=faq i]");
+            });
           (context[view] as Record<string, unknown>).heroFacts = {
             usps: heroFacts.usps.map((b) => b.id),
             price: heroFacts.price?.id,
             cta: heroFacts.cta?.id,
             caption: heroFacts.caption?.id,
+            review: heroFacts.review?.id,
             discountPercent: heroFacts.discountPercent,
           };
           const workingSource = {

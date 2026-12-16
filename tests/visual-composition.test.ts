@@ -431,3 +431,18 @@ test("full archive composition preserves template pixels, nested CSS, responsive
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a bare competitor promise drops its own trailing brand before our 'Product™ |' headline", async () => {
+  const { promiseWithoutBrand } = await import("../backend/services/visualComposition.js");
+  const block = (id: string, source: string) => ({ id, source, kind: "html" as const, section: "x" });
+  const blocks = [block("b2", "Get SafePro X now"), block("b3", "Why SafePro X works"), block("b4", "SafePro X in the box")];
+  assert.equal(
+    promiseWithoutBrand("Escape your car in&#160;<em>6 seconds</em> with&#160;SafePro&#160;X.", blocks),
+    "Escape your car in&#160;<em>6 seconds</em>",
+  );
+  assert.equal(
+    promiseWithoutBrand("Sleep better with Melatonin.", blocks),
+    "Sleep better with Melatonin.",
+    "a word that is not the page's brand stays",
+  );
+});
