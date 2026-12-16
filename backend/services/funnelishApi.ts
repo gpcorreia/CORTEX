@@ -12,8 +12,8 @@ const EDITOR_ORIGIN = "https://editor.v2.funnelish.com";
 export interface FunnelishApi {
   get<T = any>(path: string): Promise<T>;
   post<T = any>(path: string, body: unknown): Promise<{ status: number; body: T }>;
-  /** Upload an image to the account's image library; returns its public URL. */
-  uploadImage(bytes: Buffer, name: string, contentType: string): Promise<string>;
+  /** Upload an image to the account's image library (optionally into a folder); returns its public URL. */
+  uploadImage(bytes: Buffer, name: string, contentType: string, folderId?: number): Promise<string>;
 }
 
 /** Read the bearer token from the app's own API traffic (in memory only). */
@@ -52,11 +52,11 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
       try { parsed = JSON.parse(text); } catch {}
       return { status: response.status, body: parsed };
     },
-    async uploadImage(bytes, name, contentType) {
+    async uploadImage(bytes, name, contentType, folderId = 0) {
       const form = new FormData();
       form.append("image", new Blob([new Uint8Array(bytes)], { type: contentType }), name);
       const { "Content-Type": _json, ...auth } = headers;
-      const response = await fetcher(FUNNELISH_API + "/images", { method: "POST", headers: auth, body: form });
+      const response = await fetcher(`${FUNNELISH_API}/images?folder_id=${folderId || 0}&funnel_id=0`, { method: "POST", headers: auth, body: form });
       const text = await response.text();
       let url = "";
       try { url = JSON.parse(text).url ?? ""; } catch {}
@@ -64,6 +64,24 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
       return url;
     },
   };
+}
+
+/**
+ * The image library folder named after the product (the account keeps one per product, e.g.
+ * "Veloma", "Liviara"); created when missing. Returns its id.
+ */
+export async function productImageFolder(api: FunnelishApi, name: string): Promise<number> {
+  const wanted = name.trim();
+  if (!wanted) return 0;
+  const find = async () =>
+    ((await api.get<{ id: number; name: string }[]>("/image-folders")) ?? []).find((f) => f.name.trim().toLowerCase() === wanted.toLowerCase());
+  const existing = await find();
+  if (existing) return existing.id;
+  const created = await api.post<{ id?: number }>("/image-folders", { name: wanted });
+  if (created.status >= 300) throw Error(`Funnelish: pasta de imagens "${wanted}" não criada (HTTP ${created.status}).`);
+  const id = created.body?.id ?? (await find())?.id;
+  if (!id) throw Error(`Funnelish: pasta de imagens "${wanted}" não encontrada depois de criada.`);
+  return id;
 }
 
 /** Editor config: Base64 of the GZIP of the editor JSON. */

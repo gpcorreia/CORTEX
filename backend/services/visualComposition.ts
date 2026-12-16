@@ -14,6 +14,7 @@ import type {
 } from "./templateComposition.js";
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
+import { ensureMarketFlags } from "./marketFlags.js";
 import {
   applyVisualAdaptation,
   type VisualAdaptationPlan,
@@ -1700,6 +1701,7 @@ export async function composeVisualPages(
                 workingSource.blocks,
                 p.productName,
                 { document: d, slots: components.adaptationSlots || {} },
+                await ensureMarketFlags(project, options.adaptation.locale),
               );
             for (const candidate of workingSource.blocks) {
               const marker =

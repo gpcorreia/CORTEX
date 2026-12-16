@@ -85,6 +85,8 @@ export async function applyVisualAdaptation(
   source: TextBlock[],
   productName: string,
   template?: { document: Document; slots: Record<string, string> },
+  /** Project paths of the market's flags, in card order (see marketFlags.ts). */
+  flags?: string[],
 ) {
   if (plan.productName && plan.productName !== productName)
     throw Error("O plano visual pertence a outro produto.");
@@ -234,11 +236,15 @@ export async function applyVisualAdaptation(
             e.setAttribute(a.value, value);
           }
         }
+      let flag = 0;
       for (const image of [
         ...replacement.querySelectorAll("img[data-component-image]"),
       ]) {
-        const value =
+        let value =
           approved?.images?.[image.getAttribute("data-component-image")!];
+        // Reviewer flags show the country we sell in (NL, BE, NL… for Dutch), not the competitor's.
+        if (value && image.hasAttribute("data-component-flag") && flags?.length)
+          value = flags[flag++ % flags.length];
         if (value) image.setAttribute("src", "project:" + value);
         // Competitor-bound components never show the Library's sample photos.
         else if (op.sourceFields) hideSample(image);

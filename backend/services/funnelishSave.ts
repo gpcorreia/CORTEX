@@ -7,7 +7,7 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { atomicWrite } from "./atomicWrite.js";
 import type { FunnelishSession } from "./funnelishBrowser.js";
-import { decodeConfig, encodeConfig, getPage, listFunnelPages, listSteps, type FunnelishApi } from "./funnelishApi.js";
+import { decodeConfig, encodeConfig, getPage, listFunnelPages, listSteps, productImageFolder, type FunnelishApi } from "./funnelishApi.js";
 import type { Library } from "./funnelishLibrary.js";
 import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
@@ -92,13 +92,14 @@ export function approvedAssets(projectPath: string, assets: Record<string, strin
   };
 }
 
-/** Upload every image the layout needs (cached by content hash in the record). */
+/** Upload every image the layout needs into the product's image folder (cached by folder and content hash in the record). */
 export async function uploadLayoutImages(
   api: FunnelishApi,
   layout: LayoutNode,
   fileOf: (url: string) => string | null,
   cache: Record<string, string>,
   log: (m: string) => void,
+  folderId = 0,
 ) {
   const map = new Map<string, string | null>();
   for (const src of layoutImages(layout)) {
@@ -114,12 +115,13 @@ export async function uploadLayoutImages(
     try {
       const bytes = await readFile(file);
       const hash = createHash("sha256").update(bytes).digest("hex");
-      if (!cache[hash]) {
+      const key = folderId ? `${folderId}:${hash}` : hash;
+      if (!cache[key]) {
         const ext = path.extname(file).toLowerCase() || ".png";
-        cache[hash] = await api.uploadImage(bytes, hash.slice(0, 16) + ext, contentType(file));
+        cache[key] = await api.uploadImage(bytes, hash.slice(0, 16) + ext, contentType(file), folderId);
         log(`Imagem enviada: ${path.basename(file)}`);
       }
-      map.set(src, cache[hash]);
+      map.set(src, cache[key]);
     } catch (error) {
       log(`Imagem não enviada (${path.basename(file)}): ${(error as Error).message}`);
       map.set(src, null);
@@ -412,6 +414,8 @@ export async function saveApprovedPages(
     };
   const { fileOf, resolve } = approvedAssets(target.projectPath, target.assets);
   const refs = await funnelPageRefs(api, target.funnelId);
+  const folderId = target.productName ? await productImageFolder(api, target.productName) : 0;
+  if (folderId) log(`Imagens na pasta "${target.productName}" da galeria do Funnelish.`);
   const layoutPage = await session.context.newPage();
   try {
     for (const ref of refs) {
@@ -430,7 +434,7 @@ export async function saveApprovedPages(
       await mkdir(dir, { recursive: true });
       log(`${ref.name}: a ler a versão aprovada.`);
       const layout = await extractPageLayout(layoutPage, html, resolve);
-      const asset = await uploadLayoutImages(api, layout.desktop, fileOf, record.assets, log);
+      const asset = await uploadLayoutImages(api, layout.desktop, fileOf, record.assets, log, folderId);
       await writeSaveRecord(recordFile, record);
       let sent: NativeConfig;
       let entry: SavedPage;
