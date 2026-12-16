@@ -1531,6 +1531,48 @@ export function compactVisualContext(
   };
 }
 
+/** Where the competitor has a video we show its GIF (converted with quality
+ *  profiles at download, tools/videos.ts; the Brand & Media edit wins), in the
+ *  video's own frame. A video without a GIF keeps its poster. */
+export function videosToGifs(
+  main: Element,
+  snapshot: Pick<VisualSnapshot, "occurrences" | "nodes">,
+  p: Pick<CompositionProduct, "assetOverrides" | "videoGifs">,
+) {
+  for (const video of [...main.querySelectorAll("video")]) {
+    const node = video.getAttribute("data-visual-node");
+    const occurrence = snapshot.occurrences.find(
+      (o) => o.node === node && o.kind === "video",
+    );
+    if (!occurrence?.url) continue;
+    const key = normalize(occurrence.url);
+    const gif =
+      p.assetOverrides?.[key] ||
+      p.assetOverrides?.[key.split("#")[0]] ||
+      p.videoGifs?.[key.split("#")[0]];
+    if (!gif) continue;
+    const metrics = snapshot.nodes.find((n) => n.id === node);
+    const image = main.ownerDocument.createElement("img");
+    for (const a of [...video.attributes])
+      if (["class", "style", "data-visual-node", "id"].includes(a.name) || a.name.startsWith("data-funnel-"))
+        image.setAttribute(a.name, a.value);
+    image.setAttribute("src", "project:" + gif);
+    image.setAttribute("alt", video.getAttribute("aria-label") || "");
+    const s = metrics?.style || {};
+    const frame = [
+      "display:block",
+      "width:100%",
+      "height:auto",
+      `object-fit:${s["object-fit"] && s["object-fit"] !== "fill" ? s["object-fit"] : "cover"}`,
+      s["border-radius"] && s["border-radius"] !== "0px" ? `border-radius:${s["border-radius"]}` : "",
+      metrics?.rect?.width && metrics.rect.height ? `aspect-ratio:${Math.round(metrics.rect.width)} / ${Math.round(metrics.rect.height)}` : "",
+      metrics?.rect?.width ? `max-width:${Math.round(metrics.rect.width)}px` : "",
+    ].filter(Boolean).join(";");
+    image.setAttribute("style", (image.getAttribute("style") || "") + ";" + frame);
+    image.setAttribute("data-competitor-video", occurrence.url);
+    video.replaceWith(image);
+  }
+}
 /** projects/<produto>-<locale> → "nl-NL". */
 const projectLocale = (project: string) => {
   const m = project.replace(/[\\/]+$/, "").match(/-([a-z]{2})-([a-z]{2})$/i);
@@ -1711,6 +1753,7 @@ export async function composeVisualPages(
               p.assetOverrides?.[normalize(occurrence.url)];
             if (override) image.setAttribute("src", "project:" + override);
           }
+          if (stage !== "source") videosToGifs(body.main, original.snapshot, p);
           const components = visual.components || {};
           if (components.navbarStyles?.[view]) {
             const style = d.createElement("style");

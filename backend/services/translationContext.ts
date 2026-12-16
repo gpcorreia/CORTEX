@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { readInputs, validateInputs } from "./inputs.js";
 import { getMediaJob, type JobPaths } from "./mediaJobs.js";
@@ -110,8 +111,11 @@ export async function buildTranslationContext(
   for(const selection of brand?.selection||[])if(selection.status==='completed'&&selection.output)for(const url of selection.sourceUrls||[]){assetOverrides[normalizeAssetUrl(url)]=selection.output;mappedSelection.add(selection.path);}
   for(const a of media.assets){const selected=brand?.selection.find(s=>s.hash===a.hash||s.hash===a.downloadedHash);if(selected?.status==='completed'&&selected.output)for(const u of [a.sourceUrl,...(a.sources??[]).map(s=>s.url)])assetOverrides[normalizeAssetUrl(u)]=selected.output;}
   for(const source of captured)if(source.capture.visualArchive){const archive=JSON.parse(await readFile(path.join(source.capture.visualArchive,'manifest.json'),'utf8'));for(const resource of archive.resources||[]){const selected=brand?.selection.find(s=>s.status==='completed'&&s.output&&(resource.sha256===s.hash||Boolean(s.sourceHash&&resource.sha256===s.sourceHash)));if(selected?.output){assetOverrides[normalizeAssetUrl(resource.url)]=selected.output;mappedSelection.add(selected.path);}}}
+  // Competitor videos were converted to GIF at download (tools/videos.ts): the page shows that GIF.
+  const videoGifs:Record<string,string>={};
+  for(const a of media.assets)if(a.format==='gif'&&a.downloadedOriginal&&existsSync(path.join(media.projectPath,a.original)))for(const u of [a.sourceUrl,...(a.sources??[]).map(s=>s.url)])if(u)videoGifs[normalizeAssetUrl(u).split('#')[0]]=a.original;
   let pages:ComposedPage[];
-  if(visualComposition){const cacheKey=sha(JSON.stringify({id,project:media.projectPath,sources:captured,scope,adaptation:visualAdaptation,templates:templates.fingerprint,product,sourceBrand:profile.sourceBrand,assetOverrides}));let compilation=visualCompilations.get(cacheKey);if(!compilation){compilation=composeVisualPages(captured,scope,templates,{...product,sourceBrand:profile.sourceBrand,assetOverrides},id,media.projectPath,{adaptation:visualAdaptation});visualCompilations.set(cacheKey,compilation);void compilation.catch(()=>visualCompilations.delete(cacheKey));if(visualCompilations.size>4)visualCompilations.delete(visualCompilations.keys().next().value!);}pages=await compilation;}
+  if(visualComposition){const cacheKey=sha(JSON.stringify({id,project:media.projectPath,sources:captured,scope,adaptation:visualAdaptation,templates:templates.fingerprint,product,sourceBrand:profile.sourceBrand,assetOverrides,videoGifs}));let compilation=visualCompilations.get(cacheKey);if(!compilation){compilation=composeVisualPages(captured,scope,templates,{...product,sourceBrand:profile.sourceBrand,assetOverrides,videoGifs},id,media.projectPath,{adaptation:visualAdaptation});visualCompilations.set(cacheKey,compilation);void compilation.catch(()=>visualCompilations.delete(cacheKey));if(visualCompilations.size>4)visualCompilations.delete(visualCompilations.keys().next().value!);}pages=await compilation;}
   else pages=composePages(captured,scope,templates,product,id,plans);
   const translationInstructions = await Promise.all([
     readFile(

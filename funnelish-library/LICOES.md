@@ -148,12 +148,23 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       mantém a 2.ª linha ("+ free test glass →"). A legenda é o primeiro texto curto
       depois do botão.
 
+12. **Vídeos do concorrente apareciam como caixas vazias ou imagens paradas.**
+    - **Decisão do utilizador:** onde o concorrente tem vídeo, mostramos GIF, com
+      qualidade.
+    - **Causa:** o download já convertia cada mp4 em GIF (`tools/videos.ts`: perfis de
+      720px/15fps até 360px/6fps, o primeiro que fique abaixo de 5 MB) e guardava-o em
+      `content/copy`. A composição, porém, só trocava `<img>`. O `<video>` chegava
+      sem endereço e mostrava só a pré-visualização (`poster`), ou nada quando o
+      concorrente não tinha `poster`.
+    - **Correção:** `videosToGifs` troca cada `<video>` pelo seu GIF:
+      - a versão editada no Brand & Media ganha; se não houver, usa a conversão do download;
+      - o GIF fica no enquadramento do vídeo original (proporção, recorte, cantos);
+      - nos cartões de comentários, o GIF entra no lugar da foto.
+    - **Exceção:** um vídeo cujo mp4 não foi descarregado fica com a pré-visualização
+      (no Knipora, o testemunho de Thomas M.).
+    - **Proteção:** `tests/video-gifs.test.ts`.
+
 **Ainda por decidir ou por fazer:**
-- Vídeos do concorrente: a captura guarda só a imagem de pré-visualização (`poster`).
-  - Vídeos sem `poster` ficam caixas vazias. No Knipora são os 2 vídeos de "Whatever
-    else is in your car…" (`videos.funnelish.com/…mp4` no original).
-  - Nenhuma etapa transforma vídeos em GIF nem os envia ao Funnelish. Falta decidir:
-    GIF gerado a partir do mp4, ou o próprio vídeo.
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
   confiança, porque o perfil do produto não as declara. Na secção de comentários copiada
   continuam visíveis.
