@@ -199,15 +199,18 @@ test("grid cards in custom code keep their desktop columns and stack on phones (
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const page = await browser.newPage();
-    const html = `<!doctype html><html><head><style>.card{display:grid;grid-template-columns:200px 400px;gap:20px}</style></head><body><div data-visual-layout="desktop">
+    const html = `<!doctype html><html><head><style>.card{display:grid;grid-template-columns:200px 400px;gap:20px;grid-template-areas:"media head" "media body"}.m{grid-area:media}.h{grid-area:head}.b{grid-area:body}</style></head><body><div data-visual-layout="desktop">
       <section class="section el-1" data-eid="1"><div class="section_row el-2" data-eid="2"><div class="row-column" style="width:100%">
-        <div class="element-wrapper" data-eid="31"><div class="el-31 custom"><div class="custom-inner"><div class="card"><div>img</div><div>text</div></div></div></div></div>
+        <div class="element-wrapper" data-eid="31"><div class="el-31 custom"><div class="custom-inner"><div class="card"><div class="h">head</div><div class="m">img</div><div class="b">text</div></div></div></div></div>
       </div></div></section></div></body></html>`;
     const { desktop } = await extractPageLayout(page, html);
     const custom = desktop.children[0].children[0].children[0].children[0];
     assert.equal(custom.kind, "custom");
     assert.match(custom.html!, /grid-template-columns:minmax\(0,200fr\) minmax\(0,400fr\)/, "desktop proportions kept");
-    assert.match(custom.html!, /@media \(max-width: 767px\)\{\.fl-stack\{grid-template-columns:minmax\(0,1fr\)!important\}\}/, "phones stack the cards");
+    // Named areas keep the photo beside the text (safe-scissor advertorial).
+    assert.match(custom.html!, /grid-template-areas:&quot;media head&quot; &quot;media body&quot;|grid-template-areas:"media head" "media body"/);
+    assert.match(custom.html!, /class="m" style="[^"]*grid-row:media;grid-column:media/);
+    assert.match(custom.html!, /@media \(max-width: 767px\)\{\.fl-stack\{grid-template-columns:minmax\(0,1fr\)!important;grid-template-areas:none!important\}\.fl-stack>\*\{grid-row:auto!important;grid-column:auto!important\}\}/, "phones stack the cards");
   } finally {
     await browser.close();
   }
