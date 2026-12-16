@@ -1,0 +1,527 @@
+// Section 5: turns the approved layout of a page (funnelishLayout.ts) into the native
+// Funnelish editor config, starting from the duplicated page's own config.
+// Pure functions only: no network, no browser. The editor later renders the html from
+// this same config when it saves, so html and config come from one composition.
+import { readFileSync } from "node:fs";
+import type { LayoutNode, LayoutStyle, Box4 } from "./funnelishLayout.js";
+
+type Json = any;
+export interface NativeConfig {
+  editor: { content: Json };
+  page: Json;
+  mode: string;
+  editor_version: string;
+  struct_version: string;
+  [k: string]: Json;
+}
+export interface ConvertOptions {
+  /** Funnelish URL for an approved image, or null when it cannot be made reachable. */
+  asset(src: string): string | null;
+  /** Override id generation (tests). */
+  newId?: () => number;
+}
+export interface ConvertReport {
+  kept: number;
+  patched: number;
+  created: number;
+  removed: number[];
+  hidden: number;
+  placeholders: string[];
+  fallbacks: string[];
+  warnings: string[];
+}
+
+const PROTOTYPES: Record<string, Json> = JSON.parse(
+  readFileSync(new URL("./funnelishPrototypes.json", import.meta.url), "utf8"),
+);
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+const state = (n: Json) => n.parent_states.default.states.default;
+const styleOf = (n: Json) => state(n).style;
+const COLS = ["one", "two", "three", "four", "five", "six"];
+
+export function walkConfig(node: Json, visit: (n: Json, parent: Json | null) => void, parent: Json | null = null) {
+  visit(node, parent);
+  for (const c of node.children ?? []) {
+    if (c && typeof c === "object" && c.id === undefined && Array.isArray(c.children)) {
+      for (const g of c.children) walkConfig(g, visit, node);
+    } else if (c && typeof c === "object") walkConfig(c, visit, node);
+  }
+}
+
+const box = (b?: Box4) => (b ? { top: b.top, left: b.left, right: b.right, bottom: b.bottom } : undefined);
+const sameBox = (a?: Box4, b?: Box4) => !!a && !!b && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+const visibleColour = (c?: string) => (c && c !== "transparent" ? c : null);
+
+function font(s: LayoutStyle, base: Json = {}) {
+  return {
+    ...base,
+    fontFamily: s.fontFamily || base.fontFamily || "",
+    fontSize: s.fontSize ?? base.fontSize,
+    color: s.color || base.color || null,
+    fontStyling: {
+      ...(base.fontStyling ?? {}),
+      bold: (s.fontWeight ?? 400) >= 600,
+      italic: s.fontStyle === "italic",
+    },
+    textAlign: s.textAlign === "start" ? "left" : s.textAlign === "end" ? "right" : s.textAlign || base.textAlign || "left",
+  };
+}
+
+/** Mobile overrides: only what differs from desktop, as the editor stores them. */
+function mobileOverrides(d: LayoutStyle, m: LayoutStyle | undefined, kind: string) {
+  const out: Json = {};
+  if (!m) return out;
+  if (/paragraph|headline|button|faq/.test(kind)) {
+    const f: Json = {};
+    if (m.fontSize && m.fontSize !== d.fontSize) f.fontSize = m.fontSize;
+    if (m.textAlign && m.textAlign !== d.textAlign) f.textAlign = m.textAlign === "start" ? "left" : m.textAlign;
+    if (m.color && m.color !== d.color) f.color = m.color;
+    out.font = f;
+    if (m.lineHeight && m.lineHeight !== d.lineHeight) out.lineHeight = { append: "x", placeholder: "normal", number: m.lineHeight, min: 0 };
+  }
+  if (!sameBox(d.padding, m.padding) && m.padding) out.padding = box(m.padding);
+  if (!sameBox(d.margin, m.margin) && m.margin) out.margin = box(m.margin);
+  if (kind === "container" && m.direction && m.direction !== d.direction) out.orientation = m.direction.startsWith("column") ? "column" : "row";
+  return out;
+}
+
+export function convertPage(target: NativeConfig, layout: LayoutNode, opts: ConvertOptions) {
+  const report: ConvertReport = { kept: 0, patched: 0, created: 0, removed: [], hidden: 0, placeholders: [], fallbacks: [], warnings: [] };
+  const work: NativeConfig = clone(target);
+  const original = new Map<string, Json>();
+  walkConfig(work.editor.content, (n) => {
+    if (n.id !== undefined && n.type) original.set(String(n.id), n);
+  });
+  const used = new Set<string>();
+  const ids = new Set([...original.keys()]);
+  const newId =
+    opts.newId ??
+    (() => {
+      let id: number;
+      do id = 100000 + Math.floor(Math.random() * 899999);
+      while (ids.has(String(id)));
+      ids.add(String(id));
+      return id;
+    });
+
+  const templateNode = (l: LayoutNode) => (!l.scope && l.eid && original.has(l.eid) && !used.has(l.eid) ? original.get(l.eid) : undefined);
+
+  const applyVisibility = (n: Json, l: LayoutNode, fromTemplate: boolean) => {
+    const st = styleOf(n);
+    st.desktop ??= {};
+    st.mobile ??= {};
+    let hideD: boolean, hideM: boolean;
+    if (fromTemplate) {
+      // Template visibility belongs to the template, except samples the composition hid.
+      hideD = hideM = !!l.sample;
+      if (!hideD) return;
+    } else {
+      hideD = !!l.style.desktop.hidden;
+      hideM = l.style.mobile ? !!l.style.mobile.hidden : hideD;
+    }
+    if (hideD) st.desktop.visible = false;
+    if (hideM) st.mobile.visible = false;
+    if (hideD || hideM) {
+      st.responsive = { ...(st.responsive ?? {}), visible: true };
+      report.hidden++;
+    }
+  };
+
+  const link = (l: LayoutNode, existing?: Json) => {
+    const href = l.originalHref || "";
+    if (!href || href === "#next-step" || /^\/api\/workflows\//.test(href) || /#next-step$/.test(href))
+      return existing ?? [{ url: "", target: "_blank", action: "next-step" }];
+    if (/^https?:\/\//i.test(href)) return [{ url: href, target: "_blank", action: "goto-url" }];
+    if (href.startsWith("#")) return [{ element: href, target: "", url: "", action: "goto-element" }];
+    return existing ?? [{ url: "", target: "_blank", action: "next-step" }];
+  };
+
+  // Images referenced inside approved HTML (paragraphs, custom code, buttons).
+  const html = (value: string | undefined) =>
+    (value ?? "").replace(ASSET_IN_HTML, (all, a?: string, b?: string) => {
+      const src = (a ?? b)!;
+      const url = imageUrl(src, "imagem no texto");
+      return url ? all.replace(src, url) : all;
+    });
+  const imageUrl = (src: string, what: string) => {
+    if (!src || src.startsWith("data:")) return "";
+    const url = opts.asset(src);
+    if (!url) report.placeholders.push(what + ": " + src);
+    return url ?? "";
+  };
+
+  // ---------- template nodes: keep the native node, update the approved fields ----------
+  const patchTemplate = (n: Json, l: LayoutNode) => {
+    used.add(String(n.id));
+    const st = styleOf(n);
+    let changed = false;
+    if ((n.type === "paragraph" || n.type === "headline") && l.html !== undefined && l.html !== n.content) {
+      n.content = html(l.html);
+      changed = true;
+    }
+    if (n.type === "image" && l.img) {
+      const url = imageUrl(l.img.src, "imagem " + n.id);
+      if (url && url !== st.desktop.image) {
+        st.desktop.image = url;
+        changed = true;
+      }
+      if (l.img.alt && l.img.alt !== st.desktop.alt) st.desktop.alt = l.img.alt;
+    }
+    if (n.type === "button" && l.text !== undefined && l.text !== st.desktop.content) {
+      st.desktop.content = l.text;
+      changed = true;
+    }
+    if (n.type === "button" && l.subtitle !== undefined && (st.desktop.subHeadline ?? "") !== l.subtitle) {
+      st.desktop.subHeadline = l.subtitle;
+      changed = true;
+    }
+    if (n.type === "faq" && l.open !== undefined && st.desktop.isActive?.booleanValue !== l.open) {
+      st.desktop.isActive = { booleanValue: l.open };
+      changed = true;
+    }
+    if (n.type === "buttonV2" && l.html !== undefined) {
+      const inner = html(l.html.replace(/^<div class="btn-headline">([\s\S]*)<\/div>$/, "$1"));
+      if (inner !== n.content) {
+        n.content = inner;
+        changed = true;
+      }
+    }
+    if ((n.type === "button" || n.type === "buttonV2") && visibleColour(l.style.desktop.backgroundColor) && l.style.desktop.backgroundColor !== st.desktop.backgroundColor) {
+      st.desktop.backgroundColor = l.style.desktop.backgroundColor;
+      changed = true;
+    }
+    if (n.type === "faq" && l.title !== undefined) {
+      if (l.title !== st.desktop.title) {
+        st.desktop.title = l.title;
+        changed = true;
+      }
+      const body = n.children?.[0];
+      if (body && l.html !== undefined && body.type === "paragraph" && body.content !== l.html) {
+        body.content = html(l.html);
+        changed = true;
+      }
+    }
+    if (n.type === "imageSlider" && l.slides?.length) {
+      const slides = n.content?.slides ?? [];
+      l.slides.forEach((src, i) => {
+        const url = imageUrl(src, "slide " + n.id);
+        if (!url) return;
+        if (slides[i]) {
+          if (slides[i].img !== url) (slides[i].img = url), (changed = true);
+        } else {
+          slides.push({ id: Date.now() + i, selected: true, headline: "", subHeadline: "", img: url });
+          changed = true;
+        }
+      });
+      if (slides.length > l.slides.length) {
+        slides.length = l.slides.length;
+        changed = true;
+      }
+      n.content = { ...(n.content ?? {}), slides };
+    }
+    if (n.type === "custom" && l.html !== undefined && typeof st.desktop.html === "string") {
+      // Custom code is kept: only its text is the approved copy (e.g. a stock bar label).
+      // Digits are left out: counters and progress bars animate at runtime.
+      const before = textOf(st.desktop.html).replace(/\d+/g, "#"), after = textOf(l.html).replace(/\d+/g, "#");
+      if (before && after && before !== after) report.warnings.push(`custom ${n.id}: texto difere do aprovado (mantido o código nativo)`);
+    }
+    applyVisibility(n, l, true);
+    if (changed) report.patched++;
+    else report.kept++;
+  };
+
+  // ---------- new native nodes from approved (competitor) content ----------
+  const fresh = (type: string, l: LayoutNode, parent: number) => {
+    const n = clone(PROTOTYPES[type]);
+    n.id = newId();
+    if ("parent" in n || type !== "section") n.parent = parent;
+    report.created++;
+    const st = styleOf(n);
+    const d = l.style.desktop;
+    if (d.margin && "margin" in st.desktop) st.desktop.margin = box(d.margin);
+    if (d.padding && "padding" in st.desktop) st.desktop.padding = box(d.padding);
+    const bg = visibleColour(d.backgroundColor);
+    if ("backgroundColor" in st.desktop || type === "section" || type === "container") st.desktop.backgroundColor = bg ?? (type === "section" ? "" : null);
+    if (d.radius && st.desktop.border?.radius) for (const k of ["topLeft", "topRight", "bottomRight", "bottomLeft"]) st.desktop.border.radius[k] = d.radius;
+    if (d.borderWidth && d.borderStyle && d.borderStyle !== "none" && st.desktop.border) Object.assign(st.desktop.border, { width: d.borderWidth, color: d.borderColor, style: d.borderStyle });
+    if (d.shadow && ("shadows" in st.desktop || type === "container")) {
+      const { x, y, blur, spread, color, inset } = d.shadow;
+      st.desktop.shadows = [{ angle: Math.round((Math.atan2(y, x) * 180) / Math.PI), distance: Math.round(Math.hypot(x, y)), blur, spread, color, type: inset ? "inset" : "" }];
+    }
+    if (d.backgroundImage) {
+      const url = imageUrl(d.backgroundImage, "fundo " + type);
+      if (url) st.desktop.backgroundImage = url;
+    }
+    st.mobile = { ...(st.mobile ?? {}), ...mobileOverrides(d, l.style.mobile, type) };
+    applyVisibility(n, l, false);
+    return n;
+  };
+
+  const text = (type: "paragraph" | "headline", l: LayoutNode, parent: number) => {
+    const n = fresh(type, l, parent);
+    const st = styleOf(n), d = l.style.desktop;
+    n.content = html(l.html);
+    st.desktop.font = font(d, st.desktop.font);
+    if (d.lineHeight) st.desktop.lineHeight = { append: "x", placeholder: "normal", number: d.lineHeight, min: 0 };
+    if (d.letterSpacing) st.desktop.letterSpacing = { append: "px", placeholder: "normal", number: d.letterSpacing };
+    return n;
+  };
+
+  const image = (l: LayoutNode, parent: number) => {
+    const n = fresh("image", l, parent);
+    const st = styleOf(n), d = l.style.desktop;
+    st.desktop.image = imageUrl(l.img?.src ?? "", "imagem nova");
+    st.desktop.alt = l.img?.alt ?? "";
+    const w = l.img?.width ?? 0, pw = d.slotWidth || d.parentWidth || d.width || 0;
+    // Keep the approved geometry: an explicit width when the image is narrower than its slot,
+    // and the height when the image cannot be shown (empty component with the same space).
+    // Narrower than its slot: a max width, so the image still shrinks on small screens.
+    st.desktop.size = { width: null, height: !st.desktop.image && l.img?.height ? l.img.height : null };
+    // Shown with other proportions than the file (object-fit): keep the approved box.
+    const nat = l.img?.naturalWidth && l.img.naturalHeight ? l.img.naturalWidth / l.img.naturalHeight : 0;
+    if (nat && w && l.img!.height && Math.abs(w / l.img!.height - nat) / nat > 0.15) {
+      st.desktop.size = { width: null, height: l.img!.height };
+      st.desktop.fitImage = l.img!.fit === "cover" ? "cover" : "contain";
+    }
+    if (w && pw && w < pw * 0.95) st.desktop.maxWidth = { append: "px", placeholder: "none", number: w };
+    const m = l.style.mobile;
+    const mw = m?.imgWidth ?? 0, mpw = m?.slotWidth || m?.parentWidth || m?.width || 0;
+    if (m && mw && mpw && mw < mpw * 0.95 && mw !== w) st.mobile.maxWidth = { append: "px", placeholder: "none", number: mw };
+    st.desktop.align = d.textAlign === "left" || d.justifyContent === "flex-start" ? "left" : d.textAlign === "right" ? "right" : "center";
+    if (l.originalHref) state(n).interaction = { onClick: link(l) };
+    return n;
+  };
+
+  const button = (l: LayoutNode, parent: number) => {
+    const type = l.kind === "buttonV2" ? "buttonV2" : "button";
+    const n = fresh(type, l, parent);
+    const st = styleOf(n), d = l.style.desktop;
+    if (type === "buttonV2") n.content = html(l.html).replace(/^<div class="btn-headline">([\s\S]*)<\/div>$/, "$1");
+    else {
+      st.desktop.content = l.text ?? "";
+      st.desktop.subHeadline = l.subtitle ?? "";
+    }
+    st.desktop.font = font(d, st.desktop.font);
+    if (d.lineHeight && st.desktop.lineHeight) st.desktop.lineHeight = { append: "x", placeholder: "normal", number: d.lineHeight, min: 0 };
+    const slot = d.slotWidth || d.parentWidth || 0;
+    const full = !!(d.width && slot && d.width >= slot * 0.95);
+    st.desktop.align = full ? "stretch" : "center";
+    if (type === "buttonV2" && !full && d.width) st.desktop.maxWidth = { append: "px", placeholder: "none", number: d.width };
+    state(n).interaction = { onClick: link(l) };
+    return n;
+  };
+
+  const element = (l: LayoutNode, parent: number): Json[] => {
+    const t = templateNode(l);
+    // Samples the composition hid inside approved content are not part of the page.
+    if (!t && l.sample) return [];
+    if (t) {
+      if (t.type === "container") return [containerFromTemplate(t, l)];
+      patchTemplate(t, l);
+      return [t];
+    }
+    switch (l.kind) {
+      case "headline":
+      case "paragraph":
+        return [text(l.kind, l, parent)];
+      case "image":
+        return [image(l, parent)];
+      case "button":
+      case "buttonV2":
+        return [button(l, parent)];
+      case "container":
+        return [container(l, parent)];
+      case "spacer": {
+        const n = fresh("spacer", l, parent), st = styleOf(n);
+        st.desktop.widthNumber = { number: l.style.desktop.borderWidth || 1 };
+        st.desktop.color = visibleColour(l.style.desktop.borderColor) ?? "#7E7E7E";
+        return [n];
+      }
+      case "faq": {
+        const n = fresh("faq", l, parent), st = styleOf(n);
+        st.desktop.title = l.title ?? "";
+        st.desktop.isActive = { booleanValue: !!l.open };
+        st.desktop.font = font(l.style.desktop, st.desktop.font);
+        const body = n.children[0];
+        body.id = newId();
+        body.parent = n.id;
+        body.content = html(l.html);
+        return [n];
+      }
+      case "imageSlider": {
+        const n = fresh("imageSlider", l, parent);
+        n.content = { slides: (l.slides ?? []).map((s, i) => ({ id: Date.now() + i, selected: true, headline: "", subHeadline: "", img: imageUrl(s, "slide novo") })).filter((s) => s.img) };
+        return [n];
+      }
+      case "custom":
+      case "unknown": {
+        if (!l.html) return [];
+        const n = fresh("custom", l, parent);
+        styleOf(n).desktop.html = sanitizeCustom(html(l.html));
+        if (l.kind === "unknown") report.fallbacks.push(`bloco sem tipo nativo convertido em código: ${(l.text ?? "").slice(0, 60)}`);
+        return [n];
+      }
+      case "native":
+        report.warnings.push(`componente nativo do concorrente ignorado (${l.eid}): só os do template são mantidos`);
+        return [];
+      case "section":
+      case "row":
+      case "scope":
+        // A competitor section nested inside a column becomes containers.
+        return nested(l, parent);
+      default:
+        return [];
+    }
+  };
+
+  const slotsFor = (widths: number[]) =>
+    widths.map((w, i) => ({ width: widths.length === 1 || !w ? "" : String(Math.round(w)), type: "%", ...(i === 0 ? { content: "1" } : { name: "", value: 30 }) }));
+
+  const container = (l: LayoutNode, parent: number) => {
+    const n = fresh("container", l, parent), st = styleOf(n), d = l.style.desktop;
+    const dom = l.children.filter((c) => c.kind === "box");
+    const order = l.visualOrder ?? dom.map((_, i) => i);
+    const boxes = order.map((i) => dom[i]);
+    const widths = boxes.length ? order.map((i) => l.widths?.[i] ?? 0) : [0];
+    const slots = slotsFor(widths);
+    st.desktop.children = clone(slots);
+    st.desktop.orientation = d.direction?.startsWith("column") ? "column" : "row";
+    st.desktop.align = d.alignItems === "center" ? "center" : d.alignItems === "flex-end" || d.alignItems === "end" ? "end" : "start";
+    st.desktop.font = font(d, st.desktop.font);
+    // Narrower than its slot (a card): max width, centred when the approved margins were equal.
+    const slot = d.slotWidth || 0;
+    if (d.width && slot && (d.maxWidth || d.width < slot * 0.9)) {
+      st.desktop.minMaxWidth = { min: null, max: d.maxWidth && d.maxWidth < slot ? d.maxWidth : d.width };
+      const m = st.desktop.margin;
+      if (m && Math.abs(m.left - m.right) <= 2 && m.left > 0) {
+        m.left = m.right = 0; // the parent box aligns it (align: center)
+      }
+    }
+    n.children = slots.map((s, i) => ({ ...s, children: boxes[i] ? flat(boxes[i].children, n.id) : [] }));
+    return n;
+  };
+
+  const containerFromTemplate = (t: Json, l: LayoutNode) => {
+    patchTemplate(t, l);
+    const boxes = l.children.filter((c) => c.kind === "box");
+    t.children = (t.children ?? []).map((slot: Json, i: number) => ({ ...slot, children: boxes[i] ? flat(boxes[i].children, t.id) : slot.children ?? [] }));
+    if (boxes.length > t.children.length) report.warnings.push(`container ${t.id}: ${boxes.length - t.children.length} caixas aprovadas sem lugar no template`);
+    return t;
+  };
+
+  const flat = (children: LayoutNode[], parent: number) => children.flatMap((c) => element(c, parent));
+
+  /** Section/row structure inside a column: rows become containers with one box per column. */
+  const nested = (l: LayoutNode, parent: number): Json[] => {
+    if (l.kind === "scope") return l.children.flatMap((c) => nested(c, parent));
+    if (l.kind === "section") {
+      const rows = l.children.flatMap((c) => nested(c, parent));
+      const bg = visibleColour(l.style.desktop.backgroundColor) || l.style.desktop.backgroundImage;
+      if (!bg && !l.style.desktop.hidden && !l.style.mobile?.hidden) return rows;
+      const wrap = fresh("container", l, parent);
+      styleOf(wrap).desktop.orientation = "column";
+      styleOf(wrap).desktop.children = slotsFor([0]);
+      wrap.children = [{ ...slotsFor([0])[0], children: rows.map((r) => ({ ...r, parent: wrap.id })) }];
+      return [wrap];
+    }
+    if (l.kind === "row") {
+      const cols = l.children.filter((c) => c.kind === "column");
+      const wrap = fresh("container", l, parent);
+      const st = styleOf(wrap);
+      const slots = slotsFor(cols.length > 1 ? (l.widths ?? []) : [0]);
+      st.desktop.children = clone(slots);
+      st.desktop.orientation = cols.length > 1 ? "row" : "column";
+      if (cols.length > 1) st.mobile = { ...(st.mobile ?? {}), orientation: "column" };
+      wrap.children = slots.map((s, i) => ({ ...s, children: cols[i] ? flat(cols[i].children, wrap.id) : [] }));
+      return [wrap];
+    }
+    return element(l, parent);
+  };
+
+  // ---------- page level: sections → rows → columns ----------
+  const section = (l: LayoutNode): Json => {
+    const t = templateNode(l);
+    const n = t ?? fresh("section", l, 0);
+    if (t) patchTemplate(t, l);
+    const rows = l.children.filter((c) => c.kind === "row");
+    n.children = rows.map((r) => row(r, n.id));
+    if (!t) {
+      // Row width cap of the section (native: half 600px, wide 850px, default 1170px).
+      const cap = Math.max(0, ...rows.map((r) => r.style.desktop.maxWidth || r.style.desktop.width || 0));
+      styleOf(n).desktop.width = cap && cap <= 620 ? "half" : cap && cap <= 870 ? "wide" : "full";
+    }
+    return n;
+  };
+  const row = (l: LayoutNode, parent: number): Json => {
+    const t = templateNode(l);
+    const n = t ?? fresh("row", l, parent);
+    const cols = l.children.filter((c) => c.kind === "column");
+    if (t) {
+      patchTemplate(t, l);
+      n.children = (t.children ?? []).map((col: Json, i: number) => ({ ...col, children: cols[i] ? flat(cols[i].children, n.id) : col.children ?? [] }));
+    } else {
+      const widths = l.widths?.length === cols.length ? l.widths : cols.map(() => 100 / cols.length);
+      const total = widths.reduce((a, b) => a + b, 0) || 100;
+      n.children = cols.map((c, i) => ({ width: Math.round((widths[i] / total) * 1000000) / 10000, children: flat(c.children, n.id) }));
+      styleOf(n).desktop.cols = COLS[cols.length - 1] ?? "one";
+      const max = l.style.desktop.maxWidth;
+      if (max && ![600, 850].includes(Math.round(max)) && max < 1170) styleOf(n).desktop.maxWidth = { append: "px", placeholder: "none", number: Math.round(max) };
+    }
+    return n;
+  };
+
+  const sections: Json[] = [];
+  for (const top of layout.children) {
+    if (top.kind === "section") sections.push(section(top));
+    else if (top.kind === "scope") for (const s of top.children) {
+      if (s.kind === "section") sections.push(section(s));
+      else report.warnings.push(`bloco fora de secção ignorado: ${s.kind}`);
+    }
+    else report.warnings.push(`bloco de topo ignorado: ${top.kind}`);
+  }
+
+  const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: sections } } };
+  const present = new Set<string>();
+  walkConfig(config.editor.content, (n) => n.id !== undefined && present.add(String(n.id)));
+  for (const id of original.keys()) if (!present.has(id)) report.removed.push(+id);
+  return { config: clone(config), report };
+}
+
+/** src="…" / url(…) pointing at an approved local asset inside HTML. */
+const ASSET_IN_HTML = /(?:src|href)=["']([^"']*\/translation\/assets\/[a-f0-9]{24})["']|url\(["']?([^"')]*\/translation\/assets\/[a-f0-9]{24})/g;
+
+export function textOf(html: string) {
+  return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function sanitizeCustom(html: string) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<(iframe|object|embed)[\s\S]*?(<\/\1>|\/?>)/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+}
+
+/** Every image source the converted page needs, for upload before conversion. */
+export function layoutImages(layout: LayoutNode) {
+  const out = new Set<string>();
+  const walk = (n: LayoutNode) => {
+    if (n.img?.src) out.add(n.img.src);
+    for (const s of n.slides ?? []) out.add(s);
+    if (n.style.desktop.backgroundImage) out.add(n.style.desktop.backgroundImage);
+    for (const m of (n.html ?? "").matchAll(ASSET_IN_HTML)) out.add(m[1] ?? m[2]);
+    n.children.forEach(walk);
+  };
+  walk(layout);
+  return [...out];
+}
+
+/** Plain text of every text component, in order: used to compare the approved page with what Funnelish renders. */
+export function configTexts(config: NativeConfig) {
+  const out: string[] = [];
+  walkConfig(config.editor.content, (n) => {
+    const st = n.parent_states?.default?.states?.default?.style?.desktop;
+    if ((n.type === "paragraph" || n.type === "headline" || n.type === "buttonV2") && typeof n.content === "string") out.push(textOf(n.content));
+    if (n.type === "button" && st?.content) out.push(textOf(st.content));
+  });
+  return out.filter(Boolean);
+}

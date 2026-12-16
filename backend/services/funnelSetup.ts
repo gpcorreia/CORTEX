@@ -3,7 +3,9 @@ import path from "node:path";
 import { atomicWrite } from "./atomicWrite.js";
 import { readInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
-import { readApprovedTranslation } from "./siteTranslation.js";
+import { readApprovedTranslation, getTranslationState } from "./siteTranslation.js";
+import { captureToken, funnelishApi } from "./funnelishApi.js";
+import { readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
 import {
@@ -13,7 +15,9 @@ import {
 
 /**
  * Section 5 · Funnels. Starts by itself when the site (section 4: built and
- * translated by the prompt) is approved: duplicate the template funnel, set domain/path, clean step paths.
+ * translated by the prompt) is approved: duplicate the template funnel, set domain/path, clean step paths,
+ * then save the six approved pages as native editable pages (editor revisions, never published)
+ * and verify them in the editor and the preview. Section 5 completes only when every page is verified.
  * One Funnelish job at a time (shared browser profile), no automatic retries.
  * The only human step is the Funnelish login when the session expires.
  */
@@ -24,6 +28,8 @@ export interface FunnelSetupState {
   message: string;
   target: { name: string; path: string } | null;
   funnel: FunnelRecord | null;
+  /** Pages saved into Funnelish (funil/funnelish-save.json). */
+  saved?: { completedAt: string | null; pages: { name: string; revision: string | null; ok: boolean; editorUrl: string; previewUrl: string | null }[] } | null;
   logDir: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -38,6 +44,8 @@ export interface FunnelSetupDeps {
   cleanSteps: typeof cleanStepPaths;
   /** Wait for the user to finish logging in (visible window). */
   waitForLogin: (session: FunnelishSession, timeoutMs: number) => Promise<boolean>;
+  /** Save the approved pages into the funnel and verify them. */
+  savePages: (session: FunnelishSession, input: { productId: string; projectPath: string; funnelId: number; paths: JobPaths; logDir: string; log: (m: string) => void }) => Promise<SaveRecord>;
   /** Project folder and funnel name/path for the product (section 4 must be approved). */
   target: (id: string, paths: JobPaths) => Promise<{ projectPath: string; target: { name: string; path: string } }>;
 }
@@ -62,7 +70,19 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
     return false;
   },
   target: (id, paths) => productTarget(id, paths),
+  savePages: async (session, { productId, projectPath, funnelId, paths, logDir, log }) => {
+    const approved = await readApprovedTranslation(productId, paths);
+    const translation = await getTranslationState(productId, paths);
+    const api = funnelishApi(await captureToken(session));
+    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {} }, logDir, log);
+  },
 };
+
+const savedSummary = (record: SaveRecord | null): FunnelSetupState["saved"] =>
+  record && {
+    completedAt: record.completedAt,
+    pages: Object.values(record.pages).map((p) => ({ name: p.name, revision: p.revision, ok: !!p.verification?.ok, editorUrl: p.editorUrl, previewUrl: p.previewUrl })),
+  };
 
 const stateFile = (id: string, paths: JobPaths) => path.join(paths.root, "data/funnels", id + ".json");
 const active = new Set<string>();
@@ -119,9 +139,10 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
     finishedAt: null,
     updatedAt: "",
   };
-  if (record?.configuredAt && record.stepsCleanedAt) {
-    // Already done (e.g. by the script): nothing to open in Funnelish.
-    Object.assign(state, { status: "completed", finishedAt: state.startedAt, message: `Funil "${record.name}" pronto em ${record.url} (${record.steps?.length ?? 0} páginas). Falta enviar o HTML (Save).` });
+  const saved = await readSaveRecord(projectPath);
+  if (record?.configuredAt && record.stepsCleanedAt && saved?.completedAt && saved.funnelId === +record.funnelId) {
+    // Already done: nothing to open in Funnelish.
+    Object.assign(state, { status: "completed", finishedAt: state.startedAt, saved: savedSummary(saved), message: doneMessage(record) });
     await save(state, paths);
     return state;
   }
@@ -130,6 +151,9 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
   void enqueue(() => runFunnelSetup(state, projectPath, paths, deps)).finally(() => active.delete(id));
   return state;
 }
+
+const doneMessage = (funnel: FunnelRecord) =>
+  `Funil "${funnel.name}" em ${funnel.url}: páginas aprovadas gravadas e verificadas no Funnelish (por publicar).`;
 
 async function runFunnelSetup(state: FunnelSetupState, projectPath: string, paths: JobPaths, deps: FunnelSetupDeps) {
   const event = (kind: "started" | "progress" | "completed" | "failed", message: string) =>
@@ -168,9 +192,29 @@ async function runFunnelSetup(state: FunnelSetupState, projectPath: string, path
       await saveFunnelRecord(projectPath, funnel);
     }
     state.funnel = funnel;
-    state.status = "completed";
+    state.message = "A gravar as páginas aprovadas no Funnelish (Save) e a verificá-las…";
+    await save(state, paths);
+    await event("progress", state.message);
+    const record = await deps.savePages(session, {
+      productId: state.productId, projectPath, funnelId: +funnel.funnelId, paths, logDir: state.logDir,
+      log: (m) => {
+        state.message = m;
+        void save(state, paths).catch(() => undefined);
+        void event("progress", m);
+      },
+    });
+    state.saved = savedSummary(record);
     state.finishedAt = new Date().toISOString();
-    state.message = `Funil "${funnel.name}" pronto em ${funnel.url} (${funnel.steps?.length ?? 0} páginas). Falta enviar o HTML (Save).`;
+    if (!record.completedAt) {
+      const bad = Object.values(record.pages).filter((p) => !p.verification?.ok).map((p) => p.name);
+      state.status = "failed";
+      state.message = `Páginas gravadas, mas a verificação encontrou diferenças em: ${bad.join(", ")}. Vê funil/funnelish-save.json e as capturas; usa Retomar depois de rever.`;
+      await save(state, paths);
+      await event("failed", state.message);
+      return;
+    }
+    state.status = "completed";
+    state.message = doneMessage(funnel);
     await save(state, paths);
     await event("completed", state.message);
   } catch (error) {

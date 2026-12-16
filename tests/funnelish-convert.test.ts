@@ -1,0 +1,184 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
+import { chromium } from "playwright";
+import { decodeConfig, encodeConfig } from "../backend/services/funnelishApi.js";
+import { convertPage, configTexts, layoutImages, walkConfig, type NativeConfig } from "../backend/services/funnelishConvert.js";
+import { extractPageLayout, type LayoutNode, type LayoutStyle } from "../backend/services/funnelishLayout.js";
+
+const st = (n: any) => n.parent_states.default.states.default;
+const node = (type: string, id: number, extra: any = {}, desktop: any = {}) => ({
+  id, type, parent: 0, content: "", selected: false, cssClasses: [],
+  parent_states: { default: { states: { default: { data: { cssId: "" }, style: { responsive: {}, mobile: {}, tablet: {}, desktop } } } } },
+  ...extra,
+});
+function target(): NativeConfig {
+  const para = node("paragraph", 11, { content: "<p>Template text</p>" }, { font: { fontSize: 18 } });
+  const img = node("image", 12, {}, { image: "https://img.funnelish.com/1/old.webp", size: { width: null, height: null } });
+  const btn = node("button", 13, {}, { content: "Buy", subHeadline: "Ends tonight", backgroundColor: "#353535" });
+  st(btn).interaction = { onClick: [{ url: "", target: "_blank", action: "next-step" }] };
+  const placeholder = node("paragraph", 14, { content: "<p>Comment placeholder</p>" });
+  const sample = node("paragraph", 15, { content: "<p>Long Testimonial sample</p>" });
+  const row = node("row", 2, { children: [{ width: 75, children: [para, img, placeholder] }, { width: 25, children: [btn, sample] }] }, { cols: "two" });
+  const section = node("section", 1, { children: [row] }, { width: "full" });
+  delete (section as any).parent;
+  return { editor: { content: { id: "root", children: [section] } }, page: { style: { desktop: { backgroundColor: "#fff" } } }, mode: "funnel_page", editor_version: "2.0", struct_version: "responsive" };
+}
+const style = (s: Partial<LayoutStyle> = {}): { desktop: LayoutStyle; mobile: LayoutStyle } => ({
+  desktop: { fontSize: 18, fontFamily: "Poppins", color: "#303030", textAlign: "left", padding: { top: 0, right: 0, bottom: 0, left: 0 }, margin: { top: 0, right: 0, bottom: 0, left: 0 }, width: 800, slotWidth: 800, ...s },
+  mobile: { fontSize: 16, fontFamily: "Poppins", color: "#303030", textAlign: "left", padding: { top: 0, right: 0, bottom: 0, left: 0 }, margin: { top: 0, right: 0, bottom: 0, left: 0 }, width: 370, slotWidth: 370, ...s, fontSize: 16 },
+});
+const L = (kind: LayoutNode["kind"], extra: Partial<LayoutNode> = {}): LayoutNode => ({ kind, style: style(), children: [], ...extra });
+const ASSET = "/api/workflows/aaaaaaaaaaaaaaaaaaaaaaaa/translation/assets/";
+
+function layout(): LayoutNode {
+  const scope = "source-advertorial-desktop";
+  const competitorRow = L("row", {
+    scope, eid: "11", // collides with a template id on purpose
+    widths: [40, 60],
+    style: style({ maxWidth: 850 }),
+    children: [
+      L("column", { scope, children: [L("image", { scope, eid: "901", img: { src: ASSET + "b".repeat(24), alt: "", width: 300, height: 200, naturalWidth: 300, naturalHeight: 200 }, originalHref: "#next-step", style: style({ slotWidth: 320 }) })] }),
+      L("column", { scope, children: [
+        L("headline", { scope, eid: "902", html: "<h2>Approved headline</h2>", text: "Approved headline", style: style({ fontSize: 26, fontWeight: 700 }) }),
+        L("container", { scope, eid: "903", widths: [50, 50], visualOrder: [1, 0], style: style({ direction: "row" }), children: [
+          L("box", { scope, children: [L("paragraph", { scope, eid: "904", html: `<p>Second in DOM <img src="${ASSET + "c".repeat(24)}"></p>`, text: "Second in DOM" })] }),
+          L("box", { scope, children: [L("image", { scope, eid: "905", img: { src: ASSET + "d".repeat(24), alt: "icon", width: 119, height: 24, naturalWidth: 50, naturalHeight: 50, fit: "contain" } })] }),
+        ] }),
+        L("buttonV2", { scope, eid: "906", html: '<div class="btn-headline"><p>Shop now</p></div>', text: "Shop now", originalHref: "https://example.com/x", style: style({ width: 800, slotWidth: 800 }) }),
+        L("paragraph", { scope, eid: "907", sample: true, html: "<p>hidden sample</p>", text: "hidden sample" }),
+        L("image", { scope, eid: "908", img: { src: ASSET + "e".repeat(24), alt: "", width: 400, height: 300 } }),
+      ] }),
+    ],
+  });
+  return L("root", { children: [L("section", { eid: "1", children: [L("row", { eid: "2", widths: [75, 25], children: [
+    L("column", { children: [
+      L("paragraph", { eid: "11", html: "<p>Approved intro</p>", text: "Approved intro" }),
+      L("image", { eid: "12", img: { src: ASSET + "a".repeat(24), alt: "hero", width: 800, height: 500 } }),
+      L("scope", { scope, children: [L("section", { scope, eid: "900", style: style({ backgroundColor: "#f5f5f5" }), children: [competitorRow] })] }),
+    ] }),
+    L("column", { children: [
+      L("button", { eid: "13", text: "Bestel nu", subtitle: "", style: style({ backgroundColor: "#173551" }) }),
+      L("paragraph", { eid: "15", sample: true, html: "<p>Long Testimonial sample</p>", text: "Long Testimonial sample" }),
+    ] }),
+  ] })] })] });
+}
+const assetMap = (src: string) => (src.endsWith("e".repeat(24)) ? null : "https://images.funnelish.com/113091/0/" + src.slice(-6) + ".webp");
+
+test("config compression is base64 of gzip of the editor JSON, both ways", () => {
+  const config = target();
+  const encoded = encodeConfig(config);
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(encoded, "base64")).toString("utf8")), config);
+  assert.deepEqual(decodeConfig(encoded), config);
+});
+
+test("template nodes keep their native structure and take the approved fields", () => {
+  const before = target();
+  const { config, report } = convertPage(before, layout(), { asset: assetMap });
+  const byId = new Map<string, any>();
+  walkConfig(config.editor.content, (n) => n.id !== undefined && n.type && byId.set(String(n.id), n));
+  assert.equal(byId.get("11").content, "<p>Approved intro</p>");
+  assert.equal(st(byId.get("12")).style.desktop.image, "https://images.funnelish.com/113091/0/aaaaaa.webp");
+  const btn = st(byId.get("13"));
+  assert.equal(btn.style.desktop.content, "Bestel nu");
+  assert.equal(btn.style.desktop.subHeadline, "");
+  assert.equal(btn.style.desktop.backgroundColor, "#173551");
+  assert.deepEqual(btn.interaction.onClick, [{ url: "", target: "_blank", action: "next-step" }], "native action kept");
+  assert.equal(st(byId.get("15")).style.desktop.visible, false, "sample hidden by the composition stays hidden");
+  assert.ok(!byId.has("14"), "template placeholder replaced by approved content is removed");
+  assert.deepEqual(report.removed, [14]);
+  assert.equal(config.page.style.desktop.backgroundColor, "#fff", "page settings preserved");
+  assert.equal(st(before.editor.content.children[0].children[0].children[0].children[0]).style.desktop.font.fontSize, 18, "input not mutated");
+  assert.equal((before.editor.content.children[0].children[0].children[0].children[0] as any).content, "<p>Template text</p>");
+});
+
+test("approved competitor content becomes native, editable components", () => {
+  const { config, report } = convertPage(target(), layout(), { asset: assetMap });
+  const all: any[] = [];
+  const ids = new Set<string>();
+  walkConfig(config.editor.content, (n) => {
+    if (n.id === undefined || !n.type) return;
+    assert.ok(!ids.has(String(n.id)), "unique id " + n.id);
+    ids.add(String(n.id));
+    all.push(n);
+  });
+  const col = config.editor.content.children[0].children[0].children[0].children;
+  const wrap = col[2];
+  assert.equal(wrap.type, "container", "competitor section inside a column becomes a container");
+  assert.equal(st(wrap).style.desktop.backgroundColor, "#f5f5f5");
+  const rowC = wrap.children[0].children[0];
+  assert.equal(rowC.type, "container");
+  assert.deepEqual(rowC.children.map((s: any) => s.width), ["40", "60"]);
+  assert.equal(st(rowC).style.mobile.orientation, "column");
+  assert.notEqual(String(rowC.id), "11", "colliding competitor ids get fresh ids");
+  const [left, right] = rowC.children.map((s: any) => s.children);
+  assert.equal(left[0].type, "image");
+  assert.deepEqual(st(left[0]).interaction.onClick, [{ url: "", target: "_blank", action: "next-step" }]);
+  assert.equal(right[0].type, "headline");
+  assert.equal(right[0].content, "<h2>Approved headline</h2>");
+  assert.equal(st(right[0]).style.desktop.font.fontStyling.bold, true);
+  assert.equal(st(right[0]).style.mobile.font.fontSize, 16);
+  const inner = right[1];
+  assert.equal(inner.children[0].children[0].type, "image", "visual order applied to new containers");
+  const icon = st(inner.children[0].children[0]).style.desktop;
+  assert.deepEqual(icon.size, { width: null, height: 24 });
+  assert.equal(icon.fitImage, "contain");
+  assert.match(inner.children[1].children[0].content, /https:\/\/images\.funnelish\.com\/113091\/0\/cccccc\.webp/, "assets inside HTML are rewritten");
+  assert.equal(right[2].type, "buttonV2");
+  assert.equal(right[2].content, "<p>Shop now</p>");
+  assert.deepEqual(st(right[2]).interaction.onClick, [{ url: "https://example.com/x", target: "_blank", action: "goto-url" }]);
+  assert.equal(st(right[2]).style.desktop.align, "stretch");
+  assert.ok(!all.some((n) => /hidden sample/.test(n.content ?? "")), "hidden samples are not created");
+  const placeholder = right[3];
+  assert.equal(st(placeholder).style.desktop.image, "", "unreachable image: empty component");
+  assert.equal(st(placeholder).style.desktop.size.height, 300, "with the approved geometry");
+  assert.equal(report.placeholders.length, 1);
+  assert.ok(report.created >= 8);
+});
+
+test("html and config come from one composition: every approved text is in the config", () => {
+  const l = layout();
+  const { config } = convertPage(target(), l, { asset: assetMap });
+  const texts = configTexts(config).join(" | ");
+  const want: string[] = [];
+  const walk = (n: LayoutNode) => {
+    if (n.text && !n.sample && ["paragraph", "headline", "button", "buttonV2"].includes(n.kind)) want.push(n.text);
+    n.children.forEach(walk);
+  };
+  walk(l);
+  for (const t of want) assert.ok(texts.includes(t), "texto em falta: " + t);
+  assert.equal(layoutImages(l).length, 5);
+});
+
+test("approved page markup is read with its computed look (browser)", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    const html = `<!doctype html><html><head><style>
+      [data-visual-layout="mobile"]{display:none}@media(max-width:767px){[data-visual-layout="desktop"]{display:none}[data-visual-layout="mobile"]{display:block}}
+      .el-21 h2{font-size:26px!important}.cbox-2{order:2}.cbox-1{order:1}
+    </style></head><body>${["desktop", "mobile"].map((v) => `<div data-visual-layout="${v}">
+      <section class="section el-1" data-eid="1"><div class="section_row el-2" data-eid="2"><div class="row-column" style="width:100%">
+        <div class="element-wrapper" data-eid="21"><div class="el-21"><div class="headline"><div class="headline-inner"><h2 style="font-size:35px">Titel</h2></div></div></div></div>
+        <div class="element-wrapper" data-eid="22"><div class="el-22"><div class="paragraph"><div class="paragraph-inner"><p><strong style="font-weight:400">Gewoon</strong> en <strong>vet</strong></p></div></div></div></div>
+        <div class="element-wrapper" data-eid="23"><div class="container-wrapper"><div class="container el-23" style="display:flex">
+          <div class="container-box cbox-2" style="width:50%"><div class="element-wrapper" data-eid="24"><div class="el-24 img"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" data-src="/x/a.png"></div></div></div>
+          <div class="container-box cbox-1" style="width:50%"><div class="element-wrapper" data-eid="25" data-hidden-template-sample="true" style="display:none"><div class="el-25"><div class="paragraph"><div class="paragraph-inner"><p>Sample</p></div></div></div></div></div>
+        </div></div></div>
+      </div></div></section></div>`).join("")}</body></html>`;
+    const { desktop } = await extractPageLayout(page, html);
+    const col = desktop.children[0].children[0].children[0];
+    const [h, p, c] = col.children;
+    assert.equal(h.kind, "headline");
+    assert.match(h.html!, /font-size: 26px/, "inline size pinned to the approved (computed) value");
+    assert.equal(h.style.desktop.fontSize, 26);
+    assert.equal(p.html, "<p>Gewoon en <strong>vet</strong></p>", "bold tags that are not bold are unwrapped");
+    assert.equal(c.kind, "container");
+    assert.deepEqual(c.visualOrder, [1, 0]);
+    assert.equal(c.children[0].children[0].img?.src, "/x/a.png", "lazy image source");
+    assert.equal(c.children[1].children[0].sample, true);
+    assert.ok(h.style.mobile, "mobile styles merged");
+  } finally {
+    await browser.close();
+  }
+});

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startFunnelSetup, getFunnelSetup, loginFunnelish, funnelSetupIdle, type FunnelSetupDeps } from "../backend/services/funnelSetup.js";
@@ -13,7 +13,7 @@ async function setup() {
   await mkdir(projectPath, { recursive: true });
   const paths = { root, inputsDir: path.join(root, "data/inputs"), projectsDir: path.join(root, "projects"), stateDir: path.join(root, "data/workflows") } as any;
   const calls: string[] = [];
-  let loggedIn = true, fail = false;
+  let loggedIn = true, fail = false, verified = true;
   const session = { page: { screenshot: async () => undefined } } as any;
   const deps: FunnelSetupDeps = {
     open: async () => { calls.push("open"); return session; },
@@ -27,8 +27,19 @@ async function setup() {
     },
     cleanSteps: async () => { calls.push("clean"); return [{ id: "1", name: "Advertorial", path: "advertorial" }]; },
     target: async () => ({ projectPath, target: { name: "NL - Creme - 17/12", path: "creme" } }),
+    savePages: async (_s, input) => {
+      calls.push("save:" + input.funnelId);
+      input.log("Advertorial: gravada (revisão R1).");
+      const record = {
+        funnelId: input.funnelId, approved: { fingerprint: "f", approvedAt: "t", competitor: 1 }, assets: {},
+        pages: { "advertorial:1": { name: "Advertorial", revision: "R1", editorUrl: "e", previewUrl: "p", verification: { ok: verified, checks: {}, at: "t", screenshots: [] } } },
+        completedAt: verified ? "t" : null, updatedAt: "t",
+      } as any;
+      await writeFile(path.join(projectPath, "funil", "funnelish-save.json"), JSON.stringify(record));
+      return record;
+    },
   };
-  return { paths, deps, calls, projectPath, setLogin: (v: boolean) => (loggedIn = v), setFail: (v: boolean) => (fail = v) };
+  return { paths, deps, calls, projectPath, setLogin: (v: boolean) => (loggedIn = v), setFail: (v: boolean) => (fail = v), setVerified: (v: boolean) => (verified = v) };
 }
 
 test("funnel name uses market, brand and the next day; step paths lose duplication numbers", () => {
@@ -45,7 +56,9 @@ test("section 5 runs to the end by itself and records the funnel", async () => {
   await funnelSetupIdle();
   const state = await getFunnelSetup(ID, t.paths);
   assert.equal(state?.status, "completed");
-  assert.deepEqual(t.calls, ["open", "configure:NL - Creme - 17/12", "clean", "close"]);
+  assert.deepEqual(t.calls, ["open", "configure:NL - Creme - 17/12", "clean", "save:42", "close"]);
+  assert.equal(state?.saved?.pages[0].revision, "R1");
+  assert.match(state!.message, /gravadas e verificadas/);
   const record = JSON.parse(await readFile(path.join(t.projectPath, "funil", "funnelish.json"), "utf8"));
   assert.equal(record.funnelId, "42");
   assert.ok(record.stepsCleanedAt);
@@ -83,5 +96,22 @@ test("a failure stops with the reason and is not retried automatically", async (
   t.setFail(false);
   await startFunnelSetup(ID, t.paths, t.deps);
   await funnelSetupIdle();
+  assert.equal((await getFunnelSetup(ID, t.paths))?.status, "completed");
+});
+
+test("section 5 is not complete while a saved page fails verification", async () => {
+  const t = await setup();
+  t.setVerified(false);
+  await startFunnelSetup(ID, t.paths, t.deps);
+  await funnelSetupIdle();
+  const state = await getFunnelSetup(ID, t.paths);
+  assert.equal(state?.status, "failed");
+  assert.match(state!.message, /verificação encontrou diferenças em: Advertorial/);
+  // Resuming does not duplicate or configure again: only the save step runs.
+  t.setVerified(true);
+  t.calls.length = 0;
+  await startFunnelSetup(ID, t.paths, t.deps);
+  await funnelSetupIdle();
+  assert.deepEqual(t.calls, ["open", "save:42", "close"]);
   assert.equal((await getFunnelSetup(ID, t.paths))?.status, "completed");
 });
