@@ -28,6 +28,8 @@ export interface FunnelRecord {
   templateFunnelId: string;
   duplicatedAt: string | null;
   configuredAt: string | null;
+  steps?: StepRecord[];
+  stepsCleanedAt?: string;
 }
 
 export async function readFunnelRecord(projectPath: string): Promise<FunnelRecord | null> {
@@ -153,4 +155,48 @@ export async function duplicateAndConfigure(
 export async function saveFunnelRecord(projectPath: string, record: FunnelRecord) {
   await mkdir(path.join(projectPath, "funil"), { recursive: true });
   await writeFile(path.join(projectPath, "funil", "funnelish.json"), JSON.stringify(record, null, 2) + "\n");
+}
+
+/** Step path without the numeric suffixes each duplication appends
+ *  ("thank-you-page1-1782411752924892-1797381439548816" → "thank-you-page1"). */
+export const cleanStepPath = (slug: string) => slug.replace(/-\d{10,}/g, "");
+
+export interface StepRecord { id: string; name: string; path: string }
+
+/** Remove duplication suffixes from every step path of the funnel (step settings → Step path). */
+export async function cleanStepPaths(session: FunnelishSession, funnelId: string, log: Log): Promise<StepRecord[]> {
+  const page = session.page;
+  await page.goto(`${FUNNELISH_APP}/funnels/${funnelId}/steps`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  const steps = await page.locator("a.step-item__link").evaluateAll((links) =>
+    links.map((a) => ({ id: (a.getAttribute("href") || "").split("/").pop() || "", name: (a.textContent || "").trim() })));
+  if (!steps.length) throw Error("O funil não tem passos.");
+  const result: StepRecord[] = [];
+  for (const [index, step] of steps.entries()) {
+    await page.goto(`${FUNNELISH_APP}/funnels/${funnelId}/steps/${step.id}`, { waitUntil: "domcontentloaded" });
+    await settle(page);
+    const slug = () => page.locator(".step-header__url").first().innerText().then((t) => t.trim().split("/").pop() || "");
+    const current = await slug();
+    const clean = cleanStepPath(current);
+    if (clean !== current) {
+      await page.locator(".step-header__side button.v-icon-button").first().click();
+      const sheet = page.locator(".v-sheet").filter({ has: page.locator('[data-testid="step-settings-save"]') }).last();
+      await sheet.waitFor({ timeout: 15_000 });
+      const input = sheet.locator("input").filter({ hasNot: page.locator("xpath=self::*[@type='checkbox']") });
+      let pathInput = null;
+      for (const candidate of await input.all()) if ((await candidate.inputValue()) === current) pathInput = candidate;
+      if (!pathInput) throw Error(`Campo 'Step path' não encontrado em ${step.name}.`);
+      await pathInput.fill(clean);
+      await log(`08-passo-${index + 1}-path`);
+      await sheet.locator('[data-testid="step-settings-save"]').click();
+      await settle(page);
+      await page.goto(`${FUNNELISH_APP}/funnels/${funnelId}/steps/${step.id}`, { waitUntil: "domcontentloaded" });
+      await settle(page);
+      const saved = await slug();
+      if (saved !== clean) throw Error(`O path de ${step.name} ficou "${saved}" em vez de "${clean}".`);
+    }
+    result.push({ id: step.id, name: step.name, path: clean });
+  }
+  await log("09-passos-limpos");
+  return result;
 }
