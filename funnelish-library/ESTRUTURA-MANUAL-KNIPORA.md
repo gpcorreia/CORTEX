@@ -157,8 +157,8 @@ A versão parte da estrutura manual do utilizador. Scripts: `tmp/manual/improve-
 
 ## Revisão do utilizador à v2 (16/12/2026): regras de critério
 
-1. **Trazer todas as secções do concorrente**, a não ser que sejam claramente
-   desnecessárias. Faltava "What customers say after testing it": 4 cartões com vídeo,
+1. **Trazer sempre todas as secções do concorrente.** Se o concorrente as tem, é porque
+   são necessárias por algum motivo. Não há exceções. Faltava "What customers say after testing it": 4 cartões com vídeo,
    título, texto com palavras a negrito, "nome, função, idade, cidade" e barra de
    carrossel.
 2. **Uma secção parecida com outra que já construímos usa a mesma estrutura.** Neste caso
