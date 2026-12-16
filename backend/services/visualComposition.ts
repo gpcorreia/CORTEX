@@ -904,12 +904,16 @@ function fillHero(
       if (p.ctaText) e.textContent = p.ctaText;
       else if (facts.cta) {
         fillFromBlock(e, facts.cta);
-        // The competitor's second button line ("+ free test glass →") stays with it.
+        // The competitor's second button line ("+ free test glass →") stays in the
+        // button, as a sibling: inside the b77 element it would change that block's
+        // structure and the translation check rejects it.
+        let last: Element = e;
         for (const extra of facts.ctaExtra || []) {
           const span = e.ownerDocument.createElement("span");
-          span.innerHTML = " " + extra.source;
+          span.innerHTML = extra.source;
           span.setAttribute("data-funnel-block", extra.id);
-          e.append(span);
+          last.after(e.ownerDocument.createTextNode(" "), span);
+          last = span;
         }
       }
     } else if (/Actie eindigt/.test(t)) {
