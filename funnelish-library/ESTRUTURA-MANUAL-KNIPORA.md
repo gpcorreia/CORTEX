@@ -154,3 +154,23 @@ A versão parte da estrutura manual do utilizador. Scripts: `tmp/manual/improve-
   (escapes da linha de comandos do Windows). O comentário HTML aparece como texto no topo
   e o pixel não funciona.
 - Os blocos azul-escuros do advertorial (oferta e carrossel) mantêm o azul do template.
+
+## Revisão do utilizador à v2 (16/12/2026): regras de critério
+
+1. **Trazer todas as secções do concorrente**, a não ser que sejam claramente
+   desnecessárias. Faltava "What customers say after testing it": 4 cartões com vídeo,
+   título, texto com palavras a negrito, "nome, função, idade, cidade" e barra de
+   carrossel.
+2. **Uma secção parecida com outra que já construímos usa a mesma estrutura.** Neste caso
+   a dos 3 passos a seguir ao hero, com mais um bloco para o nome. O cartão fica
+   `container (fundo tema 6%)` > `image GIF` + `headline título` + `paragraph texto
+   (negritos do concorrente)` + `paragraph nome (13px, cinza, negrito)`. Na linha, 4 slots
+   no desktop e coluna no mobile.
+3. **Nunca duas secções de comentários seguidas.** Fica uma a meio do funil, logo a seguir
+   à tabela (os testemunhos), e a outra em baixo, mesmo antes das FAQ (as avaliações).
+   Ordem final do Knipora: hero → 3 passos → "Weet dat het werkt" → "Al het andere" →
+   tabela → testemunhos → garantia → fecho → avaliações → FAQ.
+4. **USPs do hero curtas e agressivas, mas sem negrito.** É texto simples.
+5. **Armadilha do Funnelish:** os slots são ordenados pelo campo `index`. Um slot
+   copiado mantém o `index` do original e salta de lugar. Depois de acrescentar um slot,
+   renumera `index` em `children` e em `style.desktop.children`.
