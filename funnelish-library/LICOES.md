@@ -185,7 +185,16 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       de recolhido. Conteúdo novo vai noutro elemento, com o seu próprio bloco.
     - **Proteção:** `scripts/check-composition.mts` passa cada bloco de cada página pelo
       mesmo `applyBlock` da tradução e falha antes de a tradução começar.
-14. **Secção 5: a sales page no telemóvel saía com o layout do desktop, e o advertorial ficava 45% mais alto.**
+14. **O utilizador montou o Knipora à mão para servir de exemplo. Lê `ESTRUTURA-MANUAL-KNIPORA.md` antes de compor um site.**
+    - O padrão é o Kalmera: componentes nativos, editáveis, nos blocos do template. A
+      forma como o concorrente construiu a página não conta.
+    - Copia-se o conteúdo do concorrente e melhora-se a apresentação: cartões na cor do
+      tema, GIFs, bandeiras, Trustpilot.
+    - O hero é obrigatório e leva **sempre 5 USPs**, curtas e agressivas. A 5.ª é "Geen
+      resultaat? Geld terug!". Se o concorrente não tiver USPs, criam-se a partir da
+      página.
+    - Afirmações que pedem comprovação vão na mesma, com asterisco (*).
+15. **Secção 5: a sales page no telemóvel saía com o layout do desktop, e o advertorial ficava 45% mais alto.**
     - **Causa 1:** o bloco de código personalizado era fixado só a 1440px. O telemóvel
       recebia esse HTML, o que dava 753px de largura num ecrã de 390px, cartões em 3
       colunas e uma tabela deformada.
