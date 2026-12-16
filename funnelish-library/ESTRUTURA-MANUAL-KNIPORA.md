@@ -116,3 +116,41 @@ concorrente passa para componentes nativos:
   não tem distribuição de estrelas no advertorial. A regra de confiança diz que não se
   inventam números: usar só o que o concorrente mostra (4,8 · 3.728) ou retirar as barras.
 - "5 Start" deve ser "5 sterren".
+
+## Versão melhorada (funil 1305216 "NL - Knipora - 17/12 v2", só gravada)
+
+A versão parte da estrutura manual do utilizador. Scripts: `tmp/manual/improve-{sales,adv}.mjs`.
+
+**Sales page:**
+- Hero: número real de avaliações (3.728, do concorrente) e 5 USPs curtas, com o
+  benefício a negrito.
+- Testemunhos: 4, como o concorrente, com os nomes e textos reais aprovados e as bandeiras
+  NL/BE alternadas. O 4.º cartão é uma cópia do 3.º, com um slot a mais na linha.
+- Avaliações: nova secção com o mesmo cartão, 2 linhas de 4 e o título "4,9 · Gebaseerd op
+  3.728 beoordelingen". No telemóvel a 2.ª linha fica escondida, como o "Meer reviews
+  tonen" do concorrente.
+- **Cartões alinhados:** todas as imagens dos cartões com `fitImage: cover` e o mesmo
+  tamanho (260×240 em linhas de 4). GIFs e fotos têm proporções diferentes, e sem isto
+  os cartões ficavam desencontrados.
+- Garantia de 90 dias e fecho: cópias do bloco imagem+texto+botão, alternadas com
+  `row-reverse`. A garantia usa a foto do produto, porque o selo do concorrente diz
+  "60 DAYS" e a nossa oferta é de 90.
+- A foto de avaliação com a embalagem "SafePro" foi trocada pelo GIF do testglas.
+  **Atenção:** o Brand & Media aprovou essa foto sem a editar.
+- A tabela ficou com a imagem do martelo, e a barra do topo passou para a cor do tema.
+
+**Advertorial:**
+- Saíram os restos de outros produtos: Handlinde, mãos, Vascalia e SafePro X.
+- As garantias ficaram todas em 90 dias.
+- Barras de estrelas com a distribuição real do concorrente: 2.966 / 683 / 69 / 7 / 3 de
+  3.728, ou seja, 80 / 18 / 2 / 0 / 0%.
+- Comentários do Facebook: as 8 avaliações reais do concorrente, cada uma com um avatar
+  do mesmo género. Os outros 7 comentários ficam escondidos. "Like · Comment" passou a
+  "Vind ik leuk · Reageren".
+- Botões na cor do tema.
+
+**Por resolver (do utilizador):**
+- O `head_js` das páginas do funil manual tem o pixel do Facebook colado com `^`
+  (escapes da linha de comandos do Windows). O comentário HTML aparece como texto no topo
+  e o pixel não funciona.
+- Os blocos azul-escuros do advertorial (oferta e carrossel) mantêm o azul do template.
