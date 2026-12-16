@@ -85,7 +85,27 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
    - **Proteção:** `pinStyles` em `backend/services/funnelishLayout.ts` e o teste em
      browser.
 
+9. **Secções do concorrente não entravam nos nossos componentes.**
+   - **Regra do utilizador:** copiar o concorrente, mas no nosso template. Isto aplica-se
+     sempre que temos o componente:
+     - comentários vão para `testimonials` (que na secção 5 passa à estrutura Veloma);
+     - perguntas e respostas vão para `faq`;
+     - tabela de comparação vai para `comparison-table` (o HTML do utilizador, na cor do
+       tema);
+     - imagem + título + parágrafo + botão vão para `feature-1..4`.
+     O que não temos fica copiado tal como está.
+   - **Como:** o planner visual passou a estar ligado por omissão na Sales Page
+     (`VISUAL_PLANNER=0` desliga).
+     - As features só ficam reservadas para o código quando o código as preencheu.
+     - Secções cujo desktop e mobile diferem só num botão, ou que são tabela no desktop e
+       cartões no mobile, são emparelhadas pelos blocos que têm em comum.
+     - Componente novo: correr `scripts/build-comparison-component.mts`.
+   - **Proteção:** `tests/visual-planner.test.ts` e `tests/visual-composition.test.ts`.
+
 **Ainda por decidir ou por fazer:**
+- Secção 5: quando o concorrente constrói a página em custom HTML (como o Knipora), o
+  corpo inteiro vai para o Funnelish como um único bloco de código. Os nossos componentes
+  lá dentro ainda não são separados em componentes nativos editáveis.
 - O concorrente fala de "Britse wegen" (UK) num site NL. Falta o utilizador decidir se
   se adapta.
 - O checkout ainda tem testemunhos de exemplo do template ("Peter van Dijk").
