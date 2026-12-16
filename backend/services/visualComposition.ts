@@ -15,6 +15,7 @@ import type {
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
 import { ensureMarketFlags } from "./marketFlags.js";
+import { adaptLibraryComponents, withoutConsumed, type LibraryMemory } from "./libraryAdaptation.js";
 import { themeComparison } from "./funnelishLibrary.js";
 import {
   applyVisualAdaptation,
@@ -1505,6 +1506,11 @@ export function compactVisualContext(
   };
 }
 
+/** projects/<produto>-<locale> → "nl-NL". */
+const projectLocale = (project: string) => {
+  const m = project.replace(/[\\/]+$/, "").match(/-([a-z]{2})-([a-z]{2})$/i);
+  return m ? m[1].toLowerCase() + "-" + m[2].toUpperCase() : "";
+};
 export async function composeVisualPages(
   sources: CapturedPage[],
   scope: number[],
@@ -1537,6 +1543,7 @@ export async function composeVisualPages(
         blocks: TextBlock[] = [],
         assets: Record<string, string> = {},
         media: PageCapture["media"] = [];
+      const libraryMemory: LibraryMemory = {};
       for (const view of ["desktop", "mobile"]) {
         const template = await materializeVisualArchive(
           visual.archive,
@@ -1854,7 +1861,28 @@ export async function composeVisualPages(
             (slot as HTMLElement).style.width = "100%";
             sectionOf(hero).after(slot);
           }
-          if (stage === "final" && options.adaptation) {
+          let plan = options.adaptation;
+          // Competitor comments and comparison tables go into OUR components by
+          // code, before (and instead of) any AI operation on the same nodes.
+          if (page === "content" && !["template", "source"].includes(stage)) {
+            const library = adaptLibraryComponents(
+              body.main,
+              components.adaptationCatalogue || {},
+              view,
+              await ensureMarketFlags(project, plan?.locale || projectLocale(project)),
+              libraryMemory,
+            );
+            (context[view] as Record<string, unknown>).libraryAdaptation = library;
+            if (plan && library.length)
+              plan = {
+                ...plan,
+                pages: {
+                  ...plan.pages,
+                  [page]: { operations: withoutConsumed(plan.pages[page]?.operations || [], body.main, view) },
+                },
+              };
+          }
+          if (stage === "final" && plan) {
             (context[view] as Record<string, unknown>).adaptation =
               await applyVisualAdaptation(
                 body.doc,
@@ -1862,12 +1890,12 @@ export async function composeVisualPages(
                 source.visualArchive,
                 page,
                 view,
-                options.adaptation,
+                plan,
                 components.adaptationCatalogue || {},
                 workingSource.blocks,
                 p.productName,
                 { document: d, slots: components.adaptationSlots || {} },
-                await ensureMarketFlags(project, options.adaptation.locale),
+                await ensureMarketFlags(project, plan.locale),
               );
             finishComparison(body.doc, p);
             for (const candidate of workingSource.blocks) {

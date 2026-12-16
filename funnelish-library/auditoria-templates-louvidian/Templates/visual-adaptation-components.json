@@ -362,6 +362,13 @@
         "mobile": "components/adaptation/comparison-table/mobile.html"
       },
       "viewportWide": true
+    },
+    "reviews": {
+      "files": {
+        "desktop": "components/adaptation/reviews/desktop.html",
+        "mobile": "components/adaptation/reviews/mobile.html"
+      },
+      "cards": 9
     }
   }
 }

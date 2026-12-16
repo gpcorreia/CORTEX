@@ -25,7 +25,7 @@ type PlannerPage = (typeof PAGES)[number];
 /** Slots the composer fills by code. Feature cards are code-managed only when
  *  the code actually filled them from native competitor sections; otherwise
  *  (e.g. a competitor page in one custom-HTML block) the planner may use them. */
-const CODE_MANAGED = new Set(["hero-comment"]);
+const CODE_MANAGED = new Set(["hero-comment", "reviews"]);
 const FEATURES = ["feature-1", "feature-2", "feature-3", "feature-4"];
 const MAX_BLOCKS = 20;
 
