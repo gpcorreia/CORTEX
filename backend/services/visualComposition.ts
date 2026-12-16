@@ -622,7 +622,12 @@ function fillHeroTrust(
     const e = component.querySelector(`[data-component-field="${key}"]`);
     if (!e) continue;
     e.textContent = value;
-    if (!value && key === "name") (e as HTMLElement).style.display = "none";
+    if (!value && key === "name") {
+      (e as HTMLElement).style.display = "none";
+      // "Geplaatst op:" has no date of its own: without a reviewer it is an empty label.
+      const posted = component.querySelector(".tp-posted") as HTMLElement | null;
+      if (posted) posted.style.display = "none";
+    }
   }
   // The Trustpilot mark and an aggregate rating/count are store claims: show
   // them only when the product profile states them, never the competitor's.
@@ -755,6 +760,26 @@ function fillFromBlock(target: Element, block: TextBlock) {
   }
 }
 /** Hide an optional template element (sample scarcity/urgency/price) without data. */
+/** A row (icon box + text box) whose text was hidden would still show its icon
+ *  (an empty ✓ for USP 4–5, an empty red discount pill): hide the whole row. */
+function hideIconOnlyRows(root: Element) {
+  const shownText = (e: Element): string =>
+    // Funnelish elements still carry their own <style> here: CSS is not text.
+    e.matches("style,script") || e.closest("[data-hidden-template-sample]") || (e as HTMLElement).style?.display === "none"
+      ? ""
+      : [...e.childNodes]
+          .map((n) => (n.nodeType === 3 ? n.textContent || "" : n.nodeType === 1 ? shownText(n as Element) : ""))
+          .join("");
+  for (const hidden of [...root.querySelectorAll("[data-hidden-template-sample]")]) {
+    const container = hidden.closest(".container-box")?.parentElement;
+    if (!container?.matches(".container") || !root.contains(container)) continue;
+    if (shownText(container).trim()) continue;
+    const wrapper = (container.closest(".element-wrapper") || container) as HTMLElement;
+    if (wrapper.hasAttribute("data-hidden-template-sample")) continue;
+    wrapper.style.display = "none";
+    wrapper.setAttribute("data-hidden-template-sample", "true");
+  }
+}
 function hideOptional(e: Element | null | undefined) {
   const wrapper = (e?.closest(".element-wrapper") || e) as HTMLElement | null;
   if (wrapper) {
@@ -1793,8 +1818,10 @@ export async function composeVisualPages(
               stage !== "source",
               heroFacts?.review,
             );
-            if (stage !== "source")
+            if (stage !== "source") {
               fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
+              hideIconOnlyRows(hero);
+            }
             else {
               const raw = parseHTML(original.html).document;
               const node = original.snapshot.nodes.find(
