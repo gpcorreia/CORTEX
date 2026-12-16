@@ -115,10 +115,15 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
           e.classList.add("fl-stack");
         }
       }
+      // Named areas place the cells (safe-scissor advertorial, 2026-12-16: "media head" /
+      // "media body"); without them the text fell under the photo and the page grew 45%.
+      if (/grid/.test(cs.display) && cs.gridTemplateAreas && cs.gridTemplateAreas !== "none") parts.push("grid-template-areas:" + cs.gridTemplateAreas);
+      const parentCs = o.parentElement ? getComputedStyle(o.parentElement) : null;
+      if (parentCs && /grid/.test(parentCs.display)) for (const g of ["grid-row", "grid-column"]) { const v = cs.getPropertyValue(g); if (v && !/^auto( \/ auto)?$/.test(v)) parts.push(g + ":" + v); }
       e.setAttribute("style", parts.join(";"));
     });
     const out = clean(c);
-    return /fl-stack/.test(out) ? "<style>@media (max-width: 767px){.fl-stack{grid-template-columns:minmax(0,1fr)!important}}</style>" + out : out;
+    return /fl-stack/.test(out) ? "<style>@media (max-width: 767px){.fl-stack{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:none!important}.fl-stack>*{grid-row:auto!important;grid-column:auto!important}}</style>" + out : out;
   };
   const style = (el, text) => {
     if (!el) return {};
