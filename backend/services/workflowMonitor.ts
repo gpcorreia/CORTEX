@@ -156,7 +156,7 @@ export async function workflowView(id: string, paths = jobPaths) {
         funnelSetup?.message ||
         (translationApproved
           ? "Duplicar o funil modelo, configurar domínio, path e endereços das páginas."
-          : "Começa sozinho quando a tradução (secção 4) for aprovada."),
+          : "Começa sozinha quando o site (secção 4) for aprovado."),
     },
   ];
   stages.push({id:6,name:"Ads",status:ads?.status==="partial"?"needs_attention":ads?.status??(media?.projectPath?"ready":"blocked"),description:ads?"Geração de criativos, tradução e Excel Meta.":"Coloca os originais numerados e o Creative Strategy em ads/."});

@@ -12,8 +12,8 @@ import {
 } from "./funnelishFunnel.js";
 
 /**
- * Section 5 · Funnels. Starts by itself when the translation (section 4) is
- * approved: duplicate the template funnel, set domain/path, clean step paths.
+ * Section 5 · Funnels. Starts by itself when the site (section 4: built and
+ * translated by the prompt) is approved: duplicate the template funnel, set domain/path, clean step paths.
  * One Funnelish job at a time (shared browser profile), no automatic retries.
  * The only human step is the Funnelish login when the session expires.
  */

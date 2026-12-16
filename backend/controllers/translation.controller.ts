@@ -26,7 +26,7 @@ const action =
 export function createTranslationController(paths=jobPaths,task=codexTask,onApproved:(id:string)=>Promise<unknown>=id=>startFunnelSetup(id,paths)) {
   return {
     start: action(id=>startTranslation(id,paths,task), 202,paths),
-    // Section 4 approved: section 5 (Funnels) starts by itself. Its failure never undoes the approval.
+    // Site approved (section 4): section 5 (Funnels) starts by itself. Its failure never undoes the approval.
     approve: action(async id=>{await approveTranslation(id,paths);await onApproved(id).catch(()=>undefined);},200,paths),
     collect: action(id=>collectMissingFunnel(id,paths),200,paths),
     preview: (async (req, res) => {
