@@ -21,6 +21,7 @@ import {
 } from "./branding.js";
 import { translationInfo } from "./siteTranslation.js";
 import { readFunnelInputs } from "./funnelInputs.js";
+import { getFunnelSetup } from "./funnelSetup.js";
 import { getAdsState } from "./ads.service.js";
 import { adsAccountSettings } from "../configs/ads.js";
 import {readPipeline,lifecycleFor} from './workflowPipeline.js';
@@ -38,6 +39,8 @@ export async function workflowView(id: string, paths = jobPaths) {
   const branding = record.inputs.createBrand === true;
   const translation = await translationInfo(id, paths);
   const funnelInputs = await readFunnelInputs(id, paths);
+  const funnelSetup = await getFunnelSetup(id, paths);
+  const translationApproved = translation.state?.status === "completed" && !translation.stale && !translation.previewsChanged;
   const ads = await getAdsState(id, paths);
   const pipeline=await readPipeline(paths), lifecycle=lifecycleFor(pipeline,id,pipeline.products.find(p=>p.id===id));
   const brandInputsChanged = Boolean(
@@ -139,15 +142,21 @@ export async function workflowView(id: string, paths = jobPaths) {
     },
     {
       id: 5,
-      name: "Funnels · parâmetros",
-      status: funnelInputs
-        ? "completed"
-        : media?.projectPath
-          ? "ready"
-          : "blocked",
-      description: funnelInputs
-        ? `Inputs do funil guardados em funil/inputs.json (${funnelInputs.savedAt}).`
-        : "Guardar nome, slug, preço do produto e preço riscado antes da montagem do funil.",
+      name: "Funnels",
+      status: !translationApproved
+        ? "blocked"
+        : funnelSetup?.status === "completed"
+          ? "completed"
+          : ["queued", "running", "logging_in"].includes(funnelSetup?.status ?? "")
+            ? "running"
+            : ["failed", "needs_login"].includes(funnelSetup?.status ?? "")
+              ? "needs_attention"
+              : "ready",
+      description:
+        funnelSetup?.message ||
+        (translationApproved
+          ? "Duplicar o funil modelo, configurar domínio, path e endereços das páginas."
+          : "Começa sozinho quando a tradução (secção 4) for aprovada."),
     },
   ];
   stages.push({id:6,name:"Ads",status:ads?.status==="partial"?"needs_attention":ads?.status??(media?.projectPath?"ready":"blocked"),description:ads?"Geração de criativos, tradução e Excel Meta.":"Coloca os originais numerados e o Creative Strategy em ads/."});
@@ -194,7 +203,7 @@ export async function workflowView(id: string, paths = jobPaths) {
         100,
     ),
     updatedAt:
-      [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelInputs?.savedAt]
+      [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelInputs?.savedAt, funnelSetup?.updatedAt]
         .filter((time): time is string => Boolean(time)).sort().pop() ?? record.savedAt,
     projectPath: record.projectPath ?? media?.projectPath ?? null,
     createBrand: branding,
@@ -218,6 +227,7 @@ export async function workflowView(id: string, paths = jobPaths) {
     brand,
     translation,
     funnelInputs,
+    funnelSetup,
     ads,
     adsAccount: adsAccountSettings(),
   };

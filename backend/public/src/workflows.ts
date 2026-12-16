@@ -233,8 +233,14 @@ function translationPanel(w: any) {
 }
 function funnelPanel(w: any) {
   const saved = w.funnelInputs;
-  return `<section class="wf-card"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold text-lg">5 · Funnels</h2>${badge(w.stages.find((s: any) => s.id === 5)?.status ?? "blocked")}</div>
-  <p class="text-sm text-slate-500 mt-3">Guarda os parâmetros do funil antes da montagem. Guardar não duplica nem publica nada.</p>
+  const setup = w.funnelSetup, stage = w.stages.find((s: any) => s.id === 5), funnel = setup?.funnel;
+  const busyFunnel = ["queued", "running", "logging_in"].includes(setup?.status);
+  return `<section class="wf-card"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold text-lg">5 · Funnels</h2>${badge(stage?.status ?? "blocked")}</div>
+  <p class="text-sm text-slate-500 mt-3">${escape(stage?.description ?? "")}</p>
+  ${funnel ? `<div class="mt-4 text-sm space-y-1"><p><span class="font-medium">${escape(funnel.name)}</span> · <a class="underline" href="https://app.funnelish.com/funnels/${escape(funnel.funnelId)}/steps" target="_blank" rel="noopener">abrir no Funnelish</a> · ${escape(funnel.url)}</p>${funnel.steps?.length ? `<ul class="text-xs text-slate-500">${funnel.steps.map((st: any) => `<li>${escape(st.name)} · /${escape(funnel.path)}/${escape(st.path)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+  ${stage?.status !== "blocked" && !busyFunnel && setup?.status !== "completed" ? `<div class="flex flex-wrap gap-3 mt-4">${setup?.status === "needs_login" ? action("login-funnelish", "Ligar ao Funnelish") : action("start-funnel", setup ? "Retomar" : "Duplicar e configurar funil")}${setup?.status === "failed" ? action("login-funnelish", "Ligar ao Funnelish", "secondary") : ""}</div>` : ""}
+  <h3 class="font-medium text-sm mt-6">Parâmetros do funil</h3>
+  <p class="text-xs text-slate-500 mt-1">O nome (mercado - marca - dia) e o path (marca) são definidos automaticamente. Guardar não duplica nem publica nada.</p>
   ${!w.projectPath ? `<p class="text-sm text-amber-800 mt-4">Inicia o workflow para criar a pasta do produto.</p>` : `<div class="grid gap-4 sm:grid-cols-2 mt-5">
     <div><label class="label" for="funnel-name">Nome do funil</label><input id="funnel-name" class="field w-full" maxlength="120" autocomplete="off" value="${escape(saved?.funnelName ?? "")}" placeholder="Ex.: Liviara NL"></div>
     <div><label class="label" for="funnel-slug">Slug</label><input id="funnel-slug" class="field w-full" maxlength="100" autocomplete="off" value="${escape(saved?.slug ?? "")}" placeholder="Ex.: liviara-nl"><p class="text-xs text-slate-500 mt-1">Será usada nas configurações quando o funil for duplicado.</p></div>
@@ -370,6 +376,8 @@ el("content").onclick = async (event) => {
       compareAtPrice: el<HTMLInputElement>("funnel-compare-price").value,
     };
   }
+  if (name === "start-funnel") endpoint = "/funnel/start";
+  if (name === "login-funnelish") endpoint = "/funnel/login";
   if (name === "collect-funnel") endpoint = "/translation/collect";
   if (name === "translate-site") endpoint = "/translation/start";
   if (name === "approve-translation") endpoint = "/translation/approve";

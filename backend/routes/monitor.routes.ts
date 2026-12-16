@@ -37,5 +37,7 @@ export function monitorRoutes(provider: () => Promise<Product[]>) {
   router.get("/workflows/:id/translation/preview/:competitor/:page", translation.preview);
   router.get("/workflows/:id/translation/assets/:asset", translation.asset);
   router.post("/workflows/:id/funnel/inputs", controller.saveFunnelInputs);
+  router.post("/workflows/:id/funnel/start", controller.startFunnel);
+  router.post("/workflows/:id/funnel/login", controller.loginFunnelish);
   return router;
 }

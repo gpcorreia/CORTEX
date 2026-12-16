@@ -1,0 +1,223 @@
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { atomicWrite } from "./atomicWrite.js";
+import { readInputs } from "./inputs.js";
+import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
+import { readApprovedTranslation } from "./siteTranslation.js";
+import { logWorkflowEvent } from "./workflowRun.js";
+import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
+import {
+  funnelName, funnelPath, duplicateAndConfigure, cleanStepPaths,
+  readFunnelRecord, saveFunnelRecord, type FunnelRecord,
+} from "./funnelishFunnel.js";
+
+/**
+ * Section 5 · Funnels. Starts by itself when the translation (section 4) is
+ * approved: duplicate the template funnel, set domain/path, clean step paths.
+ * One Funnelish job at a time (shared browser profile), no automatic retries.
+ * The only human step is the Funnelish login when the session expires.
+ */
+export type FunnelSetupStatus = "queued" | "running" | "needs_login" | "logging_in" | "completed" | "failed";
+export interface FunnelSetupState {
+  productId: string;
+  status: FunnelSetupStatus;
+  message: string;
+  target: { name: string; path: string } | null;
+  funnel: FunnelRecord | null;
+  logDir: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface FunnelSetupDeps {
+  open: () => Promise<FunnelishSession>;
+  close: (session: FunnelishSession) => Promise<void>;
+  loggedIn: (session: FunnelishSession) => Promise<boolean>;
+  configure: typeof duplicateAndConfigure;
+  cleanSteps: typeof cleanStepPaths;
+  /** Wait for the user to finish logging in (visible window). */
+  waitForLogin: (session: FunnelishSession, timeoutMs: number) => Promise<boolean>;
+  /** Project folder and funnel name/path for the product (section 4 must be approved). */
+  target: (id: string, paths: JobPaths) => Promise<{ projectPath: string; target: { name: string; path: string } }>;
+}
+
+const LOGIN_TIMEOUT = 10 * 60_000;
+export const defaultFunnelSetupDeps: FunnelSetupDeps = {
+  open: () => openFunnelish(),
+  close: closeFunnelish,
+  loggedIn: (session) => isLoggedIn(session.page),
+  configure: duplicateAndConfigure,
+  cleanSteps: cleanStepPaths,
+  waitForLogin: async (session, timeoutMs) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline && session.chrome.exitCode === null) {
+      await new Promise((r) => setTimeout(r, 3000));
+      for (const page of session.context.pages())
+        if (/app\.funnelish\.com\/funnels/.test(page.url()) && (await isLoggedIn(page).catch(() => false))) {
+          await new Promise((r) => setTimeout(r, 3000)); // let cookies persist
+          return true;
+        }
+    }
+    return false;
+  },
+  target: (id, paths) => productTarget(id, paths),
+};
+
+const stateFile = (id: string, paths: JobPaths) => path.join(paths.root, "data/funnels", id + ".json");
+const active = new Set<string>();
+let queue: Promise<unknown> = Promise.resolve();
+/** Funnelish jobs run one after another: the Chrome profile can only be open once. */
+function enqueue<T>(work: () => Promise<T>) {
+  const next = queue.then(work, work);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+export async function getFunnelSetup(id: string, paths = jobPaths): Promise<FunnelSetupState | null> {
+  const state: FunnelSetupState | null = await readFile(stateFile(id, paths), "utf8").then(JSON.parse, () => null);
+  // A job that was running when the server stopped is not resumed silently.
+  if (state && ["queued", "running", "logging_in"].includes(state.status) && !active.has(id))
+    return { ...state, status: "failed", message: "Interrompido (o servidor reiniciou). Usa Retomar." };
+  return state;
+}
+
+async function save(state: FunnelSetupState, paths: JobPaths) {
+  state.updatedAt = new Date().toISOString();
+  await mkdir(path.dirname(stateFile(state.productId, paths)), { recursive: true });
+  await atomicWrite(stateFile(state.productId, paths), JSON.stringify(state, null, 2) + "\n");
+}
+
+async function productTarget(id: string, paths: JobPaths) {
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
+  const media = await getMediaJob(id, paths);
+  const projectPath = media?.projectPath ?? record?.projectPath;
+  if (!record || !projectPath) throw Error("Produto sem pasta de projeto.");
+  await readApprovedTranslation(id, paths); // section 4 must be approved
+  const brand = await readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8")
+    .then((t) => JSON.parse(t).brandName as string, () => "");
+  const name = brand || (media?.productName as string) || "";
+  if (!name) throw Error("Falta o nome da marca para o funil.");
+  return { projectPath, target: { name: funnelName(record.inputs.locale, name), path: funnelPath(name) } };
+}
+
+/** Start (or resume) section 5 in the background. Returns the queued state. */
+export async function startFunnelSetup(id: string, paths = jobPaths, deps = defaultFunnelSetupDeps) {
+  if (active.has(id)) return getFunnelSetup(id, paths);
+  const previous = await getFunnelSetup(id, paths);
+  if (previous?.status === "completed") return previous;
+  const { projectPath, target } = await deps.target(id, paths);
+  const record = await readFunnelRecord(projectPath);
+  const state: FunnelSetupState = {
+    productId: id,
+    status: "queued",
+    message: "Na fila do Funnelish.",
+    target: record ? { name: record.name, path: record.path } : target,
+    funnel: record,
+    logDir: null,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    updatedAt: "",
+  };
+  if (record?.configuredAt && record.stepsCleanedAt) {
+    // Already done (e.g. by the script): nothing to open in Funnelish.
+    Object.assign(state, { status: "completed", finishedAt: state.startedAt, message: `Funil "${record.name}" pronto em ${record.url} (${record.steps?.length ?? 0} páginas). Falta enviar o HTML (Save).` });
+    await save(state, paths);
+    return state;
+  }
+  active.add(id);
+  await save(state, paths);
+  void enqueue(() => runFunnelSetup(state, projectPath, paths, deps)).finally(() => active.delete(id));
+  return state;
+}
+
+async function runFunnelSetup(state: FunnelSetupState, projectPath: string, paths: JobPaths, deps: FunnelSetupDeps) {
+  const event = (kind: "started" | "progress" | "completed" | "failed", message: string) =>
+    logWorkflowEvent(projectPath, "finish", kind, message).catch(() => undefined);
+  state.logDir = path.join(projectPath, "funil", "funnelish-log", new Date().toISOString().replace(/[:.]/g, "-"));
+  await mkdir(state.logDir, { recursive: true });
+  let session: FunnelishSession | null = null;
+  try {
+    session = await deps.open();
+    if (!(await deps.loggedIn(session))) {
+      state.status = "needs_login";
+      state.message = "A sessão do Funnelish expirou. Usa 'Ligar ao Funnelish' para fazer login; o funil continua a seguir.";
+      await save(state, paths);
+      await event("progress", state.message);
+      return;
+    }
+    state.status = "running";
+    state.message = "A duplicar e configurar o funil no Funnelish…";
+    await save(state, paths);
+    await event("started", state.message);
+    const page = session.page;
+    const log = async (step: string) => {
+      await page.screenshot({ path: path.join(state.logDir!, step + ".png") }).catch(() => undefined);
+    };
+    let funnel = state.funnel?.configuredAt ? state.funnel : null;
+    if (!funnel) {
+      funnel = await deps.configure(session, state.target!, log);
+      await saveFunnelRecord(projectPath, funnel);
+      state.funnel = funnel;
+      state.message = "Funil configurado; a limpar os endereços das páginas…";
+      await save(state, paths);
+    }
+    if (!funnel.stepsCleanedAt) {
+      const steps = await deps.cleanSteps(session, funnel.funnelId, log);
+      funnel = { ...funnel, steps, stepsCleanedAt: new Date().toISOString() };
+      await saveFunnelRecord(projectPath, funnel);
+    }
+    state.funnel = funnel;
+    state.status = "completed";
+    state.finishedAt = new Date().toISOString();
+    state.message = `Funil "${funnel.name}" pronto em ${funnel.url} (${funnel.steps?.length ?? 0} páginas). Falta enviar o HTML (Save).`;
+    await save(state, paths);
+    await event("completed", state.message);
+  } catch (error) {
+    if (session) await session.page.screenshot({ path: path.join(state.logDir, "erro.png") }).catch(() => undefined);
+    state.status = "failed";
+    state.finishedAt = new Date().toISOString();
+    state.message = (error as Error).message.split("\n")[0] + " Screenshots em " + path.relative(projectPath, state.logDir) + ".";
+    await save(state, paths);
+    await event("failed", state.message);
+  } finally {
+    if (session) await deps.close(session);
+  }
+}
+
+/** Open Chrome for the user to log in; resume section 5 afterwards. */
+export async function loginFunnelish(id: string, paths = jobPaths, deps = defaultFunnelSetupDeps) {
+  const state = await getFunnelSetup(id, paths);
+  if (active.has(id)) throw Error("O funil já está em execução.");
+  if (state?.status === "completed") return state;
+  const { projectPath, target } = await deps.target(id, paths);
+  const next: FunnelSetupState = {
+    ...(state ?? { productId: id, target, funnel: await readFunnelRecord(projectPath), logDir: null, startedAt: null, finishedAt: null, updatedAt: "" }),
+    status: "logging_in",
+    message: "Abre-se uma janela do Chrome: faz login no Funnelish (até 10 minutos).",
+  } as FunnelSetupState;
+  active.add(id);
+  await save(next, paths);
+  void enqueue(async () => {
+    let ok = false;
+    let session: FunnelishSession | null = null;
+    try {
+      session = await deps.open();
+      ok = (await deps.loggedIn(session)) || (await deps.waitForLogin(session, LOGIN_TIMEOUT));
+    } catch {}
+    finally { if (session) await deps.close(session); }
+    if (!ok) {
+      next.status = "needs_login";
+      next.message = "Login no Funnelish não concluído. Tenta de novo.";
+      await save(next, paths);
+    }
+    return ok;
+  }).then(async (ok) => {
+    active.delete(id);
+    if (ok) await startFunnelSetup(id, paths, deps);
+  }, () => active.delete(id));
+  return next;
+}
+
+/** Wait until the product's queued work finishes (tests and scripts). */
+export const funnelSetupIdle = () => queue;

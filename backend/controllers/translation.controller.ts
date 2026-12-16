@@ -10,6 +10,7 @@ import { workflowView } from "../services/workflowMonitor.js";
 import { localProjectFile } from "../services/funnelPreview.js";
 import { getMediaJob, jobPaths, type JobPaths } from "../services/mediaJobs.js";
 import { codexTask } from "../services/codexTask.js";
+import { startFunnelSetup } from "../services/funnelSetup.js";
 
 const action =
   (task: (id: string) => Promise<unknown>, status = 200, paths:JobPaths=jobPaths): RequestHandler<any> =>
@@ -22,10 +23,11 @@ const action =
     }
   };
 
-export function createTranslationController(paths=jobPaths,task=codexTask) {
+export function createTranslationController(paths=jobPaths,task=codexTask,onApproved:(id:string)=>Promise<unknown>=id=>startFunnelSetup(id,paths)) {
   return {
     start: action(id=>startTranslation(id,paths,task), 202,paths),
-    approve: action(id=>approveTranslation(id,paths),200,paths),
+    // Section 4 approved: section 5 (Funnels) starts by itself. Its failure never undoes the approval.
+    approve: action(async id=>{await approveTranslation(id,paths);await onApproved(id).catch(()=>undefined);},200,paths),
     collect: action(id=>collectMissingFunnel(id,paths),200,paths),
     preview: (async (req, res) => {
       try {
