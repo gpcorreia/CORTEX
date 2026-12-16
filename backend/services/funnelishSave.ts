@@ -369,6 +369,8 @@ export interface SaveTarget {
   recordFile?: string;
   /** Brand name (accented in the comparison table title). */
   productName?: string;
+  /** Theme colour of the product (section 4's product colour); the library blocks use it as their brand colour. */
+  brandColour?: string;
   /** Reference structures from funnelish-library/components. */
   library?: Library;
 }
@@ -440,7 +442,7 @@ export async function saveApprovedPages(
       } else {
         const current = await getPage(api, target.funnelId, ref.stepId, ref.pageId);
         const base: NativeConfig = decodeConfig(current.config);
-        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName });
+        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName, brandColour: target.brandColour });
         sent = config;
         await writeFile(path.join(dir, "config-enviado.json"), JSON.stringify(config));
         await writeFile(path.join(dir, "layout.json"), JSON.stringify(layout));

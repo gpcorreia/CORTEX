@@ -6,6 +6,7 @@ import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { readApprovedTranslation, getTranslationState } from "./siteTranslation.js";
 import { captureToken, funnelishApi } from "./funnelishApi.js";
 import { loadLibrary } from "./funnelishLibrary.js";
+import { buildTranslationContext } from "./translationContext.js";
 import { readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
@@ -77,7 +78,8 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
     const api = funnelishApi(await captureToken(session));
     const productName = await brandName(productId, paths);
     const library = loadLibrary(paths.root);
-    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {}, productName, library }, logDir, log);
+    const brandColour = await themeColour(productId, paths);
+    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {}, productName, brandColour, library }, logDir, log);
   },
 };
 
@@ -113,6 +115,13 @@ async function save(state: FunnelSetupState, paths: JobPaths) {
 
 function brandName(id: string, paths: JobPaths): Promise<string> {
   return readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8").then((t) => JSON.parse(t).brandName ?? "", () => "");
+}
+
+/** The product's theme colour, as section 4 composes it (profile colour, else the logo colour). */
+async function themeColour(id: string, paths: JobPaths): Promise<string | undefined> {
+  const context: any = await buildTranslationContext(id, paths).catch(() => null);
+  const colour = context?.compositionProduct?.colour;
+  return typeof colour === "string" && /^#[0-9a-f]{3,8}$/i.test(colour) ? colour : undefined;
 }
 
 async function productTarget(id: string, paths: JobPaths) {
