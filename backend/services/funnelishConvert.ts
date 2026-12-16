@@ -4,6 +4,7 @@
 // this same config when it saves, so html and config come from one composition.
 import { readFileSync } from "node:fs";
 import type { LayoutNode, LayoutStyle, Box4 } from "./funnelishLayout.js";
+import { buildComparison, buildReviews, detectComparison, detectReviews, type Library } from "./funnelishLibrary.js";
 
 type Json = any;
 export interface NativeConfig {
@@ -19,6 +20,12 @@ export interface ConvertOptions {
   asset(src: string): string | null;
   /** Override id generation (tests). */
   newId?: () => number;
+  /** Reference structures (funnelish-library/components) for known blocks. */
+  library?: Library;
+  /** Brand name, for the comparison table header. */
+  productName?: string;
+  /** Brand colour; by default the colour of the approved CTAs. */
+  brandColour?: string;
 }
 export interface ConvertReport {
   kept: number;
@@ -28,6 +35,8 @@ export interface ConvertReport {
   hidden: number;
   placeholders: string[];
   fallbacks: string[];
+  /** Blocks rebuilt from a reference structure of the library. */
+  library: string[];
   warnings: string[];
 }
 
@@ -86,7 +95,7 @@ function mobileOverrides(d: LayoutStyle, m: LayoutStyle | undefined, kind: strin
 }
 
 export function convertPage(target: NativeConfig, layout: LayoutNode, opts: ConvertOptions) {
-  const report: ConvertReport = { kept: 0, patched: 0, created: 0, removed: [], hidden: 0, placeholders: [], fallbacks: [], warnings: [] };
+  const report: ConvertReport = { kept: 0, patched: 0, created: 0, removed: [], hidden: 0, placeholders: [], fallbacks: [], library: [], warnings: [] };
   const work: NativeConfig = clone(target);
   const original = new Map<string, Json>();
   walkConfig(work.editor.content, (n) => {
@@ -412,7 +421,41 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   const flat = (children: LayoutNode[], parent: number) => children.flatMap((c) => element(c, parent));
 
   /** Section/row structure inside a column: rows become containers with one box per column. */
+  // ---------- reference structures ----------
+  const brandColour = opts.brandColour || (() => {
+    const count = new Map<string, number>();
+    const walk = (n: LayoutNode) => {
+      const bg = n.style.desktop.backgroundColor;
+      if ((n.kind === "button" || n.kind === "buttonV2") && bg && bg !== "transparent" && !n.style.desktop.hidden) count.set(bg.slice(0, 7), (count.get(bg.slice(0, 7)) ?? 0) + 1);
+      n.children.forEach(walk);
+    };
+    walk(layout);
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  })();
+  const fromLibrary = (l: LayoutNode, parent: number): { nodes: Json[]; background?: string } | null => {
+    const lib = opts.library;
+    if (!lib || l.kind !== "section" || !l.scope) return null;
+    const image = (src: string) => imageUrl(src, "imagem da estrutura de referência");
+    const reviews = lib.reviews && detectReviews(l);
+    if (reviews) {
+      report.library.push(`reviews: ${reviews.cards.length} cartões`);
+      const node = buildReviews(lib.reviews!, reviews, image, newId, parent);
+      walkConfig(node, () => report.created++);
+      return { nodes: [node] };
+    }
+    const table = lib.comparison && detectComparison(l);
+    if (table) {
+      report.library.push(`comparison-table: ${table.features.length} linhas`);
+      const n = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, parent);
+      styleOf(n).desktop.html = buildComparison(lib.comparison!, table, { productName: opts.productName ?? "", brandColour, image });
+      return { nodes: [n], background: brandColour };
+    }
+    return null;
+  };
+
   const nested = (l: LayoutNode, parent: number): Json[] => {
+    const known = fromLibrary(l, parent);
+    if (known) return known.nodes;
     if (l.kind === "scope") return l.children.flatMap((c) => nested(c, parent));
     if (l.kind === "section") {
       const rows = l.children.flatMap((c) => nested(c, parent));
@@ -443,6 +486,19 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     const t = templateNode(l);
     const n = t ?? fresh("section", l, 0);
     if (t) patchTemplate(t, l);
+    if (!t) {
+      const rowId = newId();
+      const known = fromLibrary(l, rowId);
+      if (known) {
+        const r = fresh("row", { kind: "row", style: { desktop: {} }, children: [] }, n.id);
+        r.id = rowId;
+        styleOf(r).desktop.cols = "one";
+        r.children = [{ width: 100, children: known.nodes }];
+        n.children = [r];
+        if (known.background) styleOf(n).desktop.backgroundColor = known.background;
+        return n;
+      }
+    }
     const rows = l.children.filter((c) => c.kind === "row");
     n.children = rows.map((r) => row(r, n.id));
     if (!t) {

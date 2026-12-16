@@ -1,0 +1,3096 @@
+{
+ "id": 575649,
+ "type": "container",
+ "parent": 0,
+ "labelTitle": "My Block",
+ "labelColor": "#449CF4",
+ "parent_states": {
+  "default": {
+   "states": {
+    "default": {
+     "style": {
+      "responsive": {
+       "visible": true,
+       "orientation": true,
+       "font": true
+      },
+      "desktop": {
+       "visible": true,
+       "orientation": "row",
+       "align": "flex-start",
+       "margin": {
+        "top": 10,
+        "left": 0,
+        "right": 0,
+        "bottom": 0
+       },
+       "padding": {
+        "top": 0,
+        "left": 0,
+        "right": 0,
+        "bottom": 0
+       },
+       "gap": {
+        "number": 0,
+        "append": "px"
+       },
+       "minMaxWidth": {
+        "min": null,
+        "max": null
+       },
+       "minMaxHeight": {
+        "min": null,
+        "max": null
+       },
+       "sticky": {
+        "enabled": false,
+        "position": "top",
+        "distance": 0
+       },
+       "zIndex": {
+        "number": null,
+        "append": ""
+       },
+       "children": [
+        {
+         "width": "",
+         "type": "%",
+         "index": 0
+        }
+       ],
+       "font": {
+        "fontFamily": "",
+        "fontSize": 18,
+        "color": null,
+        "fontStyling": {
+         "bold": false,
+         "italic": false,
+         "line-through": false,
+         "underline": false
+        },
+        "textAlign": "center"
+       },
+       "cssGradient": "",
+       "backgroundColor": "",
+       "backgroundImage": "",
+       "backgroundStyle": "cover",
+       "backgroundPosition": "top",
+       "border": {
+        "top": {
+         "style": "solid"
+        },
+        "right": {
+         "style": "solid"
+        },
+        "bottom": {
+         "style": "solid"
+        },
+        "left": {
+         "style": "solid"
+        },
+        "radius": {
+         "topLeft": {},
+         "topRight": {},
+         "bottomRight": {},
+         "bottomLeft": {}
+        }
+       },
+       "shadows": [],
+       "textShadows": []
+      },
+      "tablet": {
+       "visible": true,
+       "orientation": "column"
+      },
+      "mobile": {
+       "visible": true,
+       "orientation": "column"
+      }
+     },
+     "data": {
+      "cssId": "comments",
+      "title": "",
+      "dataBindings": {
+       "dataset": {
+        "type": "dataset"
+       }
+      }
+     },
+     "interaction": {},
+     "name": ""
+    }
+   }
+  }
+ },
+ "children": [
+  {
+   "width": "",
+   "type": "%",
+   "index": 0,
+   "children": [
+    {
+     "id": 223514,
+     "type": "container",
+     "parent": 575649,
+     "labelTitle": "My Block",
+     "labelColor": "#449CF4",
+     "parent_states": {
+      "default": {
+       "states": {
+        "default": {
+         "style": {
+          "responsive": {
+           "visible": true,
+           "orientation": true,
+           "font": true,
+           "margin": true
+          },
+          "desktop": {
+           "visible": true,
+           "orientation": "row",
+           "align": "flex-start",
+           "margin": {
+            "top": 10,
+            "left": 0,
+            "right": 0,
+            "bottom": 0
+           },
+           "padding": {
+            "top": 0,
+            "left": 0,
+            "right": 0,
+            "bottom": 0
+           },
+           "gap": {
+            "number": 0,
+            "append": "px"
+           },
+           "minMaxWidth": {
+            "min": null,
+            "max": null
+           },
+           "minMaxHeight": {
+            "min": null,
+            "max": null
+           },
+           "sticky": {
+            "enabled": false,
+            "position": "top",
+            "distance": 0
+           },
+           "zIndex": {
+            "number": null,
+            "append": ""
+           },
+           "children": [
+            {
+             "width": "",
+             "type": "%",
+             "index": 0
+            }
+           ],
+           "font": {
+            "fontFamily": "",
+            "fontSize": 18,
+            "color": null,
+            "fontStyling": {
+             "bold": false,
+             "italic": false,
+             "line-through": false,
+             "underline": false
+            },
+            "textAlign": "center"
+           },
+           "cssGradient": "",
+           "backgroundColor": "",
+           "backgroundImage": "",
+           "backgroundStyle": "cover",
+           "backgroundPosition": "top",
+           "border": {
+            "top": {
+             "style": "solid"
+            },
+            "right": {
+             "style": "solid"
+            },
+            "bottom": {
+             "style": "solid"
+            },
+            "left": {
+             "style": "solid"
+            },
+            "radius": {
+             "topLeft": {},
+             "topRight": {},
+             "bottomRight": {},
+             "bottomLeft": {}
+            }
+           },
+           "shadows": [],
+           "textShadows": []
+          },
+          "tablet": {
+           "visible": true,
+           "orientation": "column"
+          },
+          "mobile": {
+           "visible": true,
+           "orientation": "column",
+           "margin": {
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "left": 0
+           }
+          }
+         },
+         "data": {
+          "cssId": "",
+          "title": "",
+          "dataBindings": {
+           "dataset": {
+            "type": "dataset"
+           }
+          }
+         },
+         "interaction": {},
+         "name": ""
+        }
+       }
+      }
+     },
+     "children": [
+      {
+       "width": "",
+       "type": "%",
+       "index": 0,
+       "children": [
+        {
+         "id": 704046,
+         "type": "headline",
+         "parent": 223514,
+         "labelTitle": "My Block",
+         "labelColor": "#449CF4",
+         "parent_states": {
+          "default": {
+           "states": {
+            "default": {
+             "style": {
+              "responsive": {
+               "visible": true,
+               "font": true,
+               "margin": true
+              },
+              "desktop": {
+               "visible": true,
+               "justifyContent": "center",
+               "margin": {
+                "top": 10,
+                "right": 250,
+                "bottom": 0,
+                "left": 250
+               },
+               "padding": {
+                "top": 5,
+                "left": 5,
+                "right": 5,
+                "bottom": 5
+               },
+               "minMaxWidth": {
+                "min": null,
+                "max": null
+               },
+               "minMaxHeight": {
+                "min": null,
+                "max": null
+               },
+               "sticky": {
+                "enabled": false,
+                "position": "top",
+                "distance": 0
+               },
+               "zIndex": {
+                "number": null,
+                "append": ""
+               },
+               "backgroundColor": "",
+               "font": {
+                "fontFamily": "",
+                "fontSize": 30,
+                "color": null,
+                "fontStyling": {
+                 "bold": false,
+                 "italic": false,
+                 "line-through": false,
+                 "underline": false
+                },
+                "textAlign": "center"
+               },
+               "lineHeight": {
+                "append": "x",
+                "placeholder": "normal",
+                "number": 1.5,
+                "min": 0
+               },
+               "letterSpacing": {
+                "append": "px",
+                "placeholder": "normal",
+                "number": null
+               },
+               "border": {
+                "top": {
+                 "style": "solid"
+                },
+                "right": {
+                 "style": "solid"
+                },
+                "bottom": {
+                 "style": "solid"
+                },
+                "left": {
+                 "style": "solid"
+                },
+                "radius": {
+                 "topLeft": {},
+                 "topRight": {},
+                 "bottomRight": {},
+                 "bottomLeft": {}
+                }
+               },
+               "shadows": [],
+               "textShadows": []
+              },
+              "tablet": {
+               "visible": true
+              },
+              "mobile": {
+               "visible": true,
+               "margin": {
+                "top": 10,
+                "right": 0,
+                "bottom": 0,
+                "left": 0
+               },
+               "font": {
+                "fontSize": 20
+               }
+              }
+             },
+             "data": {
+              "cssId": "",
+              "dataBindings": {
+               "text": {
+                "type": "text",
+                "fallback": true
+               }
+              }
+             },
+             "interaction": {},
+             "name": ""
+            }
+           }
+          }
+         },
+         "content": "<p style=\"text-align: center;\"><span style=\"color: rgb(245, 166, 35); margin: 0px;\">★★★★★</span></p><h3><strong>Je bent niet de enige.</strong></h3><h3><strong>Ontdek de indrukwekkende resultaten van echte gebruikers.</strong></h3>",
+         "selected": false
+        },
+        {
+         "id": 307256,
+         "type": "headline",
+         "parent": 223514,
+         "labelTitle": "My Block",
+         "labelColor": "#449CF4",
+         "parent_states": {
+          "default": {
+           "states": {
+            "default": {
+             "style": {
+              "responsive": {
+               "visible": true,
+               "font": true
+              },
+              "desktop": {
+               "visible": true,
+               "justifyContent": "center",
+               "margin": {
+                "top": 10,
+                "right": 0,
+                "bottom": 10,
+                "left": 0
+               },
+               "padding": {
+                "top": 5,
+                "left": 5,
+                "right": 5,
+                "bottom": 5
+               },
+               "minMaxWidth": {
+                "min": null,
+                "max": null
+               },
+               "minMaxHeight": {
+                "min": null,
+                "max": null
+               },
+               "sticky": {
+                "enabled": false,
+                "position": "top",
+                "distance": 0
+               },
+               "zIndex": {
+                "number": null,
+                "append": ""
+               },
+               "backgroundColor": "",
+               "font": {
+                "fontFamily": "",
+                "fontSize": 30,
+                "color": null,
+                "fontStyling": {
+                 "bold": false,
+                 "italic": false,
+                 "line-through": false,
+                 "underline": false
+                },
+                "textAlign": "center"
+               },
+               "lineHeight": {
+                "append": "x",
+                "placeholder": "normal",
+                "number": 1.5,
+                "min": 0
+               },
+               "letterSpacing": {
+                "append": "px",
+                "placeholder": "normal",
+                "number": null
+               },
+               "border": {
+                "top": {
+                 "style": "solid"
+                },
+                "right": {
+                 "style": "solid"
+                },
+                "bottom": {
+                 "style": "solid"
+                },
+                "left": {
+                 "style": "solid"
+                },
+                "radius": {
+                 "topLeft": {},
+                 "topRight": {},
+                 "bottomRight": {},
+                 "bottomLeft": {}
+                }
+               },
+               "shadows": [],
+               "textShadows": []
+              },
+              "tablet": {
+               "visible": true
+              },
+              "mobile": {
+               "visible": true,
+               "font": {
+                "fontSize": 19
+               }
+              }
+             },
+             "data": {
+              "cssId": "",
+              "dataBindings": {
+               "text": {
+                "type": "text",
+                "fallback": true
+               }
+              }
+             },
+             "interaction": {},
+             "name": ""
+            }
+           }
+          }
+         },
+         "content": "<h2>Beoordeeld met een <strong>4,8/5</strong> door meer <strong>dan 12.220 tevreden klanten</strong></h2>",
+         "selected": false
+        }
+       ]
+      }
+     ],
+     "selected": false
+    },
+    {
+     "id": 615211,
+     "type": "container",
+     "parent": 575649,
+     "labelTitle": "My Block",
+     "labelColor": "#449CF4",
+     "content": "",
+     "selected": false,
+     "responsive": {
+      "mobile": true,
+      "tablets": true,
+      "desktop": true
+     },
+     "children": [
+      {
+       "name": "",
+       "value": 30,
+       "type": "%",
+       "children": [
+        {
+         "id": 296420,
+         "type": "container",
+         "parent": 615211,
+         "labelTitle": "My Block",
+         "labelColor": "#449CF4",
+         "content": "",
+         "selected": false,
+         "children": [
+          {
+           "width": "",
+           "type": "%",
+           "content": "1",
+           "children": [
+            {
+             "id": 644556,
+             "type": "image",
+             "parent": 296420,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "interaction": {
+                  "onClick": [
+                   {
+                    "element": "",
+                    "target": "",
+                    "url": "",
+                    "action": "next-step"
+                   }
+                  ]
+                 },
+                 "style": {
+                  "responsive": {
+                   "align": true,
+                   "maxWidth": true
+                  },
+                  "mobile": {
+                   "size": {
+                    "width": "366",
+                    "height": "328"
+                   }
+                  },
+                  "tablet": {},
+                  "desktop": {
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "align": "center",
+                   "margin": {
+                    "top": 0,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 4
+                   },
+                   "image": "https://img.funnelish.com/113091/0/1796818039-vlm396-bot1.webp",
+                   "previewProductImage": false,
+                   "alt": "",
+                   "fitImage": "",
+                   "size": {
+                    "width": "345",
+                    "height": "313"
+                   },
+                   "lazyload": {
+                    "booleanValue": true
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": 15,
+                     "topRight": 15
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "id": 413746,
+             "type": "container",
+             "parent": 296420,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "orientation": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "orientation": "row",
+                   "align": "flex-start",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 0,
+                    "right": 0,
+                    "bottom": 0,
+                    "left": 0
+                   },
+                   "gap": {
+                    "number": 0,
+                    "append": "px"
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "children": [
+                    {
+                     "width": 13.6,
+                     "type": "%",
+                     "index": 0
+                    },
+                    {
+                     "name": "",
+                     "width": 53,
+                     "type": "%",
+                     "index": 1
+                    },
+                    {
+                     "name": "",
+                     "width": null,
+                     "type": "%",
+                     "index": 2
+                    }
+                   ],
+                   "font": {
+                    "fontFamily": "",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "cssGradient": "",
+                   "backgroundColor": "",
+                   "backgroundImage": "",
+                   "backgroundStyle": "cover",
+                   "backgroundPosition": "top",
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true,
+                   "orientation": "column"
+                  },
+                  "mobile": {
+                   "visible": true,
+                   "orientation": "row"
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "title": "",
+                  "dataBindings": {
+                   "dataset": {
+                    "type": "dataset"
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "children": [
+              {
+               "width": "",
+               "type": "%",
+               "index": 0,
+               "children": [
+                {
+                 "id": 157251,
+                 "type": "image",
+                 "parent": 413746,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 10
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796726118-1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": "37",
+                        "height": "24"
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 1,
+               "children": [
+                {
+                 "id": 384529,
+                 "type": "headline",
+                 "parent": 413746,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true,
+                       "font": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "justifyContent": "center",
+                       "margin": {
+                        "top": 7,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "minMaxWidth": {
+                        "min": null,
+                        "max": null
+                       },
+                       "minMaxHeight": {
+                        "min": null,
+                        "max": null
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "backgroundColor": "",
+                       "font": {
+                        "fontFamily": "Poppins",
+                        "fontSize": 12,
+                        "color": "#141414",
+                        "fontStyling": {
+                         "bold": true,
+                         "italic": false,
+                         "line-through": false,
+                         "underline": false
+                        },
+                        "textAlign": "left"
+                       },
+                       "lineHeight": {
+                        "append": "x",
+                        "placeholder": "normal",
+                        "number": 1.5,
+                        "min": 0
+                       },
+                       "letterSpacing": {
+                        "append": "px",
+                        "placeholder": "normal",
+                        "number": null
+                       },
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": [],
+                       "textShadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "text": {
+                        "type": "text",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "content": "<h2>Peter van Dijk</h2>",
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 2,
+               "children": [
+                {
+                 "id": 903287,
+                 "type": "image",
+                 "parent": 413746,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 15,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": null,
+                        "height": null
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              }
+             ],
+             "selected": false
+            }
+           ]
+          },
+          {
+           "name": "",
+           "value": 30,
+           "type": "%",
+           "children": [
+            {
+             "id": 517188,
+             "type": "paragraph",
+             "parent": 296420,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "<p>\"Veloma was eerlijk gezegd een enorme opluchting. Na ongeveer een week merkte ik een duidelijk verschil in de irritatie en jeuk tussen mijn tenen. Het branderige gevoel nam af en de onaangename geur verdween vrijwel volledig. Ik had geen bijwerkingen en het beste is dat ik alleen mijn zeep hoefde te vervangen.\"</p>",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "style": {
+                  "responsive": {
+                   "font": true
+                  },
+                  "mobile": {
+                   "font": {
+                    "fontSize": 17
+                   }
+                  },
+                  "tablet": {
+                   "font": {}
+                  },
+                  "desktop": {
+                   "padding": {
+                    "top": 0,
+                    "right": 10,
+                    "bottom": 10,
+                    "left": 10
+                   },
+                   "textShadows": {
+                    "angle": 0,
+                    "distance": 0,
+                    "blur": 0,
+                    "spread": 0,
+                    "color": "transparent",
+                    "type": ""
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "margin": {
+                    "top": 10,
+                    "right": 10,
+                    "bottom": 0,
+                    "left": 10
+                   },
+                   "backgroundColor": null,
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": "#000000",
+                    "fontStyling": {},
+                    "textAlign": "left"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": null,
+                     "topRight": null,
+                     "bottomRight": null,
+                     "bottomLeft": null
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         ],
+         "cssClasses": [
+          "stepHe",
+          "Addshadow"
+         ],
+         "parent_states": {
+          "default": {
+           "states": {
+            "default": {
+             "data": {
+              "cssId": "",
+              "title": ""
+             },
+             "style": {
+              "responsive": {
+               "align": true,
+               "font": true,
+               "orientation": true,
+               "margin": true
+              },
+              "mobile": {
+               "font": {},
+               "margin": {
+                "top": 0,
+                "right": 0,
+                "bottom": 10,
+                "left": 0
+               }
+              },
+              "tablet": {
+               "font": {}
+              },
+              "desktop": {
+               "padding": {
+                "top": 0,
+                "right": 0,
+                "bottom": 0,
+                "left": 0
+               },
+               "sticky": {
+                "enabled": false,
+                "position": "top",
+                "distance": 0
+               },
+               "margin": {
+                "top": 0,
+                "right": 10,
+                "bottom": 10,
+                "left": 0
+               },
+               "orientation": "column",
+               "align": "start",
+               "font": {
+                "fontFamily": "",
+                "fontSize": 18,
+                "color": null,
+                "fontStyling": {
+                 "bold": false,
+                 "italic": false,
+                 "line-through": false,
+                 "underline": false
+                },
+                "textAlign": "center"
+               },
+               "backgroundColor": "#00000000",
+               "border": {
+                "width": null,
+                "color": null,
+                "style": "solid",
+                "sides": {
+                 "top": true,
+                 "left": true,
+                 "right": true,
+                 "bottom": true
+                },
+                "radius": {
+                 "topLeft": 10,
+                 "topRight": 10,
+                 "bottomRight": 10,
+                 "bottomLeft": 10
+                }
+               },
+               "shadows": [
+                {
+                 "angle": 90,
+                 "distance": 1,
+                 "blur": 5,
+                 "spread": 3,
+                 "color": "#0000001C",
+                 "type": ""
+                }
+               ],
+               "textShadows": [],
+               "children": [
+                {
+                 "width": "",
+                 "type": "%",
+                 "content": "1"
+                },
+                {
+                 "name": "",
+                 "value": 30,
+                 "type": "%"
+                }
+               ]
+              },
+              "visibility": null
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "name": "",
+       "value": 30,
+       "type": "%",
+       "children": [
+        {
+         "id": 267527,
+         "type": "container",
+         "parent": 615211,
+         "labelTitle": "My Block",
+         "labelColor": "#449CF4",
+         "content": "",
+         "selected": false,
+         "children": [
+          {
+           "width": "",
+           "type": "%",
+           "content": "1",
+           "children": [
+            {
+             "id": 992605,
+             "type": "image",
+             "parent": 267527,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "interaction": {
+                  "onClick": [
+                   {
+                    "element": "",
+                    "target": "",
+                    "url": "",
+                    "action": "next-step"
+                   }
+                  ]
+                 },
+                 "style": {
+                  "responsive": {
+                   "align": true,
+                   "maxWidth": true
+                  },
+                  "mobile": {},
+                  "tablet": {},
+                  "desktop": {
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "align": "center",
+                   "margin": {
+                    "top": 0,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "image": "https://img.funnelish.com/113091/0/1793542007-Gemini_Generated_Image_bprasgbprasgbpra.webp",
+                   "previewProductImage": false,
+                   "alt": "",
+                   "fitImage": "cover",
+                   "size": {
+                    "width": null,
+                    "height": null
+                   },
+                   "lazyload": {
+                    "booleanValue": true
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": 15,
+                     "topRight": 15
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "id": 908831,
+             "type": "container",
+             "parent": 267527,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "orientation": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "orientation": "row",
+                   "align": "flex-start",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 0,
+                    "right": 0,
+                    "bottom": 0,
+                    "left": 0
+                   },
+                   "gap": {
+                    "number": 0,
+                    "append": "px"
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "children": [
+                    {
+                     "width": 13.6,
+                     "type": "%",
+                     "index": 0
+                    },
+                    {
+                     "name": "",
+                     "width": 53,
+                     "type": "%",
+                     "index": 1
+                    },
+                    {
+                     "name": "",
+                     "width": null,
+                     "type": "%",
+                     "index": 2
+                    }
+                   ],
+                   "font": {
+                    "fontFamily": "",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "cssGradient": "",
+                   "backgroundColor": "",
+                   "backgroundImage": "",
+                   "backgroundStyle": "cover",
+                   "backgroundPosition": "top",
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true,
+                   "orientation": "column"
+                  },
+                  "mobile": {
+                   "visible": true,
+                   "orientation": "row"
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "title": "",
+                  "dataBindings": {
+                   "dataset": {
+                    "type": "dataset"
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "children": [
+              {
+               "width": "",
+               "type": "%",
+               "index": 0,
+               "children": [
+                {
+                 "id": 34286,
+                 "type": "image",
+                 "parent": 908831,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 10
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796726118-1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": "37",
+                        "height": "24"
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 1,
+               "children": [
+                {
+                 "id": 467711,
+                 "type": "headline",
+                 "parent": 908831,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true,
+                       "font": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "justifyContent": "center",
+                       "margin": {
+                        "top": 7,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "minMaxWidth": {
+                        "min": null,
+                        "max": null
+                       },
+                       "minMaxHeight": {
+                        "min": null,
+                        "max": null
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "backgroundColor": "",
+                       "font": {
+                        "fontFamily": "Poppins",
+                        "fontSize": 12,
+                        "color": "#141414",
+                        "fontStyling": {
+                         "bold": true,
+                         "italic": false,
+                         "line-through": false,
+                         "underline": false
+                        },
+                        "textAlign": "left"
+                       },
+                       "lineHeight": {
+                        "append": "x",
+                        "placeholder": "normal",
+                        "number": 1.5,
+                        "min": 0
+                       },
+                       "letterSpacing": {
+                        "append": "px",
+                        "placeholder": "normal",
+                        "number": null
+                       },
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": [],
+                       "textShadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "text": {
+                        "type": "text",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "content": "<h2>Daan de Jong</h2>",
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 2,
+               "children": [
+                {
+                 "id": 570315,
+                 "type": "image",
+                 "parent": 908831,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 15,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": null,
+                        "height": null
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              }
+             ],
+             "selected": false
+            }
+           ]
+          },
+          {
+           "name": "",
+           "value": 30,
+           "type": "%",
+           "children": [
+            {
+             "id": 990395,
+             "type": "paragraph",
+             "parent": 267527,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "<p>\"Ik had al meer dan 4 jaar last van liesschimmel. Artsen schreven me allerlei antischimmelcrèmes voor, maar zelfs na maandenlang gebruik hielp niets.</p><p>Toen kocht ik deze zeep en binnen slechts 9 dagen was de jeuk die me elke nacht wakker hield verdwenen.</p><p>Ik kon het bijna niet geloven.\"</p>",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "style": {
+                  "responsive": {
+                   "font": true
+                  },
+                  "mobile": {
+                   "font": {
+                    "fontSize": 17
+                   }
+                  },
+                  "tablet": {
+                   "font": {}
+                  },
+                  "desktop": {
+                   "padding": {
+                    "top": 0,
+                    "right": 10,
+                    "bottom": 10,
+                    "left": 10
+                   },
+                   "textShadows": {
+                    "angle": 0,
+                    "distance": 0,
+                    "blur": 0,
+                    "spread": 0,
+                    "color": "transparent",
+                    "type": ""
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "margin": {
+                    "top": 10,
+                    "left": 5,
+                    "right": 5,
+                    "bottom": 0
+                   },
+                   "backgroundColor": null,
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": "#000000",
+                    "fontStyling": {},
+                    "textAlign": "left"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": null,
+                     "topRight": null,
+                     "bottomRight": null,
+                     "bottomLeft": null
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         ],
+         "cssClasses": [
+          "stepHe",
+          "Addshadow"
+         ],
+         "parent_states": {
+          "default": {
+           "states": {
+            "default": {
+             "data": {
+              "cssId": "",
+              "title": ""
+             },
+             "style": {
+              "responsive": {
+               "align": true,
+               "font": true,
+               "orientation": true,
+               "margin": true
+              },
+              "mobile": {
+               "font": {},
+               "margin": {
+                "top": 10,
+                "right": 10,
+                "bottom": 10,
+                "left": 0
+               }
+              },
+              "tablet": {
+               "font": {}
+              },
+              "desktop": {
+               "padding": {
+                "top": 0,
+                "right": 0,
+                "bottom": 0,
+                "left": 0
+               },
+               "sticky": {
+                "enabled": false,
+                "position": "top",
+                "distance": 0
+               },
+               "margin": {
+                "top": 0,
+                "right": 10,
+                "bottom": 0,
+                "left": 0
+               },
+               "orientation": "column",
+               "align": "start",
+               "font": {
+                "fontFamily": "",
+                "fontSize": 18,
+                "color": null,
+                "fontStyling": {
+                 "bold": false,
+                 "italic": false,
+                 "line-through": false,
+                 "underline": false
+                },
+                "textAlign": "center"
+               },
+               "backgroundColor": "",
+               "border": {
+                "width": null,
+                "color": null,
+                "style": "solid",
+                "sides": {
+                 "top": true,
+                 "left": true,
+                 "right": true,
+                 "bottom": true
+                },
+                "radius": {
+                 "topLeft": 10,
+                 "topRight": 10,
+                 "bottomRight": 10,
+                 "bottomLeft": 10
+                }
+               },
+               "shadows": [
+                {
+                 "angle": 90,
+                 "distance": 1,
+                 "blur": 5,
+                 "spread": 3,
+                 "color": "#0000001C",
+                 "type": ""
+                }
+               ],
+               "textShadows": [],
+               "children": [
+                {
+                 "width": "",
+                 "type": "%",
+                 "content": "1"
+                },
+                {
+                 "name": "",
+                 "value": 30,
+                 "type": "%"
+                }
+               ]
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      {
+       "name": "",
+       "value": 30,
+       "type": "%",
+       "children": [
+        {
+         "id": 986567,
+         "type": "container",
+         "parent": 615211,
+         "labelTitle": "My Block",
+         "labelColor": "#449CF4",
+         "content": "",
+         "selected": false,
+         "children": [
+          {
+           "width": "",
+           "type": "%",
+           "content": "1",
+           "children": [
+            {
+             "id": 809568,
+             "type": "image",
+             "parent": 986567,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "interaction": {
+                  "onClick": [
+                   {
+                    "element": "",
+                    "target": "",
+                    "url": "",
+                    "action": "next-step"
+                   }
+                  ]
+                 },
+                 "style": {
+                  "responsive": {
+                   "align": true,
+                   "maxWidth": true
+                  },
+                  "mobile": {},
+                  "tablet": {},
+                  "desktop": {
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "align": "center",
+                   "margin": {
+                    "top": 0,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "image": "https://img.funnelish.com/113091/0/1793542026-Gemini_Generated_Image_fsynj6fsynj6fsyn.webp",
+                   "previewProductImage": false,
+                   "alt": "",
+                   "fitImage": "scale-down",
+                   "size": {
+                    "width": null,
+                    "height": null
+                   },
+                   "lazyload": {
+                    "booleanValue": true
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": 15,
+                     "topRight": 15
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "id": 349297,
+             "type": "container",
+             "parent": 986567,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "orientation": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "orientation": "row",
+                   "align": "flex-start",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 0,
+                    "right": 0,
+                    "bottom": 0,
+                    "left": 0
+                   },
+                   "gap": {
+                    "number": 0,
+                    "append": "px"
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "children": [
+                    {
+                     "width": 13.6,
+                     "type": "%",
+                     "index": 0
+                    },
+                    {
+                     "name": "",
+                     "width": 53,
+                     "type": "%",
+                     "index": 1
+                    },
+                    {
+                     "name": "",
+                     "width": null,
+                     "type": "%",
+                     "index": 2
+                    }
+                   ],
+                   "font": {
+                    "fontFamily": "",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "cssGradient": "",
+                   "backgroundColor": "",
+                   "backgroundImage": "",
+                   "backgroundStyle": "cover",
+                   "backgroundPosition": "top",
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true,
+                   "orientation": "column"
+                  },
+                  "mobile": {
+                   "visible": true,
+                   "orientation": "row"
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "title": "",
+                  "dataBindings": {
+                   "dataset": {
+                    "type": "dataset"
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "children": [
+              {
+               "width": "",
+               "type": "%",
+               "index": 0,
+               "children": [
+                {
+                 "id": 44921,
+                 "type": "image",
+                 "parent": 349297,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 10
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796731875-1725580540-1703439758-Flag_of_Belgium_Flat_Round-2048x2048.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": "37",
+                        "height": "24"
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 1,
+               "children": [
+                {
+                 "id": 460959,
+                 "type": "headline",
+                 "parent": 349297,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true,
+                       "font": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "justifyContent": "center",
+                       "margin": {
+                        "top": 7,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "right": 0,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "minMaxWidth": {
+                        "min": null,
+                        "max": null
+                       },
+                       "minMaxHeight": {
+                        "min": null,
+                        "max": null
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "backgroundColor": "",
+                       "font": {
+                        "fontFamily": "Poppins",
+                        "fontSize": 12,
+                        "color": "#141414",
+                        "fontStyling": {
+                         "bold": true,
+                         "italic": false,
+                         "line-through": false,
+                         "underline": false
+                        },
+                        "textAlign": "left"
+                       },
+                       "lineHeight": {
+                        "append": "x",
+                        "placeholder": "normal",
+                        "number": 1.5,
+                        "min": 0
+                       },
+                       "letterSpacing": {
+                        "append": "px",
+                        "placeholder": "normal",
+                        "number": null
+                       },
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": [],
+                       "textShadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "text": {
+                        "type": "text",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "content": "<h2>Emma Bakker</h2>",
+                 "selected": false
+                }
+               ]
+              },
+              {
+               "name": "",
+               "width": null,
+               "type": "%",
+               "index": 2,
+               "children": [
+                {
+                 "id": 832488,
+                 "type": "image",
+                 "parent": 349297,
+                 "labelTitle": "My Block",
+                 "labelColor": "#449CF4",
+                 "parent_states": {
+                  "default": {
+                   "states": {
+                    "default": {
+                     "style": {
+                      "responsive": {
+                       "visible": true
+                      },
+                      "desktop": {
+                       "visible": true,
+                       "align": "center",
+                       "margin": {
+                        "top": 5,
+                        "right": 15,
+                        "bottom": 0,
+                        "left": 0
+                       },
+                       "padding": {
+                        "top": 0,
+                        "left": 0,
+                        "right": 0,
+                        "bottom": 0
+                       },
+                       "sticky": {
+                        "enabled": false,
+                        "position": "top",
+                        "distance": 0
+                       },
+                       "zIndex": {
+                        "number": null,
+                        "append": ""
+                       },
+                       "image": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+                       "previewProductImage": false,
+                       "lazyload": {
+                        "booleanValue": true
+                       },
+                       "alt": "",
+                       "fitImage": "scale-down",
+                       "size": {
+                        "width": null,
+                        "height": null
+                       },
+                       "maxWidth": {
+                        "append": "px",
+                        "placeholder": "none",
+                        "number": null
+                       },
+                       "cssGradient": "",
+                       "backgroundColor": "",
+                       "backgroundImage": "",
+                       "backgroundStyle": "cover",
+                       "backgroundPosition": "top",
+                       "border": {
+                        "top": {
+                         "style": "solid"
+                        },
+                        "right": {
+                         "style": "solid"
+                        },
+                        "bottom": {
+                         "style": "solid"
+                        },
+                        "left": {
+                         "style": "solid"
+                        },
+                        "radius": {
+                         "topLeft": {},
+                         "topRight": {},
+                         "bottomRight": {},
+                         "bottomLeft": {}
+                        }
+                       },
+                       "shadows": []
+                      },
+                      "tablet": {
+                       "visible": true
+                      },
+                      "mobile": {
+                       "visible": true
+                      }
+                     },
+                     "data": {
+                      "cssId": "",
+                      "dataBindings": {
+                       "image": {
+                        "type": "image",
+                        "fallback": true
+                       }
+                      }
+                     },
+                     "interaction": {},
+                     "name": ""
+                    }
+                   }
+                  }
+                 },
+                 "selected": false
+                }
+               ]
+              }
+             ],
+             "selected": false
+            }
+           ]
+          },
+          {
+           "name": "",
+           "value": 30,
+           "type": "%",
+           "children": [
+            {
+             "id": 74981,
+             "type": "paragraph",
+             "parent": 986567,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "content": "<p>\"Elke keer als ik begon te zweten in de sportschool, kreeg ik ontzettend veel jeuk. Ik moest steeds naar het toilet of zelfs eerder stoppen met trainen. Het was zo vervelend dat ik me niet eens op mijn oefeningen kon concentreren. Bovendien schaamde ik me enorm.</p><p>Ik gebruik deze zeep nu ongeveer twee weken en mijn liesschimmel is helemaal verdwenen. Zonder overdrijven, deze zeep is echt een geschenk uit de hemel!\"</p>",
+             "selected": false,
+             "cssClasses": [],
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "data": {
+                  "cssId": ""
+                 },
+                 "style": {
+                  "responsive": {
+                   "font": true
+                  },
+                  "mobile": {
+                   "font": {
+                    "fontSize": 17
+                   }
+                  },
+                  "tablet": {
+                   "font": {}
+                  },
+                  "desktop": {
+                   "padding": {
+                    "top": 0,
+                    "right": 10,
+                    "bottom": 10,
+                    "left": 10
+                   },
+                   "textShadows": {
+                    "angle": 0,
+                    "distance": 0,
+                    "blur": 0,
+                    "spread": 0,
+                    "color": "transparent",
+                    "type": ""
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "margin": {
+                    "top": 10,
+                    "left": 5,
+                    "right": 5,
+                    "bottom": 0
+                   },
+                   "backgroundColor": null,
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": "#000000",
+                    "fontStyling": {},
+                    "textAlign": "left"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "width": null,
+                    "color": null,
+                    "style": "solid",
+                    "sides": {
+                     "top": true,
+                     "left": true,
+                     "right": true,
+                     "bottom": true
+                    },
+                    "radius": {
+                     "topLeft": null,
+                     "topRight": null,
+                     "bottomRight": null,
+                     "bottomLeft": null
+                    }
+                   },
+                   "shadows": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         ],
+         "cssClasses": [
+          "stepHe",
+          "Addshadow"
+         ],
+         "parent_states": {
+          "default": {
+           "states": {
+            "default": {
+             "data": {
+              "cssId": "",
+              "title": ""
+             },
+             "style": {
+              "responsive": {
+               "align": true,
+               "font": true,
+               "orientation": true,
+               "margin": true
+              },
+              "mobile": {
+               "font": {},
+               "margin": {
+                "top": 10,
+                "right": 10,
+                "bottom": 0,
+                "left": 0
+               }
+              },
+              "tablet": {
+               "font": {}
+              },
+              "desktop": {
+               "padding": {
+                "top": 0,
+                "right": 0,
+                "bottom": 0,
+                "left": 0
+               },
+               "sticky": {
+                "enabled": false,
+                "position": "top",
+                "distance": 0
+               },
+               "margin": {
+                "top": 0,
+                "right": 10,
+                "bottom": 0,
+                "left": 0
+               },
+               "orientation": "column",
+               "align": "start",
+               "font": {
+                "fontFamily": "",
+                "fontSize": 18,
+                "color": null,
+                "fontStyling": {
+                 "bold": false,
+                 "italic": false,
+                 "line-through": false,
+                 "underline": false
+                },
+                "textAlign": "center"
+               },
+               "backgroundColor": "#00000000",
+               "border": {
+                "width": null,
+                "color": null,
+                "style": "solid",
+                "sides": {
+                 "top": true,
+                 "left": true,
+                 "right": true,
+                 "bottom": true
+                },
+                "radius": {
+                 "topLeft": 10,
+                 "topRight": 10,
+                 "bottomRight": 10,
+                 "bottomLeft": 10
+                }
+               },
+               "shadows": [
+                {
+                 "angle": 90,
+                 "distance": 1,
+                 "blur": 5,
+                 "spread": 3,
+                 "color": "#0000001C",
+                 "type": ""
+                }
+               ],
+               "textShadows": [],
+               "children": [
+                {
+                 "width": "",
+                 "type": "%",
+                 "content": "1"
+                },
+                {
+                 "name": "",
+                 "value": 30,
+                 "type": "%"
+                }
+               ]
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "cssClasses": [
+      "step_Container"
+     ],
+     "parent_states": {
+      "default": {
+       "states": {
+        "default": {
+         "data": {
+          "cssId": "",
+          "title": ""
+         },
+         "style": {
+          "responsive": {
+           "visible": true,
+           "align": true,
+           "font": true,
+           "orientation": true,
+           "margin": true
+          },
+          "mobile": {
+           "visible": true,
+           "font": {},
+           "orientation": "column",
+           "margin": {
+            "top": 0,
+            "left": 10,
+            "right": 10,
+            "bottom": 40
+           }
+          },
+          "tablet": {
+           "visible": true,
+           "font": {}
+          },
+          "desktop": {
+           "padding": {
+            "top": 0,
+            "left": 0,
+            "right": 0,
+            "bottom": 0
+           },
+           "sticky": {
+            "enabled": false,
+            "position": "top",
+            "distance": 0
+           },
+           "margin": {
+            "top": 0,
+            "left": 50,
+            "right": 50,
+            "bottom": 40
+           },
+           "orientation": "row",
+           "align": "start",
+           "font": {
+            "fontFamily": "",
+            "fontSize": 18,
+            "color": null,
+            "fontStyling": {
+             "bold": false,
+             "italic": false,
+             "line-through": false,
+             "underline": false
+            },
+            "textAlign": "center"
+           },
+           "backgroundColor": "",
+           "border": {
+            "width": null,
+            "color": null,
+            "style": "solid",
+            "sides": {
+             "top": true,
+             "left": true,
+             "right": true,
+             "bottom": true
+            },
+            "radius": {
+             "topLeft": null,
+             "topRight": null,
+             "bottomRight": null,
+             "bottomLeft": null
+            }
+           },
+           "shadows": [],
+           "textShadows": [],
+           "children": [
+            {
+             "name": "",
+             "value": 30,
+             "type": "%"
+            },
+            {
+             "name": "",
+             "value": 30,
+             "type": "%"
+            },
+            {
+             "name": "",
+             "value": 30,
+             "type": "%"
+            }
+           ],
+           "visible": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "selected": true
+}

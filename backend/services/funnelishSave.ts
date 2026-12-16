@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 import { atomicWrite } from "./atomicWrite.js";
 import type { FunnelishSession } from "./funnelishBrowser.js";
 import { decodeConfig, encodeConfig, getPage, listFunnelPages, listSteps, type FunnelishApi } from "./funnelishApi.js";
+import type { Library } from "./funnelishLibrary.js";
 import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
 import { localProjectFile } from "./funnelPreview.js";
@@ -366,6 +367,10 @@ export interface SaveTarget {
   assets: Record<string, string>;
   /** Where progress is kept (default funil/funnelish-save.json); tests on a copy use another file. */
   recordFile?: string;
+  /** Brand name (accented in the comparison table title). */
+  productName?: string;
+  /** Reference structures from funnelish-library/components. */
+  library?: Library;
 }
 
 /** Steps and pages of the funnel, matched to the six approved pages. */
@@ -435,7 +440,7 @@ export async function saveApprovedPages(
       } else {
         const current = await getPage(api, target.funnelId, ref.stepId, ref.pageId);
         const base: NativeConfig = decodeConfig(current.config);
-        const { config, report } = convertPage(base, layout.desktop, { asset });
+        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName });
         sent = config;
         await writeFile(path.join(dir, "config-enviado.json"), JSON.stringify(config));
         await writeFile(path.join(dir, "layout.json"), JSON.stringify(layout));

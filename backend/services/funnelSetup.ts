@@ -5,6 +5,7 @@ import { readInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { readApprovedTranslation, getTranslationState } from "./siteTranslation.js";
 import { captureToken, funnelishApi } from "./funnelishApi.js";
+import { loadLibrary } from "./funnelishLibrary.js";
 import { readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
@@ -74,7 +75,9 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
     const approved = await readApprovedTranslation(productId, paths);
     const translation = await getTranslationState(productId, paths);
     const api = funnelishApi(await captureToken(session));
-    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {} }, logDir, log);
+    const productName = await brandName(productId, paths);
+    const library = loadLibrary(paths.root);
+    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {}, productName, library }, logDir, log);
   },
 };
 
@@ -108,14 +111,17 @@ async function save(state: FunnelSetupState, paths: JobPaths) {
   await atomicWrite(stateFile(state.productId, paths), JSON.stringify(state, null, 2) + "\n");
 }
 
+function brandName(id: string, paths: JobPaths): Promise<string> {
+  return readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8").then((t) => JSON.parse(t).brandName ?? "", () => "");
+}
+
 async function productTarget(id: string, paths: JobPaths) {
   const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
   const media = await getMediaJob(id, paths);
   const projectPath = media?.projectPath ?? record?.projectPath;
   if (!record || !projectPath) throw Error("Produto sem pasta de projeto.");
   await readApprovedTranslation(id, paths); // section 4 must be approved
-  const brand = await readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8")
-    .then((t) => JSON.parse(t).brandName as string, () => "");
+  const brand = await brandName(id, paths);
   const name = brand || (media?.productName as string) || "";
   if (!name) throw Error("Falta o nome da marca para o funil.");
   return { projectPath, target: { name: funnelName(record.inputs.locale, name), path: funnelPath(name) } };
