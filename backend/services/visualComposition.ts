@@ -562,16 +562,18 @@ function fillHeroTrust(
   components: Record<string, any>,
   view: string,
   branded: boolean,
+  sourceReview?: TextBlock,
 ) {
   const slot = d.querySelector(components.heroTrustSlot || "__missing_slot__"),
     markup = components.heroTrustMarkup?.[view];
   if (!slot || !markup) return;
-  const testimonial = source.blocks.find(
-    (b) =>
-      b.kind === "html" &&
-      opensQuote(plain(b.source)) &&
-      plain(b.source).length > 70,
-  );
+  const testimonial =
+    source.blocks.find(
+      (b) =>
+        b.kind === "html" &&
+        opensQuote(plain(b.source)) &&
+        plain(b.source).length > 70,
+    ) || sourceReview;
   // Without a real review the template's sample rating/count must not show.
   if (!p.heroReviewHtml && !testimonial) {
     // The slot is a container-box: hiding its closest .element-wrapper hid the
@@ -590,7 +592,8 @@ function fillHeroTrust(
     field.innerHTML = testimonial.source;
     field.setAttribute("data-funnel-block", testimonial.id);
   }
-  const sourceName = testimonial
+  // A review card's body has no leading name: a <strong> inside it is emphasis.
+  const sourceName = testimonial && testimonial !== sourceReview
     ? parseHTML(
         "<html><body>" + testimonial.source + "</body></html>",
       ).document.querySelector("strong")?.textContent || ""
@@ -600,11 +603,15 @@ function fillHeroTrust(
     ),
     proofText = proof ? plain(proof.source) : "",
     sourceRating = proofText.match(/(\d[.,]\d)\s*\/\s*5/)?.[1] || "",
+    countBlock = source.blocks.find((b) =>
+      /\d[\d.,]*\d\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i.test(plain(b.source)),
+    ),
     sourceCount =
       proofText
         .split(/\/\s*5/)[1]
         ?.match(/\d[\d.,\s]*\d/)?.[0]
-        ?.trim() || "";
+        ?.trim() ||
+      (countBlock ? plain(countBlock.source).match(/\d[\d.,]*\d/)?.[0] || "" : "");
   const values: Record<string, string> = {
     name: branded ? p.heroReviewName || sourceName : sourceName,
     rating: branded ? p.heroRating || sourceRating : sourceRating,
@@ -612,7 +619,9 @@ function fillHeroTrust(
   };
   for (const [key, value] of Object.entries(values)) {
     const e = component.querySelector(`[data-component-field="${key}"]`);
-    if (e) e.textContent = value;
+    if (!e) continue;
+    e.textContent = value;
+    if (!value && key === "name") (e as HTMLElement).style.display = "none";
   }
   // The Trustpilot mark and an aggregate rating/count are store claims: show
   // them only when the product profile states them, never the competitor's.
@@ -637,6 +646,8 @@ export interface SourceHero {
   uspGroups?: TextBlock[][];
   price?: TextBlock;
   cta?: TextBlock;
+  /** Further lines inside the same competitor button ("+ free test glass →"). */
+  ctaExtra?: TextBlock[];
   caption?: TextBlock;
   discountPercent?: number;
   /** A real customer comment from the competitor page, when none is quoted. */
@@ -669,6 +680,8 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
     .sort((x, y) => order.get(x.e)! - order.get(y.e)!);
   const isCta = (e: Element) =>
     Boolean(e.closest('a.btn,a.btn-v2,button,[class*="btn" i],[role=button],a[class*="button" i],a[class*="cta" i]'));
+  const ctaHost = (e: Element) =>
+    e.closest('a,button,[role=button],[class*="btn" i]');
   const headline = located.findIndex((x) => x.b.role === "headline");
   const ctaIndex = located.findIndex((x, i) => i > headline && isCta(x.e));
   const facts: SourceHero = { usps: [] };
@@ -691,7 +704,9 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
       continue;
     }
     if (ctaIndex >= 0 && i === ctaIndex) facts.cta = b;
-    else if (ctaIndex >= 0 && i === ctaIndex + 1 && !isCta(e) && text.length < 90)
+    else if (ctaIndex >= 0 && i > ctaIndex && facts.cta && ctaHost(e) && ctaHost(e) === ctaHost(located[ctaIndex].e))
+      (facts.ctaExtra ||= []).push(b);
+    else if (ctaIndex >= 0 && i > ctaIndex && !facts.caption && !isCta(e) && text.length < 90 && text.length >= 8)
       facts.caption = b;
     else if (
       (ctaIndex < 0 || i < ctaIndex) &&
@@ -861,7 +876,16 @@ function fillHero(
       else if (!p.price) hideOptional(e);
     } else if (/BESTEL NU MET/.test(t)) {
       if (p.ctaText) e.textContent = p.ctaText;
-      else if (facts.cta) fillFromBlock(e, facts.cta);
+      else if (facts.cta) {
+        fillFromBlock(e, facts.cta);
+        // The competitor's second button line ("+ free test glass →") stays with it.
+        for (const extra of facts.ctaExtra || []) {
+          const span = e.ownerDocument.createElement("span");
+          span.innerHTML = " " + extra.source;
+          span.setAttribute("data-funnel-block", extra.id);
+          e.append(span);
+        }
+      }
     } else if (/Actie eindigt/.test(t)) {
       if (p.heroSubheadline) e.textContent = p.heroSubheadline;
       else if (facts.caption) fillFromBlock(e, facts.caption);
@@ -1611,6 +1635,7 @@ export async function composeVisualPages(
             usps: heroFacts.usps.map((b) => b.id),
             price: heroFacts.price?.id,
             cta: heroFacts.cta?.id,
+            ctaExtra: heroFacts.ctaExtra?.map((b) => b.id),
             caption: heroFacts.caption?.id,
             review: heroFacts.review?.id,
             discountPercent: heroFacts.discountPercent,
@@ -1759,6 +1784,7 @@ export async function composeVisualPages(
               components,
               view,
               stage !== "source",
+              heroFacts?.review,
             );
             if (stage !== "source")
               fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
