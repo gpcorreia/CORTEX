@@ -31,7 +31,7 @@ export interface FunnelSetupState {
   target: { name: string; path: string } | null;
   funnel: FunnelRecord | null;
   /** Pages saved into Funnelish (funil/funnelish-save.json). */
-  saved?: { completedAt: string | null; pages: { name: string; revision: string | null; ok: boolean; editorUrl: string; previewUrl: string | null }[] } | null;
+  saved?: { completedAt: string | null; approvedAt?: string; pages: { name: string; revision: string | null; ok: boolean; editorUrl: string; previewUrl: string | null }[] } | null;
   logDir: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -89,6 +89,7 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
 const savedSummary = (record: SaveRecord | null): FunnelSetupState["saved"] =>
   record && {
     completedAt: record.completedAt,
+    approvedAt: record.approved?.approvedAt,
     pages: Object.values(record.pages).map((p) => ({ name: p.name, revision: p.revision, ok: !!p.verification?.ok, editorUrl: p.editorUrl, previewUrl: p.previewUrl })),
   };
 
@@ -143,7 +144,22 @@ async function productTarget(id: string, paths: JobPaths) {
 export async function startFunnelSetup(id: string, paths = jobPaths, deps = defaultFunnelSetupDeps) {
   if (active.has(id)) return getFunnelSetup(id, paths);
   const previous = await getFunnelSetup(id, paths);
-  const { projectPath, target } = await deps.target(id, paths);
+  let resolved: Awaited<ReturnType<FunnelSetupDeps["target"]>>;
+  try {
+    resolved = await deps.target(id, paths);
+  } catch (error) {
+    // Shown in the monitor with a Retomar button (an automatic start must not fail silently).
+    const failed: FunnelSetupState = {
+      ...(previous ?? { productId: id, target: null, funnel: null, logDir: null, startedAt: null }),
+      status: "failed",
+      message: "A secção 5 não começou: " + (error as Error).message,
+      finishedAt: new Date().toISOString(),
+      updatedAt: "",
+    } as FunnelSetupState;
+    await save(failed, paths);
+    return failed;
+  }
+  const { projectPath, target } = resolved;
   const record = await readFunnelRecord(projectPath);
   const saved = await readSaveRecord(projectPath);
   // Done only for the version approved now: a new approval of the site (section 4) saves again.

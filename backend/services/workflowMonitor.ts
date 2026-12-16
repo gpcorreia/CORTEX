@@ -143,7 +143,9 @@ export async function workflowView(id: string, paths = jobPaths) {
       name: "Funnels",
       status: !translationApproved
         ? "blocked"
-        : funnelSetup?.status === "completed"
+        : funnelSetup?.status === "completed" &&
+            // a newer approval of the site must be saved again
+            (!funnelSetup.saved?.approvedAt || funnelSetup.saved.approvedAt === translation.state?.approvedAt)
           ? "completed"
           : ["queued", "running", "logging_in"].includes(funnelSetup?.status ?? "")
             ? "running"

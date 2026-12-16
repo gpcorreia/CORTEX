@@ -123,3 +123,13 @@ test("section 5 is not complete while a saved page fails verification", async ()
   assert.deepEqual(t.calls, ["open", "save:42", "close"]);
   assert.equal((await getFunnelSetup(ID, t.paths))?.status, "completed");
 });
+
+test("a start that cannot begin is recorded with its reason, for the Retomar button", async () => {
+  const t = await setup();
+  t.deps.target = async () => { throw Error("A versão aprovada ficou desatualizada; é necessária nova revisão."); };
+  const state = await startFunnelSetup(ID, t.paths, t.deps);
+  assert.equal(state?.status, "failed");
+  assert.match(state!.message, /não começou: A versão aprovada ficou desatualizada/);
+  assert.equal((await getFunnelSetup(ID, t.paths))?.status, "failed");
+  assert.deepEqual(t.calls, []);
+});
