@@ -14,6 +14,7 @@ async function setup() {
   const paths = { root, inputsDir: path.join(root, "data/inputs"), projectsDir: path.join(root, "projects"), stateDir: path.join(root, "data/workflows") } as any;
   const calls: string[] = [];
   let loggedIn = true, fail = false, verified = true;
+  const approval = { fingerprint: "f", approvedAt: "t" };
   const session = { page: { screenshot: async () => undefined } } as any;
   const deps: FunnelSetupDeps = {
     open: async () => { calls.push("open"); return session; },
@@ -27,11 +28,12 @@ async function setup() {
     },
     cleanSteps: async () => { calls.push("clean"); return [{ id: "1", name: "Advertorial", path: "advertorial" }]; },
     target: async () => ({ projectPath, target: { name: "NL - Creme - 17/12", path: "creme" } }),
+    approved: async () => approval,
     savePages: async (_s, input) => {
       calls.push("save:" + input.funnelId);
       input.log("Advertorial: gravada (revisão R1).");
       const record = {
-        funnelId: input.funnelId, approved: { fingerprint: "f", approvedAt: "t", competitor: 1 }, assets: {},
+        funnelId: input.funnelId, approved: { ...approval, competitor: 1 }, assets: {},
         pages: { "advertorial:1": { name: "Advertorial", revision: "R1", editorUrl: "e", previewUrl: "p", verification: { ok: verified, checks: {}, at: "t", screenshots: [] } } },
         completedAt: verified ? "t" : null, updatedAt: "t",
       } as any;
@@ -39,7 +41,7 @@ async function setup() {
       return record;
     },
   };
-  return { paths, deps, calls, projectPath, setLogin: (v: boolean) => (loggedIn = v), setFail: (v: boolean) => (fail = v), setVerified: (v: boolean) => (verified = v) };
+  return { paths, deps, calls, projectPath, approval, setLogin: (v: boolean) => (loggedIn = v), setFail: (v: boolean) => (fail = v), setVerified: (v: boolean) => (verified = v) };
 }
 
 test("funnel name uses market, brand and the next day; step paths lose duplication numbers", () => {
@@ -67,6 +69,12 @@ test("section 5 runs to the end by itself and records the funnel", async () => {
   assert.equal((await startFunnelSetup(ID, t.paths, t.deps))?.status, "completed");
   await funnelSetupIdle();
   assert.deepEqual(t.calls, []);
+  // A new approval of the site in section 4 saves the pages again (no new duplication).
+  t.approval.approvedAt = "t2";
+  assert.equal((await startFunnelSetup(ID, t.paths, t.deps))?.status, "queued");
+  await funnelSetupIdle();
+  assert.deepEqual(t.calls, ["open", "save:42", "close"]);
+  assert.equal((await getFunnelSetup(ID, t.paths))?.status, "completed");
 });
 
 test("expired login stops for the user and the login resumes the setup", async () => {

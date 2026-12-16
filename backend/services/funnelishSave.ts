@@ -412,6 +412,11 @@ export async function saveApprovedPages(
       completedAt: null,
       updatedAt: "",
     };
+  else if (record.approved.approvedAt !== target.approved.approvedAt) {
+    // Same content fingerprint, new approval: pages are checked again (unchanged ones are kept).
+    record.approved = { ...record.approved, approvedAt: target.approved.approvedAt, competitor };
+    record.completedAt = null;
+  }
   const { fileOf, resolve } = approvedAssets(target.projectPath, target.assets);
   const refs = await funnelPageRefs(api, target.funnelId);
   const folderId = target.productName ? await productImageFolder(api, target.productName) : 0;

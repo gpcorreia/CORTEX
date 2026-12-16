@@ -47,6 +47,8 @@ export interface FunnelSetupDeps {
   /** Wait for the user to finish logging in (visible window). */
   waitForLogin: (session: FunnelishSession, timeoutMs: number) => Promise<boolean>;
   /** Save the approved pages into the funnel and verify them. */
+  /** The site version approved in section 4 (fingerprint and approval time). */
+  approved: (id: string, paths: JobPaths) => Promise<{ fingerprint: string; approvedAt: string }>;
   savePages: (session: FunnelishSession, input: { productId: string; projectPath: string; funnelId: number; paths: JobPaths; logDir: string; log: (m: string) => void }) => Promise<SaveRecord>;
   /** Project folder and funnel name/path for the product (section 4 must be approved). */
   target: (id: string, paths: JobPaths) => Promise<{ projectPath: string; target: { name: string; path: string } }>;
@@ -72,6 +74,7 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
     return false;
   },
   target: (id, paths) => productTarget(id, paths),
+  approved: (id, paths) => readApprovedTranslation(id, paths),
   savePages: async (session, { productId, projectPath, funnelId, paths, logDir, log }) => {
     const approved = await readApprovedTranslation(productId, paths);
     const translation = await getTranslationState(productId, paths);
@@ -140,9 +143,13 @@ async function productTarget(id: string, paths: JobPaths) {
 export async function startFunnelSetup(id: string, paths = jobPaths, deps = defaultFunnelSetupDeps) {
   if (active.has(id)) return getFunnelSetup(id, paths);
   const previous = await getFunnelSetup(id, paths);
-  if (previous?.status === "completed") return previous;
   const { projectPath, target } = await deps.target(id, paths);
   const record = await readFunnelRecord(projectPath);
+  const saved = await readSaveRecord(projectPath);
+  // Done only for the version approved now: a new approval of the site (section 4) saves again.
+  const approved = await deps.approved(id, paths).catch(() => null);
+  const current = Boolean(approved && saved?.approved.fingerprint === approved.fingerprint && saved.approved.approvedAt === approved.approvedAt);
+  if (previous?.status === "completed" && current) return previous;
   const state: FunnelSetupState = {
     productId: id,
     status: "queued",
@@ -154,8 +161,7 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
     finishedAt: null,
     updatedAt: "",
   };
-  const saved = await readSaveRecord(projectPath);
-  if (record?.configuredAt && record.stepsCleanedAt && saved?.completedAt && saved.funnelId === +record.funnelId) {
+  if (current && record?.configuredAt && record.stepsCleanedAt && saved?.completedAt && saved.funnelId === +record.funnelId) {
     // Already done: nothing to open in Funnelish.
     Object.assign(state, { status: "completed", finishedAt: state.startedAt, saved: savedSummary(saved), message: doneMessage(record) });
     await save(state, paths);
