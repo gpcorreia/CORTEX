@@ -26,7 +26,7 @@ function target(): NativeConfig {
 }
 const style = (s: Partial<LayoutStyle> = {}): { desktop: LayoutStyle; mobile: LayoutStyle } => ({
   desktop: { fontSize: 18, fontFamily: "Poppins", color: "#303030", textAlign: "left", padding: { top: 0, right: 0, bottom: 0, left: 0 }, margin: { top: 0, right: 0, bottom: 0, left: 0 }, width: 800, slotWidth: 800, ...s },
-  mobile: { fontSize: 16, fontFamily: "Poppins", color: "#303030", textAlign: "left", padding: { top: 0, right: 0, bottom: 0, left: 0 }, margin: { top: 0, right: 0, bottom: 0, left: 0 }, width: 370, slotWidth: 370, ...s, fontSize: 16 },
+  mobile: { fontFamily: "Poppins", color: "#303030", textAlign: "left", padding: { top: 0, right: 0, bottom: 0, left: 0 }, margin: { top: 0, right: 0, bottom: 0, left: 0 }, width: 370, slotWidth: 370, ...s, fontSize: 16 },
 });
 const L = (kind: LayoutNode["kind"], extra: Partial<LayoutNode> = {}): LayoutNode => ({ kind, style: style(), children: [], ...extra });
 const ASSET = "/api/workflows/aaaaaaaaaaaaaaaaaaaaaaaa/translation/assets/";

@@ -18,7 +18,6 @@ import {
   safeFile,
 } from "../services/branding.js";
 import type { Product } from "../services/research.js";
-import { saveFunnelInputs } from "../services/funnelInputs.js";
 import { startFunnelSetup, loginFunnelish } from "../services/funnelSetup.js";
 import {readPipeline,syncPipeline,lifecycleFor,setWorkflowLifecycle} from '../services/workflowPipeline.js';
 
@@ -186,14 +185,6 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
     }) as RequestHandler<any>,
     startFunnel: refresh((id) => startFunnelSetup(id)),
     loginFunnelish: refresh((id) => loginFunnelish(id)),
-    saveFunnelInputs: (async (req, res) => {
-      try {
-        await saveFunnelInputs(req.params.id, req.body);
-        res.json(await workflowView(req.params.id));
-      } catch (error) {
-        res.status(409).json({ error: (error as Error).message });
-      }
-    }) as RequestHandler<any>,
     artifact: (async (req, res) => {
       try {
         const view = await workflowView(req.params.id);

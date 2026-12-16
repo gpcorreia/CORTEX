@@ -20,7 +20,6 @@ import {
   type BrandDependencies,
 } from "./branding.js";
 import { translationInfo } from "./siteTranslation.js";
-import { readFunnelInputs } from "./funnelInputs.js";
 import { getFunnelSetup } from "./funnelSetup.js";
 import { getAdsState } from "./ads.service.js";
 import { adsAccountSettings } from "../configs/ads.js";
@@ -38,7 +37,6 @@ export async function workflowView(id: string, paths = jobPaths) {
   }
   const branding = record.inputs.createBrand === true;
   const translation = await translationInfo(id, paths);
-  const funnelInputs = await readFunnelInputs(id, paths);
   const funnelSetup = await getFunnelSetup(id, paths);
   const translationApproved = translation.state?.status === "completed" && !translation.stale && !translation.previewsChanged;
   const ads = await getAdsState(id, paths);
@@ -155,7 +153,7 @@ export async function workflowView(id: string, paths = jobPaths) {
       description:
         funnelSetup?.message ||
         (translationApproved
-          ? "Duplicar o funil modelo, configurar domínio, path e endereços das páginas."
+          ? "Duplicar o funil modelo, configurar domínio, path e endereços das páginas e gravar as páginas aprovadas (sem publicar)."
           : "Começa sozinha quando o site (secção 4) for aprovado."),
     },
   ];
@@ -203,7 +201,7 @@ export async function workflowView(id: string, paths = jobPaths) {
         100,
     ),
     updatedAt:
-      [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelInputs?.savedAt, funnelSetup?.updatedAt]
+      [record.savedAt, media?.updatedAt, brand?.updatedAt, translation.state?.updatedAt, funnelSetup?.updatedAt]
         .filter((time): time is string => Boolean(time)).sort().pop() ?? record.savedAt,
     projectPath: record.projectPath ?? media?.projectPath ?? null,
     createBrand: branding,
@@ -226,7 +224,6 @@ export async function workflowView(id: string, paths = jobPaths) {
     selectionCount,
     brand,
     translation,
-    funnelInputs,
     funnelSetup,
     ads,
     adsAccount: adsAccountSettings(),
