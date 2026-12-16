@@ -185,6 +185,19 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       de recolhido. Conteúdo novo vai noutro elemento, com o seu próprio bloco.
     - **Proteção:** `scripts/check-composition.mts` passa cada bloco de cada página pelo
       mesmo `applyBlock` da tradução e falha antes de a tradução começar.
+14. **Secção 5: a sales page no telemóvel saía com o layout do desktop, e o advertorial ficava 45% mais alto.**
+    - **Causa 1:** o bloco de código personalizado era fixado só a 1440px. O telemóvel
+      recebia esse HTML, o que dava 753px de largura num ecrã de 390px, cartões em 3
+      colunas e uma tabela deformada.
+    - **Correção 1:** o desktop e o mobile aprovados vão no mesmo bloco e trocam aos
+      767px (`byViewport`).
+    - **Causa 2:** grelhas com áreas nomeadas (`"media head" / "media body"`). Só as
+      colunas eram fixadas, por isso o texto caía para baixo da foto.
+    - **Correção 2:** fixar também `grid-template-areas` e a posição de cada célula.
+    - **Sinal:** na verificação da secção 5, "largura mobile" acima de 390 ou uma altura
+      mais de 20% acima da aprovada.
+    - **Proteção:** `tests/funnelish-viewport.test.ts` e o teste de grelha em
+      `tests/funnelish-convert.test.ts`.
 
 **Ainda por decidir ou por fazer:**
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
