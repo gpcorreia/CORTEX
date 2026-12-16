@@ -1,0 +1,76 @@
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { spawn, type ChildProcess } from "node:child_process";
+import { access } from "node:fs/promises";
+import net from "node:net";
+import path from "node:path";
+import { workspaceRoot } from "../config.js";
+
+/** Funnelish is driven through its own UI in a dedicated Chrome profile.
+ *  Chrome is started as a normal browser (no automation flags) and Playwright
+ *  attaches over CDP: Google/Funnelish sign-in refuses browsers launched by
+ *  Playwright ("this browser may not be secure"). The user logs in once by
+ *  hand; no password is read or stored by us. The profile lives in data/ (gitignored). */
+export const FUNNELISH_APP = "https://app.funnelish.com";
+export const funnelishProfileDir = (root = workspaceRoot) => path.join(root, "data/funnelish-profile");
+
+async function chromePath() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    path.join(process.env.PROGRAMFILES || "C:/Program Files", "Google/Chrome/Application/chrome.exe"),
+    path.join(process.env["PROGRAMFILES(X86)"] || "C:/Program Files (x86)", "Google/Chrome/Application/chrome.exe"),
+    path.join(process.env.LOCALAPPDATA || "", "Google/Chrome/Application/chrome.exe"),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+  ].filter(Boolean) as string[];
+  for (const file of candidates) if (await access(file).then(() => true, () => false)) return file;
+  throw Error("Google Chrome não encontrado (definir CHROME_PATH).");
+}
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = net.createServer().once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const port = (server.address() as net.AddressInfo).port;
+      server.close(() => resolve(port));
+    });
+  });
+
+export interface FunnelishSession { browser: Browser; context: BrowserContext; page: Page; chrome: ChildProcess }
+
+export async function openFunnelish(options: { root?: string; url?: string } = {}): Promise<FunnelishSession> {
+  const port = await freePort();
+  const chrome = spawn(await chromePath(), [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${funnelishProfileDir(options.root)}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--window-size=1440,900",
+    options.url ?? FUNNELISH_APP + "/funnels",
+  ], { stdio: "ignore" });
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (response.ok) break;
+    } catch {}
+    if (chrome.exitCode !== null) throw Error("O Chrome fechou ao arrancar (o perfil já está aberto noutra janela?).");
+    if (Date.now() > deadline) { chrome.kill(); throw Error("O Chrome não respondeu."); }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  const context = browser.contexts()[0];
+  const page = context.pages()[0] ?? (await context.newPage());
+  return { browser, context, page, chrome };
+}
+
+/** True when the app shows a logged-in screen (not the login/sign-in form). */
+export async function isLoggedIn(page: Page) {
+  if (/\/(log-?in|sign-?in|sign-?up|register|forgot)/i.test(new URL(page.url()).pathname)) return false;
+  return !(await page.locator('input[type="password"]').first().isVisible().catch(() => false));
+}
+
+/** Close the Chrome window we started (only ours: the dedicated profile). */
+export async function closeFunnelish(session: FunnelishSession) {
+  await session.browser.close().catch(() => undefined);
+  if (session.chrome.exitCode === null) session.chrome.kill();
+}
