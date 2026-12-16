@@ -160,8 +160,19 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       - a versão editada no Brand & Media ganha; se não houver, usa a conversão do download;
       - o GIF fica no enquadramento do vídeo original (proporção, recorte, cantos);
       - nos cartões de comentários, o GIF entra no lugar da foto.
-    - **Exceção:** um vídeo cujo mp4 não foi descarregado fica com a pré-visualização
-      (no Knipora, o testemunho de Thomas M.).
+    - **Exceção:** um vídeo cujo mp4 não foi descarregado fica com a pré-visualização.
+    - **Aviso "Sem correspondência exata de proveniência" (Brand & Media):**
+      - **Causa:** o ficheiro aprovado veio de um Download anterior. O Download foi
+        refeito e esse vídeo não voltou. A entrada da seleção ficou sem endereço do
+        concorrente (`sourceUrls`), por isso o código não a aplica por aproximação, e
+        bem.
+      - **Correção:** confirmar a que vídeo pertence. Compara-se um frame com a miniatura
+        do vídeo descarregada. No Knipora: diferença 6, contra 55 num GIF sem relação; é
+        o testemunho de Thomas M. (v173).
+      - Depois, gravar `sourceUrls` com o endereço exato do vídeo (do `snapshot.json`,
+        ocorrência `video`) em `data/branding/<id>.json`, com uma nota de proveniência
+        e cópia de segurança antes.
+      - Nunca aplicar sem essa confirmação.
     - **Proteção:** `tests/video-gifs.test.ts`.
 
 **Ainda por decidir ou por fazer:**
