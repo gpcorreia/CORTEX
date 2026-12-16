@@ -102,7 +102,65 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
      - Componente novo: correr `scripts/build-comparison-component.mts`.
    - **Proteção:** `tests/visual-planner.test.ts` e `tests/visual-composition.test.ts`.
 
+10. **Comentários e tabela continuavam a ser os do concorrente (2.ª verificação).**
+    - **Causa:** só a IA do planner os passava para os nossos componentes. O plano do
+      Knipora foi feito antes de a tabela ter papéis definidos e nunca é refeito por cima.
+      O componente `testimonials` (3 cartões, sem título por cartão) também não era o
+      contentor de comentários Veloma que o utilizador deu. Resultado: títulos dos
+      testemunhos perdidos, 4.º testemunho cortado, a grelha de 8 avaliações e a tabela
+      ficaram como no concorrente.
+    - **Correção, por código e antes da IA** (`backend/services/libraryAdaptation.ts`):
+      - uma `<table>` de ✓/✗ com 3 colunas e até 8 linhas, ou os mesmos cartões no
+        telemóvel, passa para a nossa tabela (`comparison-table`);
+      - uma grelha de cartões de comentários passa para os cartões Veloma (`reviews`,
+        construído com `scripts/build-reviews-component.mts`):
+        - campos: título, nota + contagem, foto ou vídeo, bandeira NL/BE alternada,
+          nome, título + texto do comentário;
+        - conta como comentário um cartão com classe review/testimonial, aspas ou
+          estrelas;
+      - a IA deixa de mexer nos nós já convertidos.
+    - **Exceções (deixadas como no concorrente):**
+      - cartões de garantia ou de benefício, mesmo com título + texto;
+      - avaliações com menos de 5 estrelas (os nossos cartões mostram sempre 5 estrelas
+        Trustpilot);
+      - tabelas com mais de 8 linhas ou em que o produto não ganha todas.
+    - **Perde-se, de propósito** (está no rasto `libraryAdaptation` do contexto):
+      - a nota "parcial" (⚠️) da alternativa, que passa a ✗;
+      - as barras de distribuição de estrelas;
+      - "Verified" e as datas dos comentários.
+    - **Telemóvel:** o concorrente mostrava só 4 linhas (1, 2, 7, 8) atrás de "Show all".
+      A nossa tabela usa as 8 linhas da vista desktop.
+    - **Armadilhas técnicas:**
+      - Os elementos Funnelish ainda têm o seu `<style>` dentro durante a composição: o
+        CSS não conta como texto.
+      - O linkedom perde `!important` em `style.setProperty`: escrever o atributo `style`
+        como texto.
+      - O CSS Veloma força `display:flex !important` nos wrappers.
+      - As fotos `project:` só aparecem com o servidor. Numa renderização local é preciso
+        resolver `data-funnel-media`, senão parecem em falta.
+    - **Proteção:** `tests/library-adaptation.test.ts`. Kalmera e Liviara ficaram iguais
+      byte a byte.
+
+11. **Hero com ✓ vazios e etiqueta vermelha de desconto vazia.**
+    - **Causa:** esconder o texto de um USP 4–5 (ou do desconto sem oferta) deixava o
+      ícone da mesma linha.
+    - **Correção:** `hideIconOnlyRows` esconde a linha inteira. O botão do concorrente
+      mantém a 2.ª linha ("+ free test glass →"). A legenda é o primeiro texto curto
+      depois do botão.
+
 **Ainda por decidir ou por fazer:**
+- Vídeos do concorrente: a captura guarda só a imagem de pré-visualização (`poster`).
+  - Vídeos sem `poster` ficam caixas vazias. No Knipora são os 2 vídeos de "Whatever
+    else is in your car…" (`videos.funnelish.com/…mp4` no original).
+  - Nenhuma etapa transforma vídeos em GIF nem os envia ao Funnelish. Falta decidir:
+    GIF gerado a partir do mp4, ou o próprio vídeo.
+- Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
+  confiança, porque o perfil do produto não as declara. Na secção de comentários copiada
+  continuam visíveis.
+- A barra fixa do concorrente ("Within reach when it counts · Free test glass included")
+  é trocada pelo nosso sticky CTA, e essas duas frases perdem-se.
+- A legenda do vídeo do especialista no hero ("Norman Brown, firefighter for 28 years")
+  não tem lugar no nosso hero.
 - Secção 5: quando o concorrente constrói a página em custom HTML (como o Knipora), o
   corpo inteiro vai para o Funnelish como um único bloco de código. Os nossos componentes
   lá dentro ainda não são separados em componentes nativos editáveis.
