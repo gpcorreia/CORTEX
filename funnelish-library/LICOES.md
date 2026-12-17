@@ -207,6 +207,16 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       mais de 20% acima da aprovada.
     - **Proteção:** `tests/funnelish-viewport.test.ts` e o teste de grelha em
       `tests/funnelish-convert.test.ts`.
+16. **Segundo exemplo feito à mão pelo utilizador: o Inhalis (concorrente veladall.com, InhaleBoost). Lê `ESTRUTURA-MANUAL-INHALIS.md`.**
+    - **Concorrente parecido com o nosso template:** mapeia-se bloco a bloco. Os 4 blocos imagem + texto do concorrente vão para os 4 blocos "BASED ON USP" do template, que neste caso ficam.
+    - **Hero:** a prova social que o concorrente tem no hero (cartão de avaliação, caixa do médico) entra no nosso hero. O subtítulo do concorrente sai.
+    - **Prova repetida:** uma linha Trustpilot debaixo de cada imagem. Por baixo dos botões alternam a escassez e a garantia.
+    - **Erros a procurar antes de dar o funil por acabado:**
+      - comentários por traduzir;
+      - nome ou avatar com o género errado;
+      - nomes do concorrente que ficaram (o autor muda a meio do artigo);
+      - o mesmo número com dois países ("Britse" e "Nederlandse" specialisten);
+      - contadores com data fixa já expirada.
 
 **Ainda por decidir ou por fazer:**
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
