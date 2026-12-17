@@ -91,11 +91,9 @@ No Inhalis, o hero **não** leva o comentário estilo Facebook do Knipora. A pro
 | Pacotes de preço | vão para o checkout |
 | "Expert Customer Service" | rodapé |
 
-O motivo ainda não foi confirmado pelo utilizador. O provável:
-- **regra de confiança**: não se põem selos de imprensa nem números de clientes que não estejam nos parâmetros;
-- **estrutura do funil**: a oferta fica no checkout.
-
-Estes elementos são de confiança ou de oferta, não secções de conteúdo. Por isso não contrariam a regra "todas as secções do concorrente entram".
+Os motivos, confirmados pelo utilizador em 17/12:
+- **Os pacotes de preço nunca vão para a sales page.** O funil tem um checkout próprio para isso. Vale para todos os funis.
+- Os outros elementos foram mudanças pequenas do utilizador, não uma regra. O princípio continua a ser copiar o concorrente.
 
 ## Advertorial: mapa
 
@@ -121,7 +119,7 @@ Fica a estrutura do template: cabeçalho, artigo a 75%, sidebar a 25% (escondida
 - **"What Men Are Saying":** o concorrente tem 4 citações em texto simples. O utilizador usou o **carrossel do template** (`custom 8826`, o mesmo do Knipora), com o título "Wat klanten over Inhalis™ zeggen" e "Beoordeling 4,8 / 5,0", como na sidebar do concorrente.
   - Cada cartão tem título, estrelas, texto, nome com idade, "Geverifieerde klant" e data.
   - Os nomes são localizados e as idades mantêm-se: 59, 47, 51 e 57.
-  - **Os textos foram reescritos** com um tom mais leve: "discreet, gebruiksgemak, compact formaat". As citações do concorrente sobre Viagra e efeitos secundários não estão lá. Falta confirmar o motivo com o utilizador.
+  - **Os textos ficaram mais leves por engano.** Foi o tradutor externo que o utilizador usou que os suavizou. **Não é para replicar.** A copy é sempre o mais agressiva possível, e as citações do concorrente (Viagra, efeitos secundários, "within minutes") entram traduzidas com a força original.
 - **Imagens de produto a mais na parte final**, antes da decisão:
   - "Waarom je het zonder risico kunt proberen" leva o produto na mão;
   - "De mannen die wachtten" leva um homem com o produto.

@@ -64,6 +64,33 @@ Sem uma versão manual de referência, preservar o body completo do concorrente 
 - **Cidades e referências locais** do país de destino em todo o funil. Isto já está coberto por `translation-prompt.md` e por `03-translation-execution.md`, que não se alteram.
 - Melhorar a conversão (história, persuasão, CTA) é permitido e desejável. Tornar a copy mais agressiva do que a do concorrente é um passo à parte, que só se faz a pedido.
 
+## Regras do utilizador a partir dos funis feitos à mão (Knipora e Inhalis, 2026-12-17)
+
+Os guias completos estão em `funnelish-library/ESTRUTURA-MANUAL-KNIPORA.md` e `funnelish-library/ESTRUTURA-MANUAL-INHALIS.md`.
+
+- **Tom: o mais agressivo possível, sempre.** Uma copy mais suave do que a do concorrente é um erro, venha de onde vier (tradutor, revisão ou adaptação). No Inhalis, um tradutor externo suavizou os testemunhos, e isso não pode acontecer.
+- **Pacotes de preço e ofertas nunca vão para a Sales Page.** O funil tem uma página de checkout própria para isso. Os pacotes do concorrente não entram, e isto não conta como "secção do concorrente em falta".
+- **Primeiro decide-se o caso:**
+  - concorrente parecido com o template: mapeia-se 1:1, e os blocos imagem + texto do concorrente vão para os 4 blocos "BASED ON USP";
+  - concorrente diferente: constrói-se com componentes nativos, como no Knipora.
+- **Hero:** o nosso é a base. A prova do hero do concorrente entra (cartão de avaliação, caixa do médico). O subtítulo do concorrente sai. Levam sempre 5 USPs curtas, sem negrito.
+- **Prova repetida:** a linha Trustpilot da nota e do número de avaliações vai debaixo de cada imagem dos blocos imagem + texto.
+- **Nomes localizados iguais em todo o funil:** o autor, os médicos e as pessoas das histórias. Não pode ficar nenhum nome, instituição ou país do concorrente (por exemplo "Mitchell" ou "British Journal").
+- **Comentários do Facebook:**
+  - traduzidos;
+  - com nome e avatar do mesmo género que o original;
+  - no mesmo número que no concorrente.
+- **Verificação automática** (`backend/services/funnelQa.ts`):
+  - no fim da tradução, as notas "⚠ Verificação do funil" assinalam:
+    - texto por traduzir;
+    - o país do concorrente;
+    - nomes e marca do concorrente;
+    - traduções muito mais curtas do que o original (cortadas ou suavizadas);
+    - contadores com data fixa já passada;
+  - na secção 5, o registo assinala contadores expirados e imagens fora do Funnelish.
+
+  As notas não bloqueiam nada, mas cada uma tem de ser vista antes de aprovar.
+
 ## Aprendizagem entre produtos
 
 - **Exemplos curados** (versionados): `agents/references/adaptation-examples/*.json`.
