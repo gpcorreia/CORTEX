@@ -68,7 +68,8 @@ Sem uma versão manual de referência, preservar o body completo do concorrente 
 
 Os guias completos estão em `funnelish-library/ESTRUTURA-MANUAL-KNIPORA.md` e `funnelish-library/ESTRUTURA-MANUAL-INHALIS.md`.
 
-- **Tom: o mais agressivo possível, sempre.** Uma copy mais suave do que a do concorrente é um erro, venha de onde vier (tradutor, revisão ou adaptação). No Inhalis, um tradutor externo suavizou os testemunhos, e isso não pode acontecer.
+- **Tom: a mesma agressividade do concorrente, nem menos nem mais.** Se o concorrente já é agressivo, chega. Suavizar é um erro, venha de onde vier (tradutor, revisão ou adaptação): no Inhalis, um tradutor externo suavizou os testemunhos. Intensificar também não se faz.
+- **Todo o contexto vai para o mercado de destino.** Cidades, pessoas, médicos, especialistas e instituições mudam para o país de venda. Se se vende para a Holanda, "240 especialistas britânicos" passa a "240 especialistas holandeses" (ou belgas, no mercado NL/BE). No funil não pode ficar nenhuma referência ao país do concorrente; a verificação automática assinala as que escapem.
 - **Pacotes de preço e ofertas nunca vão para a Sales Page.** O funil tem uma página de checkout própria para isso. Os pacotes do concorrente não entram, e isto não conta como "secção do concorrente em falta".
 - **Primeiro decide-se o caso:**
   - concorrente parecido com o template: mapeia-se 1:1, e os blocos imagem + texto do concorrente vão para os 4 blocos "BASED ON USP";
