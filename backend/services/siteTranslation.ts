@@ -10,6 +10,7 @@ import { readInputs, validateInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { discoverMedia, originalImageUrl } from "./mediaCollector.js";
 import { enqueueAiWork, isAiWorkQueued } from "./branding.js";
+import { expiredDeadlines, translationQaNotes, type QaPage } from "./funnelQa.js";
 import {
   readPageCaptures,
   savePageCapture,
@@ -536,6 +537,7 @@ async function makePreviews(
   cache: Record<string, string>,
   blockKey: (block: TextBlock) => string,
 ) {
+  const qaPages: QaPage[] = [];
   for (const p of ctx.pages) {
     Object.assign(state.assets,p.capture.localAssets??{});
     const translations = Object.fromEntries(
@@ -598,10 +600,11 @@ async function makePreviews(
         .split(path.sep)
         .join("/");
     await mkdir(path.join(ctx.project, dir), { recursive: true });
-    await writeFile(
-      path.join(ctx.project, output),
-      p.fixed?p.capture.html:renderComposedPage(p.capture, translations, ctx.inputs.locale, media),
-    );
+    const html = p.fixed?p.capture.html:renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
+    await writeFile(path.join(ctx.project, output), html);
+    for (const d of expiredDeadlines(html))
+      state.notes.push(`⚠ Verificação do funil · ${p.page}: contador com data fixa já terminada (${d}).`);
+    if (!p.fixed) qaPages.push({ page: p.page, blocks: p.capture.blocks.map((b) => ({ id: b.id, source: b.source, translation: translations[b.id] })) });
     const translatedDir = path.join(
       ctx.project,
       "funil/traducao",
@@ -625,6 +628,7 @@ async function makePreviews(
     );
     state.pages.push({ competitor: p.competitor, page: p.page, output });
   }
+  state.notes.push(...translationQaNotes({ locale: ctx.inputs.locale, pages: qaPages, keep: [ctx.compositionProduct.productName, ctx.brand?.brandName ?? ""].filter(Boolean), sourceBrand: ctx.compositionProduct.sourceBrand }).map((n) => "⚠ Verificação do funil · " + n));
   state.notes = [...new Set(state.notes)];
 }
 

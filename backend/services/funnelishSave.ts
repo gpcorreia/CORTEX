@@ -12,6 +12,7 @@ import type { Library } from "./funnelishLibrary.js";
 import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
 import { localProjectFile } from "./funnelPreview.js";
+import { configQaNotes } from "./funnelQa.js";
 
 export const SAVE_PAGES = ["advertorial", "content", "checkout", "upsell-purchase", "thank-you", "upsell-thank-you"] as const;
 export type SavePage = (typeof SAVE_PAGES)[number];
@@ -454,6 +455,7 @@ export async function saveApprovedPages(
         const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName, brandColour: target.brandColour });
         sent = config;
         await writeFile(path.join(dir, "config-enviado.json"), JSON.stringify(config));
+        for (const note of configQaNotes(config)) log(`${ref.name}: ⚠ ${note}`);
         await writeFile(path.join(dir, "layout.json"), JSON.stringify(layout));
         entry = {
           page: ref.page, stepId: ref.stepId, pageId: ref.pageId, name: ref.name, abPercent: ref.abPercent,
