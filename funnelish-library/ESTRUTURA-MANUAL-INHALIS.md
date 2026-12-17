@@ -173,3 +173,24 @@ Fica a estrutura do template: cabeçalho, artigo a 75%, sidebar a 25% (escondida
    - comentários em inglês;
    - nomes de outros produtos;
    - contadores com data fixa.
+
+## Correções gravadas a 17/12/2026 (sem publicar; o utilizador revê e publica)
+
+**Advertorial:**
+- Os 6 comentários foram traduzidos com a força original e têm nomes e fotos de homem (avatares na pasta Inhalis).
+- O carrossel tem as 4 citações reais do concorrente e a nota 4,7. "Daan Jansen, 51" passa a ser a mesma pessoa da história do artigo.
+- Os restos Mitchell e Bennett foram localizados.
+
+**Sidebar do advertorial:**
+- **Mostrava a embalagem "InhaleBoost" do concorrente** (`content-b71063e15e550f03`). O Brand & Media aprovou-a sem a editar.
+- Foi trocada por `brand/scene-pack-1-r2.webp`: a mesma cena, com o rótulo Inhalis.
+- **Lição:** antes de dar um funil por acabado, abre todas as imagens com produto e confirma a marca. Não basta procurar no texto.
+
+**Sales page:**
+- A barra do topo passou para o azul-escuro em toda a largura.
+- Entrou a 6.ª FAQ ("familie en vrienden").
+
+**Checkout:**
+- A nota passou para "(4,7 beoordeling)", numa imagem nova.
+- O número de clientes passou para "15.000+ tevreden klanten".
+- As caras deixaram de vir do randomuser.me.
