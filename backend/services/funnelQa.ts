@@ -116,3 +116,32 @@ export function configQaNotes(config: unknown, now = new Date()): string[] {
     notes.push(`imagem fora do Funnelish (${short(url, 90)}): se esse site mudar ou cair, a imagem desaparece. Subir para a galeria.`);
   return [...new Set(notes)];
 }
+
+/**
+ * Share of the approved page's text blocks (data-funnel-block, desktop view)
+ * present anywhere in a converted Funnelish config: native text, FAQ titles,
+ * custom code. Checked BEFORE saving: a store-built competitor (Shopify) once
+ * reached Funnelish with 3% of its advertorial and 25% of its sales page
+ * (Lungs Pills, 2026-12-17), and only the post-save check noticed.
+ */
+export async function approvedTextCoverage(approvedHtml: string, config: unknown) {
+  const { parseHTML } = await import("linkedom");
+  const d = parseHTML(approvedHtml).document;
+  const root = d.querySelector('[data-visual-layout="desktop"]') || d.body;
+  for (const e of [...root.querySelectorAll("style,script,[data-hidden-template-sample]")]) e.remove();
+  const decode = (s: string) =>
+    s.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
+  const norm = (s: string) => decode(s).replace(/\s+/g, "").toLowerCase();
+  const strings: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") strings.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(config);
+  const haystack = norm(strings.join(" "));
+  const blocks = [...new Set([...root.querySelectorAll("[data-funnel-block]")].map((e) => (e.textContent || "").replace(/\s+/g, " ").trim()))]
+    .filter((t) => t.length > 3);
+  const missing = blocks.filter((t) => !haystack.includes(norm(t)));
+  return { total: blocks.length, missing, ratio: blocks.length ? 1 - missing.length / blocks.length : 1 };
+}

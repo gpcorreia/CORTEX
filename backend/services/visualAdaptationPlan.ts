@@ -98,7 +98,7 @@ export async function applyVisualAdaptation(
   const trace: any[] = [];
   const locate = (id: string) =>
     root.querySelector(`[data-visual-node$="-${id}"]`);
-  for (const op of plan.pages[page]?.operations || []) {
+  for (const op of mergeFaqOperations(plan.pages[page]?.operations || [], view)) {
     const ids = op.nodes[view] || [];
     if (!ids.length && !op.slot) continue;
     const scopeDoc = op.scope === "template" ? template?.document : d;
@@ -153,6 +153,9 @@ export async function applyVisualAdaptation(
       ))
         if (["font-family", "color", "text-align"].includes(key) && typeof value === "string")
           (replacement as HTMLElement).style.setProperty(key, value);
+      // One FAQ list holds every question: entries beyond the Library's five
+      // repeat its last entry (same classes, so the same styling).
+      if (op.component === "faq" && op.sourceFields) faqEntries(replacement, Object.keys(op.sourceFields));
       const reference = op.reference
         ? plan.references[op.reference]
         : undefined;
@@ -257,6 +260,8 @@ export async function applyVisualAdaptation(
           if (!n.parentElement?.closest("style,script"))
             n.nodeValue = (n.nodeValue || "").split(alias).join(productName);
       }
+      // After the sample photos are hidden: a column left with nothing goes.
+      if (op.sourceFields) collapseEmptyColumns(replacement);
       if (component.articleFullBleed) {
         const gutter = Number(component.articleFullBleed);
         replacement.setAttribute(
@@ -284,6 +289,12 @@ export async function applyVisualAdaptation(
         destination.append(replacement);
       } else first.before(replacement);
       targets.forEach((e) => e!.remove());
+      // The competitor's gap to the next block belonged to the nodes we replaced:
+      // with more competitor content right after, keep a section gap.
+      if (!op.intoSlot && replacement.nextElementSibling && !/margin-bottom/.test(replacement.getAttribute("style") || ""))
+        replacement.setAttribute("style", (replacement.getAttribute("style") || "") + ";margin-bottom:48px");
+      if (op.component === "faq" && op.sourceFields && !op.intoSlot)
+        absorbFaqLeftovers(replacement, source);
     }
     trace.push({
       kind: op.kind,
@@ -294,6 +305,117 @@ export async function applyVisualAdaptation(
     });
   }
   return trace;
+}
+
+type Operation = VisualAdaptationPlan["pages"][string]["operations"][number];
+/** Consecutive FAQ operations (the planner splits 11 questions into 5 + 5 + …)
+ *  become one: heading of the first, then every question/answer pair in order. */
+export function mergeFaqOperations(operations: Operation[], view: string) {
+  const out: Operation[] = [];
+  for (const op of operations) {
+    const prev = out[out.length - 1];
+    if (
+      prev && prev.kind === "replace" && op.kind === "replace" &&
+      prev.component === "faq" && op.component === "faq" &&
+      prev.sourceFields && op.sourceFields && !prev.intoSlot && !op.intoSlot &&
+      prev.scope !== "template" && op.scope !== "template"
+    ) {
+      const pairs = (fields: NonNullable<Operation["sourceFields"]>) =>
+        Object.keys(fields)
+          .filter((k) => /^f\d+$/.test(k) && Number(k.slice(1)) >= 2)
+          .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+          .map((k) => fields[k])
+          .filter((v) => (Array.isArray(v) ? v.length : Boolean(v)));
+      const all = [...pairs(prev.sourceFields), ...pairs(op.sourceFields)];
+      const sourceFields: NonNullable<Operation["sourceFields"]> = { f1: prev.sourceFields.f1 ?? [] };
+      all.forEach((v, i) => (sourceFields["f" + (i + 2)] = v));
+      const nodes = { ...prev.nodes };
+      for (const v of new Set([...Object.keys(prev.nodes), ...Object.keys(op.nodes)]))
+        nodes[v] = [...(prev.nodes[v] || []), ...(op.nodes[v] || [])];
+      out[out.length - 1] = { ...prev, nodes, sourceFields, evidence: prev.evidence + " + " + op.evidence };
+    } else out.push(op);
+  }
+  return out;
+}
+/** Adds FAQ entries (copies of the last one) until every field f2…fN exists. */
+function faqEntries(component: Element, keys: string[]) {
+  const max = Math.max(...keys.filter((k) => /^f\d+$/.test(k)).map((k) => Number(k.slice(1))));
+  const entries = () => [...component.querySelectorAll(".faq-wrapper")].map((e) => e.closest(".element-wrapper") || e);
+  let last = entries().at(-1);
+  if (!last) return;
+  let next = Math.max(...[...component.querySelectorAll("[data-component-field]")].map((e) => Number(e.getAttribute("data-component-field")!.slice(1)))) + 1;
+  while (next < max) {
+    const copy = last.cloneNode(true) as Element;
+    const fields = [...copy.querySelectorAll("[data-component-field]")];
+    if (fields.length !== 2) return;
+    fields[0].setAttribute("data-component-field", "f" + next);
+    fields[1].setAttribute("data-component-field", "f" + (next + 1));
+    last.after(copy);
+    last = copy;
+    next += 2;
+  }
+}
+/** A competitor question left right after the planned FAQ (the planner had no
+ *  slot for it) joins our list instead of showing in the competitor's style. */
+function absorbFaqLeftovers(component: Element, source: TextBlock[]) {
+  const known = new Set(source.map((b) => b.id));
+  for (let next = component.nextElementSibling; next; ) {
+    const item = next;
+    next = next.nextElementSibling;
+    if (!(item.matches("details,[class*=faq i],[class*=accordion i]") || item.querySelector("details,summary,[class*=faq i],[class*=accordion i]"))) break;
+    const ids = [...item.querySelectorAll("[data-funnel-block]")]
+      .map((e) => e.getAttribute("data-funnel-block")!)
+      .filter((id, i, all) => known.has(id) && all.indexOf(id) === i);
+    if (ids.length < 2) break;
+    const entries = [...component.querySelectorAll(".faq-wrapper")].map((e) => e.closest(".element-wrapper") || e);
+    const model = entries.at(-1);
+    if (!model) break;
+    const copy = model.cloneNode(true) as Element;
+    const fields = [...copy.querySelectorAll("[data-component-field]")];
+    if (fields.length !== 2) break;
+    const fill = (field: Element, blockIds: string[]) => {
+      field.replaceChildren();
+      for (const id of blockIds) {
+        const block = source.find((b) => b.id === id)!;
+        const target = blockIds.length === 1 ? field : field.ownerDocument.createElement("p");
+        target.innerHTML = block.source;
+        target.setAttribute("data-funnel-block", block.id);
+        if (target !== field) field.append(target);
+      }
+    };
+    fill(fields[0], [ids[0]]);
+    fill(fields[1], ids.slice(1));
+    model.after(copy);
+    item.remove();
+  }
+}
+
+/** A column whose fields and images are all hidden (no competitor image for
+ *  an image + text component) would leave an empty half: hide it and let the
+ *  other column take the row, centred at a readable width. */
+function collapseEmptyColumns(root: Element) {
+  const hidden = (e: Element) => Boolean(e.closest("[data-hidden-template-sample]"));
+  const parts = (e: Element) => [...e.querySelectorAll("[data-component-field],img[data-component-image]")];
+  for (const row of [...root.querySelectorAll(".container")]) {
+    const boxes = [...row.children].filter((b) => b.classList.contains("container-box"));
+    if (boxes.length < 2) continue;
+    const empty = boxes.filter((b) => parts(b).length && parts(b).every(hidden));
+    if (!empty.length || empty.length === boxes.length) continue;
+    for (const b of empty) {
+      (b as HTMLElement).style.setProperty("display", "none", "important");
+      b.setAttribute("data-hidden-template-sample", "true");
+    }
+    const kept = boxes.filter((b) => !empty.includes(b));
+    if (kept.length === 1)
+      for (const text of [...kept[0].querySelectorAll("h1,h2,h3,h4,p,.headline-inner,.paragraph-inner")])
+        (text as HTMLElement).style.setProperty("text-align", "center", "important");
+    for (const b of kept)
+      b.setAttribute(
+        "style",
+        (b.getAttribute("style") || "") +
+          (kept.length === 1 ? ";flex:1 1 100% !important;width:100% !important;max-width:820px !important;margin-left:auto !important;margin-right:auto !important;text-align:center" : ""),
+      );
+  }
 }
 
 function hideSample(e: Element) {

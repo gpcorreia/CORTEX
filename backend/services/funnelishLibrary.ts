@@ -102,7 +102,8 @@ export function detectReviews(section: LayoutNode): ReviewsData | null {
   const outside = all.filter((l) => !inGrid.has(l.node) && !(l.kind === "image" && l.w < 40));
   // Outside the cards: one title and an optional rating line, nothing else.
   if (outside.some((l) => !isText(l)) || outside.length < 1 || outside.length > 2) return null;
-  return { title: outside[0].text, rating: outside[1] ? inlineHtml(outside[1].html) : null, cards };
+  // The template keeps its star line above the title, so stars read with the title are dropped.
+  return { title: outside[0].text.replace(/^[\s★☆]+/, ""), rating: outside[1] ? inlineHtml(outside[1].html) : null, cards };
 }
 
 export interface ComparisonData {
@@ -185,10 +186,10 @@ export function buildReviews(lib: NonNullable<Library["reviews"]>, data: Reviews
   title.content = `${stars}<h3><strong>${esc(data.title)}</strong></h3>`;
   if (data.rating) rating.content = `<h2>${data.rating}</h2>`;
   else st(rating).desktop.visible = st(rating).mobile.visible = false;
-  // One box per approved card: repeat the last model card, drop the extra ones.
+  // One box per approved card, all from the last model card: the template's first box has its
+  // own photo size and fit, which made the first card taller than the rest in the carousel.
   const model = grid.children.at(-1);
-  while (grid.children.length < data.cards.length) grid.children.push(JSON.parse(JSON.stringify(model)));
-  grid.children.length = data.cards.length;
+  grid.children = data.cards.map(() => JSON.parse(JSON.stringify(model)));
   st(grid).desktop.children = grid.children.map(({ children: _c, ...slot }: Json) => slot);
   data.cards.forEach((c, i) => {
     const card = grid.children[i].children[0];
@@ -200,6 +201,11 @@ export function buildReviews(lib: NonNullable<Library["reviews"]>, data: Reviews
     set(s.card.text, (n) => (n.content = `<p>${c.text}</p>`));
   });
   return renumber(root, newId, parent);
+}
+
+/** Id of the card container of a built reviews block (its Funnelish class is .el-<id>). */
+export function reviewsGridId(lib: NonNullable<Library["reviews"]>, built: Json) {
+  return at(built, lib.slots.cards.path).id as number;
 }
 
 // Colours for the comparison table from the brand colour.

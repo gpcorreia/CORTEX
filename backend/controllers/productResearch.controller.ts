@@ -4,8 +4,9 @@ import { competitorsFromProducts, type Product } from "../services/research.js";
 import { readInputs, saveInputs, validateInputs } from "../services/inputs.js";
 import { getMediaJob } from "../services/mediaJobs.js";
 import { isBrandBusy } from "../services/branding.js";
-import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearchCandidates } from "../repositories/product.repository.js";
+import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearchCandidates, productResearchImageStore } from "../repositories/product.repository.js";
 import { payloadHash, validateCandidatePayload } from "../services/productResearchCandidates.js";
+import { cacheCandidateImages } from "../services/productResearchImages.js";
 import { getCoachCandidates } from "../repositories/product.repository.js";
 import { sendToCoach } from "../services/sendToCoach.js";
 import {assertWorkflowActive} from '../services/workflowPipeline.js';
@@ -61,7 +62,9 @@ export class ProductResearchController {
   receiveCandidates = async (req: ControllerRequest, res: Response, next: NextFunction) => {
     try {
       const payload = validateCandidatePayload(req.body);
-      const result = await ingestProductResearchCandidates(payload, payloadHash(payload));
+      // The hash identifies the payload as received; images are copied afterwards.
+      const hash = payloadHash(payload);
+      const result = await ingestProductResearchCandidates(await cacheCandidateImages(payload, productResearchImageStore), hash);
       res.status(200).json(result);
     } catch (error) {
       const typed = error as Error & { code?: string };

@@ -14,7 +14,7 @@ import type {
 } from "./templateComposition.js";
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
-import { ensureMarketFlags } from "./marketFlags.js";
+import { ensureMarketFlags, ensureReviewStars } from "./marketFlags.js";
 import { adaptLibraryComponents, withoutConsumed, type LibraryMemory } from "./libraryAdaptation.js";
 import { themeComparison } from "./funnelishLibrary.js";
 import {
@@ -396,6 +396,20 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
     "header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]",
   ).forEach((e) => exclude(e, "Chrome supplied by the Library template"));
   const main = d.querySelector("main") || d.body;
+  // Store pages keep their content in <main>; what sits beside it (promo and
+  // countdown bars above the header, cart drawers, popups) is store chrome.
+  if (main !== d.body)
+    for (let e: Element = main; e.parentElement && e !== d.body; e = e.parentElement)
+      for (const sibling of [...e.parentElement.children])
+        if (
+          sibling !== e &&
+          !sibling.matches("style,script,link,meta,noscript,template") &&
+          (visibleText(sibling).trim() || sibling.querySelector("img,video,picture,svg,canvas"))
+        )
+          exclude(sibling, "Store chrome outside <main> (promo/countdown bar, drawer, popup)");
+  // We never keep the competitor's countdowns: the template has its own urgency.
+  for (const e of [...main.querySelectorAll('[id*="countdown" i],[class*="countdown" i]')])
+    exclude(e, "Competitor countdown: the Library template supplies urgency");
   const metrics = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
   // Remove dormant alternative widgets, not collapsed FAQ/accordion answers.
   for (const e of [...main.querySelectorAll("*")])
@@ -564,6 +578,7 @@ function fillHeroTrust(
   view: string,
   branded: boolean,
   sourceReview?: TextBlock,
+  reviewers?: Record<string, string>,
 ) {
   const slot = d.querySelector(components.heroTrustSlot || "__missing_slot__"),
     markup = components.heroTrustMarkup?.[view];
@@ -594,11 +609,11 @@ function fillHeroTrust(
     field.setAttribute("data-funnel-block", testimonial.id);
   }
   // A review card's body has no leading name: a <strong> inside it is emphasis.
-  const sourceName = testimonial && testimonial !== sourceReview
+  const sourceName = (testimonial && testimonial !== sourceReview
     ? parseHTML(
         "<html><body>" + testimonial.source + "</body></html>",
       ).document.querySelector("strong")?.textContent || ""
-    : "";
+    : "") || (testimonial && reviewers?.[testimonial.id]) || "";
   const proof = source.blocks.find((b) =>
       /\d[.,]\d\s*\/\s*5/.test(plain(b.source)),
     ),
@@ -646,6 +661,8 @@ const priceText =
 /** Hero facts read from the competitor's own hero, in DOM order. Never invented. */
 export interface SourceHero {
   usps: TextBlock[];
+  /** The sentence under an <h1> that is only the product name: the hero promise. */
+  promise?: TextBlock;
   /** Title + description pairs that share one list item in the source
    *  (e.g. <li><strong>Built to last</strong> <span>Hardened steel tip.</span></li>):
    *  one USP slot each, never one slot per fragment. */
@@ -656,8 +673,31 @@ export interface SourceHero {
   ctaExtra?: TextBlock[];
   caption?: TextBlock;
   discountPercent?: number;
+  /** The first offer of a bundle picker ("Buy 1 · 50% OFF · €33,99 · ~~€76,95~~"):
+   *  plain price text from <div>s the text blocks never cover. Numbers only. */
+  offer?: { price: string; compareAt?: string };
   /** A real customer comment from the competitor page, when none is quoted. */
   review?: TextBlock;
+  /** Reviewer names printed in the competitor's review cards, by quote block id. */
+  reviewers?: Record<string, string>;
+}
+/** "Linda M., 65 · ✓ Verified" → "Linda M., 65": the reviewer line of a card. */
+export function reviewerName(text: string) {
+  const line = text.replace(/\s+/g, " ").split(/\s[·•|–-]\s|✓|✔/)[0].trim();
+  return /^\p{Lu}[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*\.?){0,2}(?:,\s*\d{2})?$/u.test(line) && line.length <= 40 ? line : "";
+}
+/** The reviewer of a quote: the short name line in the same card. */
+export function sourceReviewer(quote: Element) {
+  let card: Element | null = quote.parentElement;
+  for (let up = 0; card && up < 4; up++, card = card.parentElement) {
+    if (!/^(DIV|LI|ARTICLE|FIGURE|BLOCKQUOTE)$/.test(card.tagName)) continue;
+    for (const e of [...card.querySelectorAll("*")]) {
+      if (e === quote || quote.contains(e) || e.contains(quote) || e.children.length > 2) continue;
+      const name = reviewerName(e.textContent || "");
+      if (name) return name;
+    }
+  }
+  return "";
 }
 /** "…with SafePro X." at the end of a heading, when that name is the source
  *  brand (repeated elsewhere on the page). Our template already prints the
@@ -671,7 +711,7 @@ export function promiseWithoutBrand(html: string, blocks: TextBlock[]) {
   const uses = blocks.filter((b) => plain(b.source.replace(/&#160;|&nbsp;/g, " ")).includes(name)).length;
   return uses >= 3 ? html.slice(0, match.index) : html;
 }
-function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
+export function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
   const element = (b: TextBlock) =>
     region.querySelector(
       b.textNode !== undefined
@@ -683,18 +723,58 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
     .filter((b) => b.kind === "html")
     .map((b) => ({ b, e: element(b) }))
     .filter((x): x is { b: TextBlock; e: Element } => Boolean(x.e))
-    .sort((x, y) => order.get(x.e)! - order.get(y.e)!);
+    .sort(
+      (x, y) =>
+        order.get(x.e)! - order.get(y.e)! ||
+        // Text nodes of one element keep their order in that element.
+        (x.b.textNode ?? 0) - (y.b.textNode ?? 0),
+    );
+  // A class names a button ("btn", "btn-v2", "add-btn"), not a theme setting
+  // such as <body class="link-btns--arrow action-btns--center">, which would
+  // make every element of the page look like it sits inside a button.
+  const buttonClass = (e: Element) =>
+    !/^(HTML|BODY|MAIN|SECTION|ARTICLE|HEADER|FOOTER)$/.test(e.tagName) &&
+    String(e.getAttribute("class") || "")
+      .split(/\s+/)
+      .some((c) => /^(?:btn|button)(?:[-_]|$)|[-_](?:btn|button)$/i.test(c));
+  const closestButtonClass = (e: Element) => {
+    for (let x: Element | null = e; x; x = x.parentElement) if (buttonClass(x)) return x;
+    return null;
+  };
   const isCta = (e: Element) =>
-    Boolean(e.closest('a.btn,a.btn-v2,button,[class*="btn" i],[role=button],a[class*="button" i],a[class*="cta" i]'));
+    Boolean(e.closest('a.btn,a.btn-v2,button,[role=button],a[class*="button" i],a[class*="cta" i]') || closestButtonClass(e));
   const ctaHost = (e: Element) =>
-    e.closest('a,button,[role=button],[class*="btn" i]');
+    e.closest('a,button,[role=button]') || closestButtonClass(e);
   const headline = located.findIndex((x) => x.b.role === "headline");
   const ctaIndex = located.findIndex((x, i) => i > headline && isCta(x.e));
   const facts: SourceHero = { usps: [] };
-  const groups = new Map<Element, TextBlock[]>();
+  // A product page's <h1> is often the bare product name (repeated in the
+  // photos' alt texts); the promise is then the sentence right below it.
+  if (headline >= 0) {
+    const title = plain(located[headline].b.source);
+    // Identical alt texts share one block, so count the elements carrying it.
+    const repeats = [...region.querySelectorAll("[alt],[title],[aria-label]")].filter((e) =>
+      ["alt", "title", "aria-label"].some((a) => (e.getAttribute(a) || "").trim() === title),
+    ).length;
+    const next = located[headline + 1];
+    if (
+      repeats >= 3 &&
+      next &&
+      (ctaIndex < 0 || headline + 1 < ctaIndex) &&
+      !isCta(next.e) &&
+      next.b.textNode === undefined &&
+      !opensQuote(plain(next.b.source)) &&
+      plain(next.b.source).length >= 20 &&
+      plain(next.b.source).length <= 200
+    )
+      facts.promise = next.b;
+  }
+  // One USP per source item: a list item, or the element whose text the
+  // parser split into several text nodes ("Clears Tar ", "&", " Mucus Buildup").
+  const items = new Map<Element, TextBlock[]>();
   for (const [i, { b, e }] of located.entries()) {
     const text = plain(b.source);
-    if (i <= headline) continue;
+    if (i <= headline || b === facts.promise) continue;
     // Captions of the hero video/photo (an expert's name) are not benefits.
     if (e.closest("figure,figcaption")) continue;
     if (!facts.price && priceText.test(text)) {
@@ -714,44 +794,119 @@ function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHero {
       (facts.ctaExtra ||= []).push(b);
     else if (ctaIndex >= 0 && i > ctaIndex && !facts.caption && !isCta(e) && text.length < 90 && text.length >= 8)
       facts.caption = b;
-    else if (
-      (ctaIndex < 0 || i < ctaIndex) &&
-      !opensQuote(text) &&
-      text.length >= 8 &&
-      text.length <= 140 &&
-      !isCta(e)
-    ) {
-      facts.usps.push(b);
-      const item = e.closest("li");
-      if (item && region.contains(item)) {
-        const group = groups.get(item);
-        if (group) group.push(b);
-        else groups.set(item, [b]);
-      }
+    else if ((ctaIndex < 0 || i < ctaIndex) && !isCta(e)) {
+      const li = e.closest("li");
+      const item = li && region.contains(li) ? li : e;
+      if (!items.has(item)) items.set(item, []);
+      items.get(item)!.push(b);
     }
   }
-  if ([...groups.values()].some((g) => g.length > 1)) {
-    const grouped = new Set([...groups.values()].flat());
-    const seen = new Set<TextBlock[]>();
-    facts.uspGroups = facts.usps.flatMap((b) => {
-      if (!grouped.has(b)) return [[b]];
-      const g = [...groups.values()].find((x) => x.includes(b))!;
-      if (seen.has(g)) return [];
-      seen.add(g);
-      return [g];
-    });
+  const itemText = (parts: TextBlock[]) => plain(parts.map((b) => b.source).join(""));
+  let usable = [...items.entries()].filter(([, parts]) => {
+    const text = itemText(parts);
+    return !opensQuote(text) && text.length >= 8 && text.length <= 140;
+  });
+  // Benefits come as a run of sibling items (pills in one grid, bullets in one
+  // list). With such a run, stock, shipping and countdown lines are not USPs.
+  const siblings = new Map<Element | null, typeof usable>();
+  for (const entry of usable) {
+    const parent = entry[0].parentElement;
+    if (!siblings.has(parent)) siblings.set(parent, []);
+    siblings.get(parent)!.push(entry);
   }
+  const run = [...siblings.values()]
+    .filter((entries) => entries.length >= 2)
+    .sort((a, b) => b.length - a.length)[0];
+  if (run) usable = run;
+  for (const [, parts] of usable)
+    for (const b of parts) if (!facts.usps.includes(b)) facts.usps.push(b);
+  if (usable.some(([, parts]) => parts.length > 1))
+    facts.uspGroups = usable.map(([, parts]) => parts);
   // A percentage the competitor states itself (e.g. on the CTA) wins over arithmetic.
   const stated = [facts.cta, facts.caption, ...located.map((x) => x.b)]
     .map((b) => b && plain(b.source).match(/(?<!\d)(\d{1,2})\s?%/))
     .find(Boolean);
   if (facts.discountPercent && stated) facts.discountPercent = Number(stated[1]);
+  if (!facts.price) facts.offer = sourceOffer(region, facts);
   return facts;
+}
+/** The first priced option of the hero (a bundle picker's "Buy 1"), with its
+ *  struck-through price and the discount it states. Never a computed price. */
+export function sourceOffer(region: Element, facts: SourceHero) {
+  const own = (e: Element) =>
+    [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent || "").join("").replace(/\s+/g, " ").trim();
+  const was = (e: Element) =>
+    /compare|full|was|old|regular|strike|before/i.test(String(e.getAttribute("class") || "")) ||
+    Boolean(e.closest("s,del,strike"));
+  const prices = [...region.querySelectorAll('[class*="price" i]')].filter(
+    (e) => !e.closest("select,option,script,style,[hidden]") && priceText.test(own(e)),
+  );
+  const now = prices.find((e) => !was(e));
+  if (!now) return undefined;
+  // The option holding this price: the nearest ancestor with a struck price too.
+  let option: Element | null = now.parentElement;
+  for (let up = 0; option && up < 4 && !prices.some((p) => was(p) && option!.contains(p)); up++)
+    option = option.parentElement;
+  const compare = option ? prices.find((p) => was(p) && option!.contains(p)) : undefined;
+  const offer = { price: own(now), ...(compare ? { compareAt: own(compare) } : {}) };
+  // The whole option (title, "50% OFF" label, prices): widest ancestor that
+  // still holds no other option's current price.
+  let whole = option;
+  while (whole?.parentElement && region.contains(whole.parentElement) &&
+    !prices.some((p) => p !== now && !was(p) && whole!.parentElement!.contains(p)))
+    whole = whole.parentElement;
+  // Text pieces joined with spaces: "Buy 1" + "50% OFF" is not "Buy 150% OFF".
+  const words: string[] = [];
+  if (whole) {
+    const walker = whole.ownerDocument.createTreeWalker(whole, 4);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) words.push(n.textContent || "");
+  }
+  const percent = words.join(" ").match(/(?<!\d)(\d{1,2})\s?%/);
+  if (percent) facts.discountPercent = Number(percent[1]);
+  else if (compare) {
+    const value = (t: string) => Number((t.match(/\d[\d.,]*/)?.[0] || "").replace(/[.,](?=\d{3}\b)/g, "").replace(",", "."));
+    const [low, high] = [value(offer.price), value(compare ? own(compare) : "")];
+    if (high > low && low > 0) facts.discountPercent = Math.round((1 - low / high) * 100);
+  }
+  return offer;
+}
+/** A bare add-to-cart button says less than the template's own offer CTA. */
+const genericCta = (b?: TextBlock) =>
+  Boolean(b) && /^(?:add to (?:cart|bag|basket)|buy (?:it )?now|shop now|order now|in (?:de )?winkelwagen|toevoegen aan (?:de )?winkelwagen|in den warenkorb|ajouter au panier)$/i.test(plain(b!.source).trim());
+const decodeText = (s: string) =>
+  s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** One USP line from one source item: a single block, text the parser split
+ *  at an entity (kept as the same adjacent text nodes, so a re-parse finds
+ *  them at these indices), or a title + description pair. */
+export function fillUspLine(e: Element, group: TextBlock[]) {
+  if (group.length === 1) return fillFromBlock(e, group[0]);
+  e.replaceChildren();
+  if (group.every((part) => part.textNode !== undefined)) {
+    group.forEach((part, index) => {
+      let text = decodeText(part.source).replace(/\s+/g, " ");
+      if (index === 0) text = text.trimStart();
+      if (index === group.length - 1) text = text.trimEnd();
+      e.append(e.ownerDocument.createTextNode(text));
+      e.setAttribute("data-funnel-text-" + part.id, String(index));
+    });
+    e.setAttribute("data-funnel-text", group.map((part) => part.id).join(" "));
+    (e as HTMLElement).style.whiteSpace = "normal";
+    return;
+  }
+  group.forEach((part, index) => {
+    const piece = e.ownerDocument.createElement(index ? "span" : "strong");
+    fillFromBlock(piece, part);
+    if (index) e.append(e.ownerDocument.createTextNode(" "));
+    e.append(piece);
+  });
 }
 /** Put a source text block into an existing template node, keeping its markup. */
 function fillFromBlock(target: Element, block: TextBlock) {
   if (block.textNode !== undefined) {
-    target.textContent = block.source.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    // Source indentation ("\n    Restores Easy Breathing\n  ") would print as
+    // empty lines in the template's white-space: break-spaces paragraphs.
+    target.textContent = decodeText(block.source).replace(/\s+/g, " ").trim();
+    (target as HTMLElement).style.whiteSpace = "normal";
     target.setAttribute("data-funnel-text", block.id);
     target.setAttribute("data-funnel-text-" + block.id, "0");
   } else {
@@ -795,13 +950,15 @@ function fillHero(
   typography: Record<string, string> = {},
   facts: SourceHero = { usps: [] },
 ) {
-  const sourceHeading = source.blocks.find(
-    (b) => b.kind === "html" && b.role === "headline",
-  );
+  const sourceHeading =
+    facts.promise ||
+    source.blocks.find((b) => b.kind === "html" && b.role === "headline");
   const heading =
     p.heroHeading ||
     plain(
-      source.blocks.find((b) => b.role === "headline")?.source || p.productName,
+      facts.promise?.source ||
+        source.blocks.find((b) => b.role === "headline")?.source ||
+        p.productName,
     );
   const leaves = [...hero.querySelectorAll("*")].filter(
     (e) => !e.children.length,
@@ -851,31 +1008,28 @@ function fillHero(
       (e.textContent || "").trim(),
     ),
   );
+  // The template's own last line ("Geen resultaat? Geld terug!") is our
+  // guarantee: always shown, never taken by a competitor USP.
+  const guarantee = (e: Element) => /^Geen resultaat\?/i.test((e.textContent || "").trim());
+  let sourceSlot = 0;
   usp.forEach((e, i) => {
     if (typography.uspFontFamily)
       (e as HTMLElement).style.fontFamily = typography.uspFontFamily;
     if (p.heroUsps?.[i]) e.textContent = p.heroUsps[i];
+    else if (guarantee(e)) return;
     else {
       // The competitor's own hero USPs (between headline and CTA) come first;
       // ✔-prefixed lines elsewhere (e.g. a final offer box) are only a fallback.
-      const group = facts.uspGroups?.[i];
-      if (group && group.length > 1) {
-        e.replaceChildren();
-        group.forEach((part, index) => {
-          const piece = e.ownerDocument.createElement(index ? "span" : "strong");
-          fillFromBlock(piece, part);
-          if (index) e.append(e.ownerDocument.createTextNode(" "));
-          e.append(piece);
-        });
-        return;
-      }
+      const slot = sourceSlot++;
+      const group = facts.uspGroups?.[slot];
+      if (group && group.length > 1) return fillUspLine(e, group);
       if (facts.uspGroups && !group) return hideOptional(e);
       const b =
         facts.usps.length
-          ? (facts.uspGroups ? group![0] : facts.usps[i])
+          ? (facts.uspGroups ? group![0] : facts.usps[slot])
           : source.blocks.filter(
               (b) => b.kind === "html" && b.role === "usp",
-            )[i];
+            )[slot];
       if (b) {
         fillFromBlock(e, b);
         for (const span of [...e.querySelectorAll("span")])
@@ -891,10 +1045,12 @@ function fillHero(
     if (/^€\s*60[,.]00$/.test(t)) {
       if (p.compareAtPrice) e.textContent = p.compareAtPrice;
       else if (!p.price && facts.price) (e as HTMLElement).style.display = "none"; // source block carries both prices
+      else if (!p.price && facts.offer?.compareAt) e.textContent = facts.offer.compareAt;
       else if (!p.price) hideOptional(e);
     } else if (/^€\s*29[,.]95$/.test(t)) {
       if (p.price) e.textContent = p.price;
       else if (facts.price) fillFromBlock(e, facts.price);
+      else if (facts.offer) e.textContent = facts.offer.price;
       else hideOptional(e);
     } else if (t === "50% KORTING") {
       if (p.offerText) e.textContent = p.offerText;
@@ -902,7 +1058,9 @@ function fillHero(
       else if (!p.price) hideOptional(e);
     } else if (/BESTEL NU MET/.test(t)) {
       if (p.ctaText) e.textContent = p.ctaText;
-      else if (facts.cta) {
+      else if (genericCta(facts.cta)) {
+        if (facts.discountPercent) e.textContent = (e.textContent || "").replace(/\d{1,2}\s?%/, facts.discountPercent + "%");
+      } else if (facts.cta) {
         fillFromBlock(e, facts.cta);
         // The competitor's second button line ("+ free test glass →") stays in the
         // button, as a sibling: inside the b77 element it would change that block's
@@ -1182,6 +1340,16 @@ function fillFeatureComponents(
   return filled;
 }
 
+/** A step number or a figure on its own ("01", "91%", "4.8/5"). */
+export const isFigure = (text: string) => /^[\s\d.,:%+×x/#-]{1,8}$/i.test(text.trim()) && /\d/.test(text);
+/** Black/grey body text colour (low saturation, dark); anything else is a design colour. */
+export function isNeutralDark(colour: string | undefined) {
+  const m = String(colour || "").match(/rgba?\(([^)]+)\)/);
+  const hex = String(colour || "").match(/^#([0-9a-f]{6})/i);
+  const [r, g, b] = m ? m[1].split(/[ ,/]+/).map(Number) : hex ? [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)) : [NaN, NaN, NaN];
+  if (![r, g, b].every(Number.isFinite)) return true;
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 40 && 0.299 * r + 0.587 * g + 0.114 * b <= 120;
+}
 function applyEditorialDesign(
   body: { doc: Document; main: Element },
   bundle: VisualBundle,
@@ -1194,7 +1362,7 @@ function applyEditorialDesign(
   const metrics = new Map(bundle.snapshot.nodes.map((n) => [n.id, n]));
   const element = (b: TextBlock) =>
     body.main.querySelector(`[data-funnel-block="${b.id}"]`);
-  const format = (e: Element, size: number, line: number, gutter = false) => {
+  const format = (e: Element, size: number, line: number, gutter = false, recolour = true) => {
     const p = e.closest(".paragraph") || e;
     p.setAttribute('data-font-origin','template');
     e.setAttribute('data-editorial-type',size>=24?'headline':'text');
@@ -1204,11 +1372,14 @@ function applyEditorialDesign(
     (e as HTMLElement).style.fontFamily = type.fontFamily;
     (e as HTMLElement).style.fontSize = size + "px";
     (e as HTMLElement).style.lineHeight = String(line);
-    if (type.color) (e as HTMLElement).style.color = type.color;
+    if (type.color && recolour) (e as HTMLElement).style.color = type.color;
     for (const paragraph of [...p.querySelectorAll("p")])
       (paragraph as HTMLElement).style.margin = "0";
-    if (type.color) (p as HTMLElement).style.color = type.color;
-    if (gutter && p.parentElement) {
+    if (type.color && recolour) (p as HTMLElement).style.color = type.color;
+    // Only Funnelish's own .paragraph wrapper loses its side padding; a competitor element
+    // keeps its own (Lungs Pills, 2026-12-18: the checkbox indent and the padding of the
+    // highlighted boxes were zeroed, so text sat on the box edge).
+    if (gutter && p !== e && p.parentElement) {
       (p as HTMLElement).style.paddingLeft = "0";
       (p as HTMLElement).style.paddingRight = "0";
     }
@@ -1221,8 +1392,14 @@ function applyEditorialDesign(
     const n = metrics.get(e.getAttribute("data-visual-node") || "");
     if (!n) continue;
     const size = parseFloat(n.style["font-size"]);
+    // Step numbers and figures ("01", "91%") are the competitor's design, not copy.
+    if (isFigure(visibleText(e))) continue;
+    // Only neutral dark text takes the template colour; the competitor's accent colours
+    // and light text on dark cards stay (Lungs Pills, 2026-12-18: white "91%" on navy
+    // became dark grey and disappeared).
+    const recolour = isNeutralDark(n.style["color"]);
     if (b.role === "headline") {
-      format(e, type.headingSize, type.headingLineHeight, true);
+      format(e, type.headingSize, type.headingLineHeight, true, recolour);
       (e as HTMLElement).style.fontWeight = "700";
       const group = e.closest(".paragraph");
       if (group && group.querySelectorAll("p").length > 1) {
@@ -1238,7 +1415,7 @@ function applyEditorialDesign(
         }
       }
     } else if (size >= 18 && size <= 20)
-      format(e, type.paragraphSize, type.paragraphLineHeight, true);
+      format(e, type.paragraphSize, type.paragraphLineHeight, true, recolour);
   }
   const headline = blocks.find(
       (b) => b.kind === "html" && b.role === "headline",
@@ -1331,7 +1508,7 @@ function fillShellFields(
   template: VisualBundle,
   page: FinalPage,
   view: string,
-  sourceSidebarUsps: TextBlock[] = [],
+  sourceSidebarUsps: TextBlock[][] = [],
 ) {
   for (const frame of components.navbarImageFrames || [])
     for (const image of [...d.querySelectorAll(frame.selector)]) {
@@ -1358,7 +1535,7 @@ function fillShellFields(
         if ((p.sidebarUsps || p.heroUsps)?.[i])
           e.textContent = (p.sidebarUsps || p.heroUsps)![i];
         // Otherwise the competitor's own sidebar benefits (translated later).
-        else if (sourceSidebarUsps[i]) fillFromBlock(e, sourceSidebarUsps[i]);
+        else if (sourceSidebarUsps[i]) fillUspLine(e, sourceSidebarUsps[i]);
         else {
           const row = e.closest(".container-wrapper") || e.closest(".element-wrapper");
           hideOptional(row && row.querySelectorAll("p").length === 1 ? row : e);
@@ -1394,6 +1571,24 @@ function fillShellFields(
         }
       }
     }
+}
+
+/** Checkout, upsell and thank-you pages keep the template's layout, but its logo
+ *  placeholder ("LOGO" circle) becomes our logo and its main button takes the funnel
+ *  colour (Zenvia, 2026-12-18: only the advertorial and Sales Page were branded).
+ *  The "no, thanks" buttons stay neutral. */
+export function brandFixedPage(d: Document, components: Record<string, any>, p: Pick<CompositionProduct, "logo" | "colour">) {
+  if (p.logo)
+    for (const selector of components.logos || [])
+      for (const image of [...d.querySelectorAll(selector)]) {
+        image.setAttribute("src", "project:" + p.logo);
+        for (const a of ["srcset", "data-src", "data-srcset"]) image.removeAttribute(a);
+        (image as HTMLElement).style.objectFit = "contain";
+      }
+  if (/^#[a-f0-9]{3,8}$/i.test(p.colour))
+    for (const selector of components.brandAccents || [])
+      for (const element of [...d.querySelectorAll(selector)])
+        (element as HTMLElement).style.background = p.colour;
 }
 
 /** Template sample copy that must never reach a reviewed page unnoticed. Detection
@@ -1595,14 +1790,22 @@ export async function composeVisualPages(
   const pages: ComposedPage[] = [];
   const contact = templateContact(templates.html.content || "");
   p = { ...p, storeEmail: p.storeEmail || contact.email, storeAddress: p.storeAddress || contact.address };
+  const pageOrder: FinalPage[] = [
+    "advertorial",
+    "content",
+    "checkout",
+    "upsell-thank-you",
+    "upsell-purchase",
+    "thank-you",
+  ];
+  // The Sales Page hero's USPs, per competitor/view: the advertorial's product
+  // box reuses them when the competitor's advertorial has no benefits of its own.
+  const salesHeroUsps = new Map<string, TextBlock[][]>();
   for (const competitor of scope)
+    // Sales Page first, so its hero is known when the advertorial is composed.
     for (const page of [
-      "advertorial",
       "content",
-      "checkout",
-      "upsell-thank-you",
-      "upsell-purchase",
-      "thank-you",
+      ...pageOrder.filter((x) => x !== "content"),
     ] as FinalPage[]) {
       const source = sources.find(
         (s) => s.competitor === competitor && s.page === page,
@@ -1646,38 +1849,83 @@ export async function composeVisualPages(
           const metadataDoc = parseHTML(original.html).document;
           const discovered = annotateEditorial(metadataDoc.body, source, view);
           const byId = new Map(original.snapshot.nodes.map((n) => [n.id, n]));
-          for (const block of discovered) {
-            const e =
-              block.textNode !== undefined
-                ? metadataDoc.querySelector(`[data-funnel-text~="${block.id}"]`)
-                : metadataDoc.querySelector(
-                    `[data-funnel-block="${block.id}"]`,
-                  );
-            if (!e) continue;
+          const pageWidth = original.snapshot.width || 0;
+          // Shown on the page: a box inside the page width, not hidden. A
+          // closed cart drawer keeps its full size, only hidden and off-screen.
+          const shown = (e: Element) => {
             const n = byId.get(e.getAttribute("data-visual-node") || "");
-            const childHeading = [...e.querySelectorAll("strong,b,span")].some(
-              (child) =>
-                visibleText(child) === visibleText(e) &&
-                parseFloat(
-                  byId.get(child.getAttribute("data-visual-node") || "")?.style[
-                    "font-size"
-                  ] || "0",
-                ) >= 24,
-            );
-            if (
+            return Boolean(
               n &&
-              (parseFloat(n.style["font-size"]) >= 24 || childHeading) &&
-              n.rect.width > 0
-            )
-              block.role = "headline";
-            else if (/^[✔✓☑✅]/.test(plain(block.source))) block.role = "usp";
-          }
-          const firstHeading = discovered.find((b) => b.role === "headline"),
-            headingElement =
-              firstHeading &&
-              metadataDoc.querySelector(
-                `[data-funnel-block="${firstHeading.id}"]`,
+                n.rect.width > 0 &&
+                n.rect.height > 0 &&
+                n.style.visibility !== "hidden" &&
+                n.style.display !== "none" &&
+                (!pageWidth || (n.rect.x < pageWidth && n.rect.x + n.rect.width > 0)),
+            );
+          };
+          // Store chrome is never the product's hero: we use our own navbar,
+          // cart, countdown and footer.
+          const chrome = (e: Element) =>
+            Boolean(
+              e.closest(
+                'header,nav,footer,dialog,[role=dialog],[aria-modal=true],cart-drawer,cart-notification,[id*="cart" i],[class*="drawer" i],[class*="announcement" i]',
               ),
+            );
+          const headlineElements = new Map<string, Element>();
+          for (const block of discovered) {
+            // The same text can sit in several elements (a visible <h1> and a
+            // hidden duplicate): judge each one, not only the first in the DOM.
+            const elements = [
+              ...metadataDoc.querySelectorAll(
+                block.textNode !== undefined
+                  ? `[data-funnel-text~="${block.id}"]`
+                  : `[data-funnel-block="${block.id}"]`,
+              ),
+            ];
+            if (!elements.length) continue;
+            const heading = elements.find((e) => {
+              const n = byId.get(e.getAttribute("data-visual-node") || "");
+              const childHeading = [...e.querySelectorAll("strong,b,span")].some(
+                (child) =>
+                  visibleText(child) === visibleText(e) &&
+                  parseFloat(
+                    byId.get(child.getAttribute("data-visual-node") || "")?.style[
+                      "font-size"
+                    ] || "0",
+                  ) >= 24,
+              );
+              return Boolean(
+                n && (parseFloat(n.style["font-size"]) >= 24 || childHeading) && shown(e),
+              );
+            });
+            if (heading && !chrome(heading)) {
+              block.role = "headline";
+              headlineElements.set(block.id, heading);
+            } else if (/^[✔✓☑✅]/.test(plain(block.source))) block.role = "usp";
+          }
+          // The hero sits under the page's main title: its visible <h1>, else
+          // the visible heading highest on the page.
+          const top = (e: Element) =>
+            byId.get(e.getAttribute("data-visual-node") || "")?.rect.y ?? Infinity;
+          const heroHeadings = [...headlineElements.entries()].sort(
+            ([, a], [, b]) =>
+              Number(b.tagName === "H1") - Number(a.tagName === "H1") || top(a) - top(b),
+          );
+          if (heroHeadings.length) {
+            // fillHero and the typography read "the first headline": make it this one.
+            const chosen = discovered.findIndex((b) => b.id === heroHeadings[0][0]),
+              first = discovered.findIndex((b) => b.role === "headline");
+            if (chosen > first) discovered.splice(first, 0, ...discovered.splice(chosen, 1));
+          }
+          const firstHeading = heroHeadings.length
+              ? discovered.find((b) => b.id === heroHeadings[0][0])
+              : discovered.find((b) => b.role === "headline"),
+            headingElement =
+              (firstHeading && headlineElements.get(firstHeading.id)) ||
+              (firstHeading &&
+                metadataDoc.querySelector(
+                  `[data-funnel-block="${firstHeading.id}"]`,
+                )),
             heroRegion =
               headingElement?.closest("section") ||
               metadataDoc.querySelector("main") ||
@@ -1699,6 +1947,19 @@ export async function composeVisualPages(
             })[0];
           const heroFacts: SourceHero =
             page === "content" ? sourceHeroFacts(heroRegion, discovered) : { usps: [] };
+          // Bundle pickers (Kaching and similar apps) render outside the light
+          // DOM the snapshot keeps: the archive's rendered page still has them.
+          if (page === "content" && !heroFacts.price && !heroFacts.offer) {
+            const rendered = await readFile(path.join(source.visualArchive, view, "rendered.html"), "utf8").catch(() => "");
+            const h1 = rendered && parseHTML(rendered).document.querySelector("h1");
+            const section = h1 && h1.closest("section");
+            if (section) heroFacts.offer = sourceOffer(section, heroFacts);
+          }
+          if (page === "content" && heroFacts.usps.length)
+            salesHeroUsps.set(
+              competitor + "/" + view,
+              heroFacts.uspGroups || heroFacts.usps.map((b) => [b]),
+            );
           // No quoted testimonial: the first real customer comment from the
           // competitor's testimonials/reviews section fills the hero comment.
           if (page === "content")
@@ -1709,14 +1970,24 @@ export async function composeVisualPages(
                 Boolean(e?.closest('[class*="review" i],[class*="testimonial" i],[class*="social-proof" i]')) &&
                 !e?.closest("h1,h2,h3,table,a,button,details,[class*=faq i]");
             });
+          // Reviewer names of the competitor's quoted reviews (for our hero review card).
+          if (page === "content")
+            for (const b of discovered) {
+              if (b.kind !== "html" || !opensQuote(plain(b.source)) || plain(b.source).length <= 70) continue;
+              const e = metadataDoc.querySelector(`[data-funnel-block="${b.id}"]`);
+              const name = e && sourceReviewer(e);
+              if (name) (heroFacts.reviewers ||= {})[b.id] = name;
+            }
           (context[view] as Record<string, unknown>).heroFacts = {
             usps: heroFacts.usps.map((b) => b.id),
+            promise: heroFacts.promise?.id,
             price: heroFacts.price?.id,
             cta: heroFacts.cta?.id,
             ctaExtra: heroFacts.ctaExtra?.map((b) => b.id),
             caption: heroFacts.caption?.id,
             review: heroFacts.review?.id,
             discountPercent: heroFacts.discountPercent,
+            offer: heroFacts.offer,
           };
           const workingSource = {
             ...source,
@@ -1780,7 +2051,8 @@ export async function composeVisualPages(
           for (const block of sourceBlocks) {
             if (block.kind !== 'html') continue;
             const element = body.main.querySelector(block.textNode === undefined ? `[data-funnel-block="${block.id}"]` : `[data-funnel-text~="${block.id}"]`);
-            if (element && !element.closest('a.btn,a.btn-v2,button')) element.setAttribute('data-editorial-type',block.role==='headline'?'headline':'text');
+            // Step numbers and figures keep the competitor's own size and font (see isFigure).
+            if (element && !element.closest('a.btn,a.btn-v2,button') && !isFigure(visibleText(element))) element.setAttribute('data-editorial-type',block.role==='headline'?'headline':'text');
           }
           if (stage !== "source" && page === "advertorial" && p.authorImage) {
             const byline = sourceBlocks.find((b) =>
@@ -1840,8 +2112,24 @@ export async function composeVisualPages(
             });
             (context[view] as Record<string, unknown>).sidebarUsps = sidebarUsps.map((b) => b.id);
           }
+          let sidebarGroups = sidebarUsps.map((b) => [b]);
+          // No benefits in the competitor's advertorial: its own Sales Page hero
+          // USPs (the same product's claims), so both pages say the same. Copies
+          // with their own ids: Sales Page ids can name other advertorial texts.
+          const borrowed = page === "advertorial" && !sidebarGroups.length
+            ? salesHeroUsps.get(competitor + "/" + view)
+            : undefined;
+          if (borrowed) {
+            sidebarGroups = borrowed.map((group) =>
+              group.map((b) => ({ ...b, id: "su" + sha("sales-hero-usp" + b.id + b.source) })),
+            );
+            for (const b of sidebarGroups.flat())
+              if (!blocks.some((x) => x.id === b.id)) blocks.push(b);
+            (context[view] as Record<string, unknown>).sidebarUsps = sidebarGroups.flat().map((b) => b.id);
+            (context[view] as Record<string, unknown>).sidebarUspsFrom = "content-hero";
+          }
           if (stage !== "source")
-            fillShellFields(d, components, p, template, page, view, sidebarUsps);
+            fillShellFields(d, components, p, template, page, view, sidebarGroups);
           let slot: Element | undefined;
           if (page === "advertorial") {
             slot = d.querySelector(components.articleSlot) || undefined;
@@ -1864,6 +2152,7 @@ export async function composeVisualPages(
               view,
               stage !== "source",
               heroFacts?.review,
+              heroFacts?.reviewers,
             );
             if (stage !== "source") {
               fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
@@ -1947,6 +2236,11 @@ export async function composeVisualPages(
               libraryMemory,
             );
             (context[view] as Record<string, unknown>).libraryAdaptation = library;
+            const stars = [...body.main.querySelectorAll('[data-library-adapted="reviews"] img[alt="★★★★★"]')];
+            if (stars.length) {
+              const rel = await ensureReviewStars(project);
+              for (const img of stars) img.setAttribute("src", "project:" + rel);
+            }
             if (plan && library.length)
               plan = {
                 ...plan,
@@ -2027,6 +2321,8 @@ export async function composeVisualPages(
           authorizedTemplateText(d, p);
           nativeDisclosures(d);
         }
+        // Checkout, upsells and thank-you pages: our logo and the funnel colour too.
+        if (fixed && !["template", "source"].includes(stage)) brandFixedPage(d, visual.components || {}, p);
         for (const image of [...d.querySelectorAll('img[src^="project:"]')]) {
           const url = image.getAttribute("src")!;
           let ref = media.find((m) => m.url === url);
@@ -2242,5 +2538,10 @@ export async function composeVisualPages(
         },
       });
     }
-  return pages;
+  // Callers get the pages in the usual order (the Sales Page was composed first).
+  return pages.sort(
+    (a, b) =>
+      scope.indexOf(a.competitor) - scope.indexOf(b.competitor) ||
+      pageOrder.indexOf(a.page as FinalPage) - pageOrder.indexOf(b.page as FinalPage),
+  );
 }

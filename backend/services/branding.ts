@@ -90,6 +90,9 @@ export interface BrandDependencies {
   importImage?: typeof importGeneratedImage;
 }
 const defaults: BrandDependencies = { task: codexTask, bundles: createBundles };
+export const BATCH_TIMEOUT_MINUTES = 60;
+/** One hero (static + GIF with an animated circle) takes longer than a single edit. */
+export const HERO_TIMEOUT_MINUTES = 30;
 const queued = new Set<string>();
 const requests = new Set<string>();
 let working = false;
@@ -541,7 +544,7 @@ async function renderPrompt(
     names: ["CONTEXT"],
     batch: ["BRAND_NAME", "PRODUCT_POLICY", "REFERENCE", "LOGO", "MASTER", "LOCALE", "CURRENCY", "EDITS"],
     branding: ["REFERENCE", "BRAND_NAME_RULE", "SYMBOL_POLICY", "REFERENCE_POLICY", "PRODUCT_CONTEXT", "LOGO_TARGET", "MASTER_TARGET"],
-    hero: ["BACKGROUND", "MASTER", "LOCALE", "PRODUCT_CONTEXT", "STATIC_TARGET", "GIF_TARGET"],
+    hero: ["BACKGROUND", "BACKGROUND_CANDIDATES", "MASTER", "LOCALE", "PRODUCT_CONTEXT", "STATIC_TARGET", "GIF_TARGET"],
     adaptation: ["PRODUCT_POLICY", "BRAND_NAME", "LOGO", "MASTER", "LOCALE", "EDITS"],
   };
   const data = Object.fromEntries(fields[file].map((key) => {
@@ -553,13 +556,41 @@ async function renderPrompt(
     names: "Suggest exactly three distinct, single-word brand names: one product adaptation and two creative related names. Do not create files or images.",
     branding: "Create the chosen transparent SVG logo at LOGO_TARGET as one clean, premium wordmark in a single coherent typeface. Obey SYMBOL_POLICY exactly for the standalone logo; never add a symbol when it forbids one, and always include the requested symbol when it requires one. Derive a coherent premium logo colour from the dominant accent colour of REFERENCE, preserving sufficient contrast. The standalone logo is displayed on white navigation bars and its colour is reused behind white button text: it must keep at least 4.5:1 contrast against #FFFFFF, so never use white, cream, pastel or other light colours for it (a light colour printed on dark packaging is not the brand colour). On the product itself, keep the packaging's original label colour whenever the logo colour would not be legible on that packaging. Write the exact brand name and place ™ tightly against the upper-right edge of the final letter: its left edge must be no more than 0.08em from the final visible glyph, optically attached to the wordmark rather than floating as a separate element, and proportionally small but legible. Include no other wording. Crop the SVG viewBox tightly around the complete wordmark and ™, plus the symbol only when requested, with small visually equal padding on every side; never leave a large transparent tail, and center the complete logo inside that final canvas. Then obey REFERENCE_POLICY and use the available image-editing capability to create one transparent product master at MASTER_TARGET from REFERENCE while preserving the exact referenced product. Never use another project image as a product substitute. Replace visible competitor branding with the approved brand name and never place ™ on product packaging, a product master, a bundle or an edited product occurrence. Use expert conversion-focused visual judgement to decide whether the standalone logo's symbol improves the product's recognition, hierarchy and premium appearance; include the symbol on the product only when it genuinely fits the packaging, otherwise use the brand name alone. If the authoritative reference product is genuinely unbranded, keep it unbranded and do not add the logo anywhere on the product. Never create HTML, browser, canvas, download or conversion helper files as a substitute for the requested product master. When a replacement is required, the product wordmark must match LOGO_TARGET's name, typeface, proportions and colour while omitting ™. Do not edit generator media, create bundles, suggest names, validate results, wait for approval, or request fields other than the stated Data.",
     batch: "Edit the complete supplied EDITS selection in this single operation. Treat every EDITS path as an isolated source-to-output unit: the output for a path must derive only from that same path, and must never borrow a scene, layout, text block, product, offer or ingredient section from another edit in the batch. Read only from source and write every generated result exclusively to that edit's exact outputTarget. Never overwrite, rename, delete or otherwise modify path or source. Use LOGO and MASTER only as approved visual references, never as replacement compositions. Replace branding only when competitor branding is visibly present in that same source image; if its product is genuinely unbranded, preserve it unbranded and never add BRAND_NAME or LOGO to it. Follow PRODUCT_POLICY, translate visible source-language text to LOCALE using the Translation reference, and preserve each source's product facts, composition, dimensions, transparency and animation-frame consistency. Return keep only when an image genuinely needs no branding or text change; otherwise return that edit's outputTarget as the generated output. Do not approve, retry, create bundles, change workflow state, or communicate with the user.",
-    hero: "Create the final hero outputs at STATIC_TARGET and GIF_TARGET. Follow the hero operation in the shared Brand & Media prompt exactly: if the supplied background contains a competitor hero composition, preserve that composition and replace only the competitor product/brand with MASTER and the localized brand; otherwise create the prescribed square hero with the localized before/after pair and circular pain-to-relief visualization. Keep unrelated pixels and the original background intact, animate only the circle, preserve the product and people, and do not invent claims. STATIC_TARGET must be a high-quality WebP and GIF_TARGET a looping GIF no larger than 5 MB. Do not create any other files.",
+    hero: "Create the final hero outputs at STATIC_TARGET and GIF_TARGET. Follow the hero operation in the shared Brand & Media prompt exactly: choose the photographic pain-point scene from BACKGROUND and BACKGROUND_CANDIDATES (never an infographic, diagram, chart or before/after panel), and only when a candidate is already a complete competitor hero preserve that composition and replace only the competitor product/brand with MASTER and the localized brand; otherwise create the prescribed square hero on that scene with the before/after pair, the circular pain-to-relief visualization and MASTER. Never modify any supplied file, animate only the circle, preserve the people, and do not invent claims. STATIC_TARGET must be a high-quality WebP and GIF_TARGET a looping GIF no larger than 5 MB. Do not create any other files.",
     adaptation: "Edit only the supplied EDITS. Use LOGO and MASTER as visual references when needed; never create a new logo, master or bundle. Replace branding only where competitor branding is visibly present in the source; preserve genuinely unbranded products without adding any logo or brand. Preserve dimensions, transparency, product facts and animation properties. Return an actual generated output path for each completed edit.",
   };
   return template.trim() + "\nOperation: " + file + "\nInstruction: " +
     instructions[file] + "\nData: " +
     JSON.stringify(data) + (values.TRANSLATION ? "\nTranslation reference:\n" + values.TRANSLATION : "");
 
+}
+
+const exists = (file: string) => lstat(file).then(() => true, () => false);
+
+/**
+ * Creates the hero again on the user's request (e.g. it was built on a diagram
+ * instead of a pain-point scene). Earlier hero files stay on disk; only the
+ * selection entries point to the new pair. One AI call, no retries.
+ */
+export async function redoHero(id: string, paths = jobPaths, deps = defaults) {
+  if (queued.has(id)) throw Error("Já existe uma tarefa para este workflow.");
+  const state = await getBrandState(id, paths);
+  const media = await getMediaJob(id, paths);
+  if (!state || !media?.projectPath || state.status !== "completed")
+    throw Error("O Brand & Media tem de estar concluído antes de refazer o hero.");
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
+  const inputs = validateInputs(record?.inputs);
+  const previous = state.selection.filter((asset) => asset.generatedSource && heroPath(asset.generatedSource));
+  state.selection = state.selection.filter((asset) => !previous.includes(asset));
+  try {
+    if (!(await ensureGeneratedHero(state, media, inputs, deps, paths, true)))
+      throw Error(state.notes.at(-1) || "O hero não foi criado.");
+  } catch (error) {
+    state.selection.push(...previous);
+    throw error;
+  }
+  await save(state, paths);
+  return state.selection.filter((asset) => asset.generatedSource && heroPath(asset.generatedSource));
 }
 
 function heroPath(relative: string) {
@@ -572,13 +603,14 @@ async function ensureGeneratedHero(
   inputs: ReturnType<typeof validateInputs>,
   deps: BrandDependencies,
   paths: JobPaths,
+  force = false,
 ) {
   if (!media?.projectPath) return false;
   const current = await selectedImages(media.projectPath);
   const suppliedHero = media.assets.some((asset) =>
     asset.selected && /(?:^|[-_])(hero|main(?:[-_ ]|%20)?image)(?:[-_.]|$)/i.test(asset.sourceUrl),
   );
-  if (current.some((asset) => heroPath(asset.path)) || suppliedHero) {
+  if (!force && (current.some((asset) => heroPath(asset.path)) || suppliedHero)) {
     state.notes.push("Hero existente detetado; não foi criada uma segunda versão.");
     return false;
   }
@@ -596,17 +628,30 @@ async function ensureGeneratedHero(
     state.notes.push("Hero adiado: o background selecionado não tem dimensões válidas.");
     return false;
   }
-  const staticTarget = `advertorial/generator/hero-r${state.revision}.webp`;
-  const gifTarget = `advertorial/generator/hero-r${state.revision}.gif`;
+  // A new hero never overwrites an earlier one (hero-r1, hero-r1-2, ...).
+  let staticTarget = `advertorial/generator/hero-r${state.revision}.webp`;
+  let gifTarget = `advertorial/generator/hero-r${state.revision}.gif`;
+  for (let n = 2; await exists(safeFile(media.projectPath, staticTarget)) || await exists(safeFile(media.projectPath, gifTarget)); n++) {
+    staticTarget = `advertorial/generator/hero-r${state.revision}-${n}.webp`;
+    gifTarget = `advertorial/generator/hero-r${state.revision}-${n}.gif`;
+  }
+  // The first selected image is often a diagram or a before/after panel: the
+  // AI picks the person-with-the-pain-point scene among every captured photo.
+  const candidates: string[] = [];
+  for (const folder of ["advertorial/copy", "content/copy"])
+    for (const file of await readdir(safeFile(media.projectPath, folder)).catch(() => [] as string[]))
+      if (/\.(webp|png|jpe?g)$/i.test(file) && !file.startsWith("selected-"))
+        candidates.push(safeFile(media.projectPath, `${folder}/${file}`));
   const prompt = await renderPrompt(paths, "hero", {
     BACKGROUND: safeFile(media.projectPath, backgroundFile),
+    BACKGROUND_CANDIDATES: JSON.stringify(candidates),
     MASTER: safeFile(media.projectPath, state.master),
     LOCALE: inputs.locale,
     PRODUCT_CONTEXT: String(media.productName ?? ""),
     STATIC_TARGET: safeFile(media.projectPath, staticTarget),
     GIF_TARGET: safeFile(media.projectPath, gifTarget),
   });
-  const response = await deps.task(prompt, media.projectPath, path.join(paths.root, "agents/references/hero-result.schema.json"), true);
+  const response = await deps.task(prompt, media.projectPath, path.join(paths.root, "agents/references/hero-result.schema.json"), true, undefined, [], HERO_TIMEOUT_MINUTES);
   addUsage(state, response.usage);
   // The AI writes these two files itself: remove metadata (C2PA, EXIF, comments) before hashing.
   await stripMetadataFile(safeFile(media.projectPath, staticTarget));
@@ -721,6 +766,10 @@ async function approveBrandBatchInternal(
         media.projectPath!,
         path.join(paths.root, "agents/references/brand-batch.schema.json"),
         true,
+        undefined,
+        [],
+        // One request edits the whole selection; completed batches took 6–32 min.
+        BATCH_TIMEOUT_MINUTES,
       );
       addUsage(state, response.usage);
       await unchanged(media.projectPath!, state.selection);

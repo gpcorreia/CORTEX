@@ -56,9 +56,13 @@ test("customer comments become our comment cards; guarantee cards do not", async
   assert.equal(ours.querySelector('img[data-component-image="i1"]')!.getAttribute("src"), "project:funil/market-flags/nl.png");
   assert.equal(ours.querySelector('img[data-component-image="i3"]')!.getAttribute("src"), "project:funil/market-flags/be.png");
   assert.ok(!ours.textContent!.includes("Verified"));
-  // Cards 5–9 hidden; the guarantee section is untouched.
-  const boxes = [...ours.querySelectorAll(".el-615211 > .container-box")];
-  assert.equal(boxes.filter((b) => b.hasAttribute("data-hidden-template-sample")).length, 5);
+  // The four cards share one sliding row (carousel); sample cards 5–9 are gone.
+  const rows = [...ours.querySelectorAll(".el-615211")];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].querySelectorAll(":scope > .container-box").length, 4);
+  assert.ok(rows[0].hasAttribute("data-review-carousel"));
+  assert.match(ours.querySelector("style")!.textContent!, /scroll-snap-type:x mandatory/);
+  // The guarantee section is untouched.
   assert.ok(d.querySelector(".guarantee-cards"));
   // The AI plan no longer touches these nodes.
   const ops = [{ nodes: { desktop: ["v3"] } }, { nodes: { desktop: [] as string[] } }];

@@ -205,11 +205,29 @@ export async function progressiveScroll(page: Page, maxSteps = 180) {
 }
 
 // Browser-side snapshot: original rules remain responsive; computed values are diagnostics.
+// Every element still carries its complete computed style, ::before and ::after
+// (all listed properties plus every custom property). Identical style objects
+// cross the browser protocol once, in a table, and are re-linked here: theme
+// variables repeated on thousands of elements made the old payload ~80 MB per
+// view and state, and its transfer dominated capture time. The returned
+// snapshot, and the snapshot.json written from it, are unchanged.
 export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
-  return page.evaluate(
+  const raw: any = await page.evaluate(
     `((__name)=>(${function () {
       const nodes: any[] = [],
         occurrences: any[] = [];
+      const styleTable: Record<string, string>[] = [],
+        styleIndex = new Map<string, number>();
+      const intern = (o: Record<string, string>) => {
+        const key = JSON.stringify(o);
+        let i = styleIndex.get(key);
+        if (i === undefined) {
+          i = styleTable.length;
+          styleTable.push(o);
+          styleIndex.set(key, i);
+        }
+        return i;
+      };
       let count = 0;
       const props = [
         "display",
@@ -270,13 +288,37 @@ export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
         "white-space",
         "content",
       ];
+      const isCustom = (k: string) =>
+        k.charCodeAt(0) === 45 && k.charCodeAt(1) === 45;
+      // Iterating a computed declaration (Array.from) is the slow part of a
+      // snapshot. Chrome lists its fixed set of standard properties, then the
+      // element's custom properties, so read the custom ones from the tail and
+      // accept that only when what precedes them is exactly the standard count
+      // (then no custom property can hide earlier); otherwise read every index.
+      const base = getComputedStyle(document.documentElement);
+      let standardCount = 0;
+      for (let i = 0, n = base.length; i < n; i++)
+        if (!isCustom(base.item(i))) standardCount++;
+      const customNames = (s: CSSStyleDeclaration) => {
+        const n = s.length,
+          names: string[] = [];
+        for (let i = n - 1; i >= 0; i--) {
+          const k = s.item(i);
+          if (!isCustom(k)) break;
+          names.push(k);
+        }
+        if (n - names.length === standardCount) return names.reverse();
+        names.length = 0;
+        for (let i = 0; i < n; i++) {
+          const k = s.item(i);
+          if (isCustom(k)) names.push(k);
+        }
+        return names;
+      };
       const styles = (e: Element, p?: string) => {
         const s = getComputedStyle(e, p),
           o: any = {};
-        for (const k of [
-          ...props,
-          ...Array.from(s).filter((k) => k.startsWith("--")),
-        ])
+        for (const k of [...props, ...customNames(s)])
           o[k] = s.getPropertyValue(k);
         return o;
       };
@@ -298,7 +340,9 @@ export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
             width: b.width,
             height: b.height,
           };
-        const s = styles(e);
+        const s = styles(e),
+          before = styles(e, "::before"),
+          after = styles(e, "::after");
         let lines = 0;
         if (
           e.childNodes.length &&
@@ -318,9 +362,9 @@ export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
           tag: e.tagName,
           text: (e.textContent || "").trim().slice(0, 500),
           rect,
-          style: s,
-          before: styles(e, "::before"),
-          after: styles(e, "::after"),
+          style: intern(s),
+          before: intern(before),
+          after: intern(after),
           lines,
         });
         const add = (kind: string, url: string, extra: any = {}) => {
@@ -389,8 +433,8 @@ export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
           add("inline-svg", "inline:" + id);
         for (const [kind, value] of [
           ["background", s["background-image"]],
-          ["before", styles(e, "::before")["background-image"]],
-          ["after", styles(e, "::after")["background-image"]],
+          ["before", before["background-image"]],
+          ["after", after["background-image"]],
         ])
           for (const m of (value || "").matchAll(/url\(["']?(.*?)["']?\)/g))
             add(kind, m[1]);
@@ -482,9 +526,19 @@ export async function inspectVisual(page: Page): Promise<VisualSnapshot> {
           document.documentElement.scrollWidth - innerWidth,
         ),
         unsupported,
+        styleTable,
       };
     }.toString()})())((fn)=>fn)`,
   );
+  const table: Record<string, string>[] = raw.styleTable;
+  delete raw.styleTable;
+  // Shared read-only references: equal content, so equal JSON, at a fraction of the memory.
+  for (const n of raw.nodes) {
+    n.style = table[n.style];
+    n.before = table[n.before];
+    n.after = table[n.after];
+  }
+  return raw as VisualSnapshot;
 }
 
 export function deriveOriginalPreview(
@@ -986,7 +1040,12 @@ export async function captureOriginalSite(
         // Persist useful resources never fetched due to visibility/lazy loading, using same session.
         const wanted = new Set(
           snapshot.occurrences
-            .filter((o) => !["inline-svg", "source"].includes(o.kind))
+            .filter(
+              (o) =>
+                !["inline-svg", "source"].includes(o.kind) &&
+                // "#id" points inside this document; fetching it re-requests the page.
+                !o.url.startsWith("#"),
+            )
             .map((o) => absolute(o.url, response.url()))
             .filter((u) => /^https?:/.test(u)),
         );
@@ -1128,7 +1187,18 @@ export async function captureOriginalSite(
     }
     report.resources = [...resources.values()];
     for (const [label, snapshot] of Object.entries(snapshots)) {
+      const ids = new Set(
+        Array.from(
+          snapshot.html.matchAll(/\sid\s*=\s*(["'])(.*?)\1/g),
+          (m) => m[2],
+        ),
+      );
       for (const o of snapshot.occurrences) {
+        // Same-document reference: present when the page defines that id.
+        if (o.url.startsWith("#")) {
+          if (!ids.has(o.url.slice(1))) o.missing = true;
+          continue;
+        }
         const r = resources.get(absolute(o.url, report.views[label].url));
         if (r && !r.error) o.localFile = r.file;
         else if (!o.url.startsWith("inline:") && !o.url.startsWith("data:"))

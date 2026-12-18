@@ -181,7 +181,7 @@ function comparison(root: Element, catalogue: Catalogue, view: string, trace: Li
   }
 }
 
-const SKIP = /^(?:[★☆⭐✓✔\s]+|verified|geverifieerd|verifi(?:ziert|ed buyer|é)|verificad[oa]|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})$/iu;
+const SKIP = /^(?:[★☆⭐✓✔·•|\s]+|verified|geverifieerd|verifi(?:ziert|ed buyer|é)|verificad[oa]|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})$/iu;
 interface Card { name: Element[]; body: Element[]; photo?: string; video?: Element; placeholder: boolean; signal: boolean }
 const REVIEW = /testimon|review|rv-|comment|quote|klant|customer|kunden|avis|opini/i;
 function readCard(card: Element): Card | null {
@@ -279,12 +279,21 @@ function reviews(root: Element, catalogue: Catalogue, view: string, flags: strin
       if (flags.length) flag.setAttribute("src", "project:" + flags[k % flags.length]);
       else hide(flag.closest(".element-wrapper") || flag);
     });
-    boxes.slice(read.length).forEach(hide);
-    const lastRow = boxes[read.length - 1]?.parentElement;
-    if (lastRow && [...lastRow.children].some((b) => b.hasAttribute("data-hidden-template-sample")))
-      lastRow.setAttribute("data-partial-row", "");
-    for (const row of component.querySelectorAll(".el-615211"))
-      if ([...row.children].every((b) => b.hasAttribute("data-hidden-template-sample"))) hide(row.closest(".element-wrapper") || row);
+    // One row of cards: more than three slide sideways (a carousel) instead of
+    // stacking rows that push the page content far down. Section 5 then reads
+    // a single card container too.
+    const rows = [...component.querySelectorAll(".el-615211")];
+    const track = rows[0];
+    boxes.slice(0, read.length).forEach((b) => b.parentElement !== track && track.appendChild(b));
+    boxes.slice(read.length).forEach((b) => b.remove());
+    rows.slice(1).forEach((row) => (row.closest(".element-wrapper") || row).remove());
+    if (read.length < 3) track.setAttribute("data-partial-row", "");
+    if (read.length > 3) {
+      track.setAttribute("data-review-carousel", "");
+      const style = component.ownerDocument.createElement("style");
+      style.textContent = reviewsCarouselCss("[data-review-carousel]");
+      component.prepend(style);
+    }
     const consumed = [heading?.container, ...(heading?.between || []), gridBox].filter(Boolean) as Element[];
     // Slider dots/arrows of the competitor's carousel mean nothing without it.
     for (let e = gridBox.nextElementSibling; e; e = e.nextElementSibling)
@@ -294,6 +303,14 @@ function reviews(root: Element, catalogue: Catalogue, view: string, flags: strin
     trace.push({ component: "reviews", nodes: consumed.map(nodeId).filter(Boolean), notes });
     consumed.forEach((e) => e.remove());
   }
+}
+
+/** Review cards in one sliding row: three and a peek of the fourth on desktop,
+ *  one and a peek on mobile. CSS only (no script), also used in Funnelish. */
+export function reviewsCarouselCss(selector: string) {
+  return `${selector}{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;justify-content:flex-start!important;align-items:stretch!important;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;gap:16px;padding:4px 2px 14px;scrollbar-width:thin}` +
+    `${selector}>.container-box{flex:0 0 calc((100% - 32px) / 3.2)!important;width:auto!important;max-width:none!important;min-width:0;scroll-snap-align:start}` +
+    `@media (max-width:767px){${selector}>.container-box{flex-basis:84%!important}}`;
 }
 
 /** Runs on the competitor body (sales page) before the AI plan is applied. */

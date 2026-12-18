@@ -7,7 +7,7 @@ import { readApprovedTranslation, getTranslationState } from "./siteTranslation.
 import { captureToken, funnelishApi } from "./funnelishApi.js";
 import { loadLibrary } from "./funnelishLibrary.js";
 import { buildTranslationContext } from "./translationContext.js";
-import { readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
+import { conversionFingerprint, readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
 import {
@@ -42,6 +42,8 @@ export interface FunnelSetupDeps {
   open: () => Promise<FunnelishSession>;
   close: (session: FunnelishSession) => Promise<void>;
   loggedIn: (session: FunnelishSession) => Promise<boolean>;
+  /** Opens the visible window for the manual login (defaults to open). */
+  openLogin?: () => Promise<FunnelishSession>;
   configure: typeof duplicateAndConfigure;
   cleanSteps: typeof cleanStepPaths;
   /** Wait for the user to finish logging in (visible window). */
@@ -52,11 +54,14 @@ export interface FunnelSetupDeps {
   savePages: (session: FunnelishSession, input: { productId: string; projectPath: string; funnelId: number; paths: JobPaths; logDir: string; log: (m: string) => void }) => Promise<SaveRecord>;
   /** Project folder and funnel name/path for the product (section 4 must be approved). */
   target: (id: string, paths: JobPaths) => Promise<{ projectPath: string; target: { name: string; path: string } }>;
+  /** Fingerprint of the conversion the pages would be saved with now (see conversionFingerprint). */
+  converter?: (id: string, paths: JobPaths) => Promise<string>;
 }
 
 const LOGIN_TIMEOUT = 10 * 60_000;
 export const defaultFunnelSetupDeps: FunnelSetupDeps = {
   open: () => openFunnelish(),
+  openLogin: () => openFunnelish({ visible: true }),
   close: closeFunnelish,
   loggedIn: (session) => isLoggedIn(session.page),
   configure: duplicateAndConfigure,
@@ -75,6 +80,7 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
   },
   target: (id, paths) => productTarget(id, paths),
   approved: (id, paths) => readApprovedTranslation(id, paths),
+  converter: async (id, paths) => conversionFingerprint(loadLibrary(paths.root), await themeColour(id, paths)),
   savePages: async (session, { productId, projectPath, funnelId, paths, logDir, log }) => {
     const approved = await readApprovedTranslation(productId, paths);
     const translation = await getTranslationState(productId, paths);
@@ -164,7 +170,10 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
   const saved = await readSaveRecord(projectPath);
   // Done only for the version approved now: a new approval of the site (section 4) saves again.
   const approved = await deps.approved(id, paths).catch(() => null);
-  const current = Boolean(approved && saved?.approved.fingerprint === approved.fingerprint && saved.approved.approvedAt === approved.approvedAt);
+  // ...and only while the conversion is the same: a converter fix must reach saved pages too.
+  const converter = deps.converter ? await deps.converter(id, paths).catch(() => null) : undefined;
+  const sameConversion = converter === undefined || Boolean(saved && Object.values(saved.pages).every((p) => p.skipped || p.converter === converter));
+  const current = Boolean(approved && saved?.approved.fingerprint === approved.fingerprint && saved.approved.approvedAt === approved.approvedAt) && sameConversion;
   if (previous?.status === "completed" && current) return previous;
   const state: FunnelSetupState = {
     productId: id,
@@ -283,7 +292,7 @@ export async function loginFunnelish(id: string, paths = jobPaths, deps = defaul
     let ok = false;
     let session: FunnelishSession | null = null;
     try {
-      session = await deps.open();
+      session = await (deps.openLogin ?? deps.open)();
       ok = (await deps.loggedIn(session)) || (await deps.waitForLogin(session, LOGIN_TIMEOUT));
     } catch {}
     finally { if (session) await deps.close(session); }

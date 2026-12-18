@@ -2,7 +2,7 @@
 // Drawn by code (stripes and crosses) and kept in the product folder, so they are served and
 // uploaded like any other project image. Dutch-language funnels sell in the Netherlands and
 // Belgium: cards alternate NL, BE, NL…
-import { mkdir, writeFile, access } from "node:fs/promises";
+import { mkdir, writeFile, access, readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -54,6 +54,20 @@ export function flagSvg(country: string, width = 90, height = 60) {
 }
 
 /** Writes the market's flags into the product folder (once) and returns their project paths. */
+/** The Trustpilot five-star image of our review cards, as a project file: the
+ *  library markup points to img.funnelish.com, which the preview's CSP blocks. */
+export async function ensureReviewStars(project: string): Promise<string> {
+  const rel = "funil/library-assets/review-stars.webp";
+  const file = path.join(project, rel);
+  try {
+    await access(file);
+  } catch {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, await readFile(new URL("../../funnelish-library/components/reviews/stars.webp", import.meta.url)));
+  }
+  return rel;
+}
+
 export async function ensureMarketFlags(project: string, locale: string): Promise<string[]> {
   const out: string[] = [];
   for (const country of marketCountries(locale)) {

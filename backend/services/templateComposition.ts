@@ -336,6 +336,23 @@ export function composePages(sources:CapturedPage[],scope:number[],templates:Tem
    return pages;
 }
 
+/** Point every composed image at its approved file (data-funnel-media → asset URL). */
+function applyMedia(d:Document,capture:PageCapture,media:Record<string,string>){
+  for(const ref of capture.media){
+    const elements=[...d.querySelectorAll(`[data-funnel-media="${ref.id}"],[data-funnel-background="${ref.id}"]`)];if(!elements.length)continue;
+    const normalizeUrl=(value:string)=>{try{return decodeURIComponent(value).replace(/^https?:\/\//i,"").replace(/\?.*$/,"" ).toLowerCase();}catch{return value.toLowerCase();}};
+    const equivalent=capture.media.find(other=>other.id!==ref.id&&normalizeUrl(other.url)===normalizeUrl(ref.url)&&media[other.id]);
+    const resolved=media[ref.id]||equivalent&&media[equivalent.id];
+    for(const el of elements){if(resolved){if(el.hasAttribute('data-funnel-background'))el.setAttribute('style',(el.getAttribute('style')||'')+`;background-image:url("${resolved}")`);else el.setAttribute("src",resolved);}else{el.setAttribute("alt",'');el.setAttribute("data-missing-asset",ref.id);}}
+  }
+}
+/** Checkout, upsell and thank-you pages are not translated, but their images still
+ *  point at our files: the logo placed in section 4 was blank (Zenvia, 2026-12-18). */
+export function renderFixedPage(capture:PageCapture,media:Record<string,string>){
+  if(!capture.media.length)return capture.html;
+  const d=parseHTML(capture.html).document;applyMedia(d,capture,media);
+  return "<!doctype html>\n"+d.documentElement.outerHTML;
+}
 /** Apply translation only to composed fields; template layout and links survive. */
 export function renderComposedPage(capture:PageCapture,translations:Record<string,string>,locale:string,media:Record<string,string>) {
   const d=capture.visualVariants?parseHTML(capture.html).document:cleanTemplate(capture.html);d.documentElement.lang=locale;
@@ -344,13 +361,7 @@ export function renderComposedPage(capture:PageCapture,translations:Record<strin
     const selector=block.textNode!==undefined?`[data-funnel-text~="${block.id}"]`:`[data-funnel-${block.kind==='html'?'block':block.attribute}="${block.id}"]`;
     for(const element of [...d.querySelectorAll(selector)])applyBlock(d,block,translations[block.id],element);
   }
-  for(const ref of capture.media){
-    const elements=[...d.querySelectorAll(`[data-funnel-media="${ref.id}"],[data-funnel-background="${ref.id}"]`)];if(!elements.length)continue;
-    const normalizeUrl=(value:string)=>{try{return decodeURIComponent(value).replace(/^https?:\/\//i,"").replace(/\?.*$/,"" ).toLowerCase();}catch{return value.toLowerCase();}};
-    const equivalent=capture.media.find(other=>other.id!==ref.id&&normalizeUrl(other.url)===normalizeUrl(ref.url)&&media[other.id]);
-    const resolved=media[ref.id]||equivalent&&media[equivalent.id];
-    for(const el of elements){if(resolved){if(el.hasAttribute('data-funnel-background'))el.setAttribute('style',(el.getAttribute('style')||'')+`;background-image:url("${resolved}")`);else el.setAttribute("src",resolved);}else{el.setAttribute("alt",'');el.setAttribute("data-missing-asset",ref.id);}}
-  }
+  applyMedia(d,capture,media);
   if(capture.approvedFacts){const facts=capture.approvedFacts,walker=d.createTreeWalker(d.body,4);let node:Node|null;while((node=walker.nextNode())){if(node.parentElement?.closest('style,script'))continue;let value=node.nodeValue||'';// Copied competitor text must not send customers to the competitor's inbox.
 if(facts.storeEmail&&node.parentElement?.closest('[data-funnel-block],[data-funnel-text]'))value=value.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,e=>e.toLowerCase()===facts.storeEmail!.toLowerCase()?e:facts.storeEmail!);if(facts.sourceBrand)value=value.replace(new RegExp(facts.sourceBrand.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),()=>facts.productName);if(facts.bundleText)value=value.replace(/\b\d+\s*\+\s*\d+\s*(?:gratis|free|gratuits?|gratuit[ae]|kostenlos)\b/gi,()=>facts.bundleText!);if(facts.guaranteeDays&&/garant|geld.?terug|money.?back|pengarna|rückgabe|rembours/i.test(node.parentElement?.textContent||''))value=value.replace(/\b\d+(?=[ -]*(?:dagen|days|tage|jours|dias|dagars)\b)/gi,String(facts.guaranteeDays));node.nodeValue=value;}}
   if(capture.approvedFacts?.storeEmail)for(const a of [...d.querySelectorAll('[data-original-href^="mailto:"],a[href^="mailto:"]')])for(const attr of ['href','data-original-href'])if(/^mailto:/i.test(a.getAttribute(attr)||''))a.setAttribute(attr,'mailto:'+capture.approvedFacts.storeEmail);

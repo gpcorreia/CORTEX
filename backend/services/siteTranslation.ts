@@ -22,7 +22,7 @@ import {
   localProjectFile,
   validateBlock,
 } from "./funnelPreview.js";
-import { renderComposedPage } from "./templateComposition.js";
+import { renderComposedPage, renderFixedPage } from "./templateComposition.js";
 import type { FinalPage } from "./templateComposition.js";
 import { buildTranslationContext } from "./translationContext.js";
 import { logWorkflowEvent } from "./workflowRun.js";
@@ -600,7 +600,7 @@ async function makePreviews(
         .split(path.sep)
         .join("/");
     await mkdir(path.join(ctx.project, dir), { recursive: true });
-    const html = p.fixed?p.capture.html:renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
+    const html = p.fixed?renderFixedPage(p.capture, media):renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
     await writeFile(path.join(ctx.project, output), html);
     for (const d of expiredDeadlines(html))
       state.notes.push(`⚠ Verificação do funil · ${p.page}: contador com data fixa já terminada (${d}).`);

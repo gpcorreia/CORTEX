@@ -176,6 +176,49 @@ export function imageAllowed(candidate: Candidate) {
       : !/\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(candidate.url))
   );
 }
+const sizeParams = ["width", "height", "w", "h"];
+/** A responsive srcset lists one picture at many widths (Shopify ?width=54…1946).
+ *  Keep one file per picture: the original when it was seen (no size parameter),
+ *  otherwise the widest variant, with the largest on-page box of the group.
+ *  Among variants, one the page actually loaded (in `loaded`) wins: its bytes
+ *  are the archived ones, which is how an edited image is later matched back
+ *  to its place on the page. A wider variant never loaded has no such match. */
+export function collapseSizeVariants(list: Candidate[], loaded: Set<string> = new Set()) {
+  const groups = new Map<string, Candidate[]>();
+  for (const candidate of list) {
+    let key = candidate.url;
+    try {
+      const u = new URL(candidate.url);
+      for (const p of sizeParams) u.searchParams.delete(p);
+      key = u.href;
+    } catch {}
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(candidate);
+  }
+  const requested = (c: Candidate) => {
+    try {
+      const q = new URL(c.url).searchParams;
+      if (!sizeParams.some((p) => q.has(p))) return Infinity;
+      const w = Number(q.get("width") ?? q.get("w"));
+      return Number.isFinite(w) ? w : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0];
+    const archived = group.filter((c) => loaded.has(c.url));
+    const best = (archived.length ? archived : group).reduce((a, b) =>
+      requested(b) > requested(a) ? b : a,
+    );
+    return {
+      ...best,
+      role: group.some((c) => c.role === "product") ? "product" : best.role,
+      width: Math.max(...group.map((c) => c.width)),
+      height: Math.max(...group.map((c) => c.height)),
+    };
+  });
+}
 export async function discoverMedia(
   url: string,
   options?: { archiveDirectory?: string },
@@ -191,7 +234,9 @@ export async function discoverMedia(
       if (
         ["inline-svg", "source", "before", "after"].includes(o.kind) ||
         !o.url ||
-        o.url.startsWith("data:")
+        o.url.startsWith("data:") ||
+        // <use href="#icon">: a symbol inside the page itself, not a file.
+        o.url.startsWith("#")
       )
         continue;
       const target = originalImageUrl(o.url, result.report.url);
@@ -213,18 +258,27 @@ export async function discoverMedia(
     const target = originalImageUrl(u, url);
     if (target) {
       const old = candidates.get(target);
+      // A lazy <video data-src="….mp4"> is a video: marking it an image made the
+      // download drop it (Pawclara, 2026-12-18: both sales page videos were lost).
+      const video = old?.kind === "video" || /\.(?:mp4|webm|mov)$/i.test(new URL(target).pathname);
       candidates.set(target, {
         url: target,
-        role: "product",
+        role: video ? old?.role ?? "section" : "product",
         width: Math.max(120, old?.width || 0),
         height: Math.max(100, old?.height || 0),
-        kind: "image",
+        kind: video ? "video" : "image",
       });
     }
   }
   const ignored =
     /favicon|emoji|payment[-_ ]?icon|flag[-_ ]|trustbadge|loader|spinner|avatar|logo/i;
-  const assets = [...candidates.values()].filter(
+  const loaded = new Set(
+    result.report.resources
+      .filter((r) => !r.error)
+      .map((r) => originalImageUrl(r.url, result.report.url))
+      .filter(Boolean),
+  );
+  const assets = collapseSizeVariants([...candidates.values()], loaded).filter(
     (c) => imageAllowed(c) && !ignored.test(c.url),
   );
   return {

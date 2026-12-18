@@ -87,6 +87,15 @@ test("the reviews reference structure takes only approved content, one box per c
   const grid = root.children[0].children[1];
   assert.equal(grid.children.length, 4);
   assert.equal(grid.parent_states.default.states.default.style.desktop.children.length, 4);
+  // Every card comes from the same model, so the first is not taller than the rest (Lungs Pills).
+  const shape = (b: any) => JSON.stringify(b, (k, v) => (/^(id|parent|content|image)$/.test(k) ? undefined : v));
+  assert.ok(grid.children.every((b: any) => shape(b) === shape(grid.children[0])));
+});
+
+test("stars read with the reviews title are not repeated in it (the template keeps its star line)", () => {
+  const section = reviewsSection();
+  section.children[0] = text("headline", "<p>★★★★★</p><h3>Wat anderen zeggen</h3>");
+  assert.equal(detectReviews(section)!.title, "Wat anderen zeggen");
 });
 
 test("a comparison table is read and filled into the reference HTML with the brand colour", () => {
@@ -124,4 +133,21 @@ test("convertPage puts the reference structures in the page", () => {
     if (n.type === "custom" && /product-comparison/.test(d?.html ?? "")) custom = d.html;
   });
   assert.match(custom, /Traditionele huidcrèmes/);
+});
+
+test("the sticky CTA bar takes a light tint of the theme colour, not the template's orange", async () => {
+  const { tintStickyBars } = await import("../backend/services/funnelishConvert.js");
+  const sticky = { id: 1, type: "section", parent_states: { default: { states: { default: { style: { desktop: { sticky: { enabled: true }, backgroundColor: "#F5A623" } } } } } }, children: [] };
+  const plain = { id: 2, type: "section", parent_states: { default: { states: { default: { style: { desktop: { backgroundColor: "#F5A623" } } } } } }, children: [] };
+  tintStickyBars({ id: "root", children: [sticky, plain] }, "#075BA8");
+  assert.equal(sticky.parent_states.default.states.default.style.desktop.backgroundColor, "#DAE6F2");
+  assert.equal(plain.parent_states.default.states.default.style.desktop.backgroundColor, "#F5A623");
+});
+
+test("section 5 never sends a Shopify variant nor a page edited by hand after our save", async () => {
+  const { skipReason } = await import("../backend/services/funnelishSave.js");
+  assert.match(String(skipReason({ name: "Sales Page · SHOPIFY CHECKOUT", lastRevision: "B" }, undefined)), /Shopify/);
+  assert.equal(skipReason({ name: "Sales Page · STRIPE CHECKOUT", lastRevision: "A" }, { revision: "A" }), null);
+  assert.match(String(skipReason({ name: "Sales Page · STRIPE CHECKOUT", lastRevision: "B" }, { revision: "A" })), /editada à mão/);
+  assert.equal(skipReason({ name: "Advertorial · Advertorial", lastRevision: "X" }, undefined), null);
 });

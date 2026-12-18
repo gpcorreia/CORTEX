@@ -280,3 +280,77 @@ test("real Download integration archives visual assets independently of editable
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("inspectVisual keeps every computed and custom property of elements and pseudo-elements", async () => {
+  const { chromium } = await import("playwright");
+  const { inspectVisual } = await import("../backend/services/originalCapture.js");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(
+      `<style>:root{--a:1px;--shared:.85}.over{--a:2px;--only-here:red}.pseudo::before{content:"x";--before-only:blue}.pseudo::after{--a:3px}</style>
+       <div class="over"><span>one</span></div><p class="pseudo">two</p><p>three</p><p>four</p>`,
+    );
+    const snapshot = await inspectVisual(page);
+    await page.evaluate("window.__name = (f) => f"); // tsx names inline helpers
+    // Naive reference: enumerate every computed property, exactly as before the optimisation.
+    const reference: Record<string, Record<string, string>[]> = await page.evaluate(() => {
+      const custom = (e: Element, p?: string) => {
+        const s = getComputedStyle(e, p),
+          o: Record<string, string> = {};
+        for (const k of Array.from(s).filter((k) => k.startsWith("--"))) o[k] = s.getPropertyValue(k);
+        return o;
+      };
+      const out: Record<string, Record<string, string>[]> = {};
+      for (const e of Array.from(document.querySelectorAll("*")))
+        out[e.getAttribute("data-visual-node")!] = [custom(e), custom(e, "::before"), custom(e, "::after")];
+      return out;
+    });
+    const pick = (o: Record<string, string>) =>
+      Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith("--")));
+    for (const node of snapshot.nodes)
+      assert.deepEqual(
+        [pick(node.style), pick(node.before), pick(node.after)].map((o) => JSON.stringify(o)),
+        reference[node.id].map((o) => JSON.stringify(o)),
+        node.id,
+      );
+    const over = snapshot.nodes.find((n) => n.style["--only-here"] !== undefined)!;
+    assert.equal(over.style["--a"].trim(), "2px");
+    const pseudo = snapshot.nodes.find((n) => n.before["--before-only"] !== undefined)!;
+    assert.equal(pseudo.after["--a"].trim(), "3px");
+    assert.equal(pseudo.style["--before-only"], undefined);
+    // Equal styles are shared, yet each node still exposes its full object.
+    const plain = snapshot.nodes.filter((n) => n.tag === "P" && !n.before["--before-only"]);
+    assert.equal(plain.length, 2);
+    assert.equal(plain[0].style, plain[1].style);
+    assert.ok(Object.keys(plain[0].style).length > 57);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("same-document SVG symbols are neither fetched nor counted as missing resources", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "original-capture-symbol-"));
+  let pageRequests = 0;
+  const server = createServer((req, res) => {
+    pageRequests++;
+    res.setHeader("content-type", "text/html");
+    res.end(
+      `<!doctype html><html><body><svg style="display:none"><symbol id="icon-close" viewBox="0 0 10 10"><path d="M0 0L10 10"/></symbol></svg>
+       <svg width="20" height="20"><use href="#icon-close"></use></svg><svg width="20" height="20"><use href="#not-defined"></use></svg></body></html>`,
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as any).port}/page`;
+    const result = await captureOriginalSite(url, { directory: root, compare: false, interactions: false });
+    assert.equal(pageRequests, 2, "one navigation per viewport, no re-request for #fragments");
+    assert.deepEqual(result.report.resources.filter((r) => r.url.includes("#")), []);
+    const symbols = result.snapshots.desktop.occurrences.filter((o) => o.kind === "svg-symbol");
+    assert.equal(symbols.find((o) => o.url === "#icon-close")?.missing, undefined);
+    assert.equal(symbols.find((o) => o.url === "#not-defined")?.missing, true);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

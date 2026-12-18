@@ -4,7 +4,8 @@
 // this same config when it saves, so html and config come from one composition.
 import { readFileSync } from "node:fs";
 import type { LayoutNode, LayoutStyle, Box4 } from "./funnelishLayout.js";
-import { buildComparison, buildReviews, detectComparison, detectReviews, type Library } from "./funnelishLibrary.js";
+import { buildComparison, buildReviews, detectComparison, detectReviews, reviewsGridId, type Library } from "./funnelishLibrary.js";
+import { reviewsCarouselCss } from "./libraryAdaptation.js";
 
 type Json = any;
 export interface NativeConfig {
@@ -46,6 +47,7 @@ const PROTOTYPES: Record<string, Json> = JSON.parse(
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const state = (n: Json) => n.parent_states.default.states.default;
 const styleOf = (n: Json) => state(n).style;
+const MOBILE_GUTTER = 10;
 const COLS = ["one", "two", "three", "four", "five", "six"];
 
 export function walkConfig(node: Json, visit: (n: Json, parent: Json | null) => void, parent: Json | null = null) {
@@ -94,8 +96,48 @@ function mobileOverrides(d: LayoutStyle, m: LayoutStyle | undefined, kind: strin
   return out;
 }
 
+/** On phones, content never touches the screen edge: in a row without its own 10px side
+ *  padding, every block placed from the approved page keeps at least 10px on each side
+ *  (Lungs Pills advertorial, 2026-12-18: the competitor's text sat at x=0 in the template's
+ *  article column). Template blocks keep their own spacing. */
+export function phoneGutter(content: Json, created: Set<number>) {
+  const side = (b: Json, k: "left" | "right") => (typeof b?.[k] === "number" ? b[k] : 0);
+  const padOf = (n: Json) => { const st = styleOf(n); return st.mobile?.padding ?? st.desktop?.padding; };
+  // Template rows/containers/boxes add their own side padding; the first approved blocks
+  // reached under them get whatever is missing to reach the gutter.
+  const descend = (n: Json, left: number, right: number) => {
+    for (const slot of n.children ?? []) {
+      if (!slot || typeof slot !== "object") continue;
+      if (!slot.type) { descend(slot, left + side(slot.padding, "left"), right + side(slot.padding, "right")); continue; }
+      // Rows are structure, never a block: always look inside them.
+      if (slot.type === "row") { const p = padOf(slot); descend(slot, left + side(p, "left"), right + side(p, "right")); continue; }
+      if (created.has(slot.id)) {
+        const st = styleOf(slot), m = st.mobile?.margin ?? st.desktop?.margin;
+        if (!m && !("margin" in (st.desktop ?? {}))) continue;
+        const l = Math.max(side(m, "left"), MOBILE_GUTTER - left), r = Math.max(side(m, "right"), MOBILE_GUTTER - right);
+        if (l !== side(m, "left") || r !== side(m, "right")) st.mobile = { ...(st.mobile ?? {}), margin: { top: m?.top ?? 0, right: r, bottom: m?.bottom ?? 0, left: l } };
+        continue;
+      }
+      if (slot.type === "container") { const p = padOf(slot); descend(slot, left + side(p, "left"), right + side(p, "right")); }
+    }
+  };
+  for (const section of content.children ?? []) if (section?.type === "section") descend(section, 0, 0);
+}
+
+/** The sticky CTA bar keeps the template's orange; it takes a light tint of the product's
+ *  theme colour instead, so the theme-coloured button on it still stands out. */
+export function tintStickyBars(content: Json, brandColour: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(brandColour)) return;
+  const tint = "#" + [1, 3, 5].map((i) => Math.round(parseInt(brandColour.slice(i, i + 2), 16) * 0.15 + 255 * 0.85).toString(16).padStart(2, "0")).join("").toUpperCase();
+  walkConfig(content, (n) => {
+    const d = n.parent_states?.default?.states?.default?.style?.desktop;
+    if (d?.sticky?.enabled && d.backgroundColor && !/^#?f{3,6}$/i.test(d.backgroundColor)) d.backgroundColor = tint;
+  });
+}
+
 export function convertPage(target: NativeConfig, layout: LayoutNode, opts: ConvertOptions) {
   const report: ConvertReport = { kept: 0, patched: 0, created: 0, removed: [], hidden: 0, placeholders: [], fallbacks: [], library: [], warnings: [] };
+  const created = new Set<number>();
   const work: NativeConfig = clone(target);
   const original = new Map<string, Json>();
   walkConfig(work.editor.content, (n) => {
@@ -245,6 +287,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     n.id = newId();
     if ("parent" in n || type !== "section") n.parent = parent;
     report.created++;
+    created.add(n.id);
     const st = styleOf(n);
     const d = l.style.desktop;
     if (d.margin && "margin" in st.desktop) st.desktop.margin = box(d.margin);
@@ -252,7 +295,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     const bg = visibleColour(d.backgroundColor);
     if ("backgroundColor" in st.desktop || type === "section" || type === "container") st.desktop.backgroundColor = bg ?? (type === "section" ? "" : null);
     if (d.radius && st.desktop.border?.radius) for (const k of ["topLeft", "topRight", "bottomRight", "bottomLeft"]) st.desktop.border.radius[k] = d.radius;
-    if (d.borderWidth && d.borderStyle && d.borderStyle !== "none" && st.desktop.border) Object.assign(st.desktop.border, { width: d.borderWidth, color: d.borderColor, style: d.borderStyle });
+    if (d.borderWidth && d.borderStyle && d.borderStyle !== "none" && st.desktop.border) {
+      Object.assign(st.desktop.border, { width: d.borderWidth, color: d.borderColor, style: d.borderStyle });
+      // Only the approved sides (a left accent bar, a rule under a title, a row separator).
+      if (d.borderSides) st.desktop.border.sides = { top: d.borderSides.top, left: d.borderSides.left, right: d.borderSides.right, bottom: d.borderSides.bottom };
+    }
     if (d.shadow && ("shadows" in st.desktop || type === "container")) {
       const { x, y, blur, spread, color, inset } = d.shadow;
       st.desktop.shadows = [{ angle: Math.round((Math.atan2(y, x) * 180) / Math.PI), distance: Math.round(Math.hypot(x, y)), blur, spread, color, type: inset ? "inset" : "" }];
@@ -271,6 +318,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     const st = styleOf(n), d = l.style.desktop;
     n.content = html(l.html);
     st.desktop.font = font(d, st.desktop.font);
+    if (d.textTransform) st.desktop.font.fontStyling.textTransform = d.textTransform;
     if (d.lineHeight) st.desktop.lineHeight = { append: "x", placeholder: "normal", number: d.lineHeight, min: 0 };
     if (d.letterSpacing) st.desktop.letterSpacing = { append: "px", placeholder: "normal", number: d.letterSpacing };
     return n;
@@ -383,8 +431,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     }
   };
 
+  // Each slot carries its index, as the editor writes them: the editor pairs the phone widths
+  // (mobile.children[].index) with these, and without it kept the desktop 48% on phones
+  // (Zenvia sales page, 2026-12-18: the text squeezed into a 165px column in the editor).
   const slotsFor = (widths: number[]) =>
-    widths.map((w, i) => ({ width: widths.length === 1 || !w ? "" : String(Math.round(w)), type: "%", ...(i === 0 ? { content: "1" } : { name: "", value: 30 }) }));
+    widths.map((w, i) => ({ width: widths.length === 1 || !w ? "" : String(Math.round(w)), type: "%", ...(i === 0 ? { content: "1" } : { name: "", value: 30 }), index: i }));
 
   const container = (l: LayoutNode, parent: number) => {
     const n = fresh("container", l, parent), st = styleOf(n), d = l.style.desktop;
@@ -407,6 +458,23 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       }
     }
     n.children = slots.map((s, i) => ({ ...s, children: boxes[i] ? flat(boxes[i].children, n.id) : [] }));
+    // Stacked on phones: every box takes the full width (the desktop % would halve the cards).
+    if (st.mobile?.orientation === "column" && slots.length > 1) st.mobile.children = slots.map((_, i) => ({ width: 100, type: "%", index: i }));
+    // The approved gap between the boxes: a native container has none, so the blocks of every
+    // box after the first keep it as a margin (side by side: left; stacked: top), per device.
+    const m = l.style.mobile, rowOnPhone = (m?.direction ?? d.direction ?? "row").startsWith("row");
+    n.children.slice(1).forEach((slot: Json) => {
+      const first = slot.children?.[0];
+      if (!first?.parent_states) return;
+      const fs = styleOf(first), base = fs.desktop.margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
+      if (!("margin" in fs.desktop)) return;
+      const row = st.desktop.orientation === "row";
+      const dGap = row ? d.columnGap ?? 0 : d.rowGap ?? 0;
+      if (dGap) fs.desktop.margin = { ...base, ...(row ? { left: (base.left ?? 0) + dGap } : { top: (base.top ?? 0) + dGap }) };
+      const pGap = rowOnPhone ? m?.columnGap ?? 0 : m?.rowGap ?? 0;
+      const pm = fs.mobile?.margin ?? base;
+      fs.mobile = { ...(fs.mobile ?? {}), margin: { ...pm, left: rowOnPhone ? (base.left ?? 0) + pGap : base.left ?? 0, top: rowOnPhone ? base.top ?? 0 : (base.top ?? 0) + pGap } };
+    });
     return n;
   };
 
@@ -441,7 +509,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       report.library.push(`reviews: ${reviews.cards.length} cartões`);
       const node = buildReviews(lib.reviews!, reviews, image, newId, parent);
       walkConfig(node, () => report.created++);
-      return { nodes: [node] };
+      if (reviews.cards.length <= 3) return { nodes: [node] };
+      // More than three cards slide in one row, as on the approved page.
+      const carousel = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, parent);
+      styleOf(carousel).desktop.html = "<style>" + reviewsCarouselCss(".el-" + reviewsGridId(lib.reviews!, node)) + "</style>";
+      return { nodes: [node, carousel] };
     }
     const table = lib.comparison && detectComparison(l);
     if (table) {
@@ -474,7 +546,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       const slots = slotsFor(cols.length > 1 ? (l.widths ?? []) : [0]);
       st.desktop.children = clone(slots);
       st.desktop.orientation = cols.length > 1 ? "row" : "column";
-      if (cols.length > 1) st.mobile = { ...(st.mobile ?? {}), orientation: "column" };
+      if (cols.length > 1) st.mobile = { ...(st.mobile ?? {}), orientation: "column", children: cols.map((_, i) => ({ width: 100, type: "%", index: i })) };
       wrap.children = slots.map((s, i) => ({ ...s, children: cols[i] ? flat(cols[i].children, wrap.id) : [] }));
       return [wrap];
     }
@@ -499,7 +571,10 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
         return n;
       }
     }
-    const rows = l.children.filter((c) => c.kind === "row");
+    let rows = l.children.filter((c) => c.kind === "row");
+    // A section read from competitor HTML may hold blocks without a row: one column.
+    if (!t && !rows.length && l.children.length)
+      rows = [{ kind: "row", style: { desktop: {} }, widths: [100], children: [{ kind: "column", style: { desktop: {} }, children: l.children }] }];
     n.children = rows.map((r) => row(r, n.id));
     if (!t) {
       // Row width cap of the section (native: half 600px, wide 850px, default 1170px).
@@ -527,16 +602,32 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   };
 
   const sections: Json[] = [];
-  for (const top of layout.children) {
-    if (top.kind === "section") sections.push(section(top));
-    else if (top.kind === "scope") for (const s of top.children) {
-      if (s.kind === "section") sections.push(section(s));
-      else report.warnings.push(`bloco fora de secção ignorado: ${s.kind}`);
-    }
-    else report.warnings.push(`bloco de topo ignorado: ${top.kind}`);
-  }
+  // Competitor content outside a section (library components and blocks read from
+  // non-Funnelish HTML) goes into a one-column section of its own, in page order;
+  // dropping it lost half of the Lungs Pills sales page (2026-12-17).
+  let loose: LayoutNode[] = [];
+  const flush = () => {
+    if (!loose.length) return;
+    const column: LayoutNode = { kind: "column", style: { desktop: {} }, children: loose };
+    const width = Math.max(0, ...loose.map((n) => n.style.desktop.width || 0));
+    const r: LayoutNode = { kind: "row", style: { desktop: { maxWidth: width && width < 1170 ? width : 0 } }, children: [column], widths: [100] };
+    // Scoped like the content it holds, so known blocks (our reviews) are recognised.
+    sections.push(section({ kind: "section", scope: loose[0].scope, style: { desktop: {} }, children: [r] }));
+    loose = [];
+  };
+  const place = (n: LayoutNode) => {
+    if (n.kind === "section") { flush(); sections.push(section(n)); }
+    else if (n.kind === "scope") n.children.forEach(place);
+    // A block of its own (a reviews grid, a card row) gets its own section.
+    else if (n.kind === "container") { flush(); loose.push(n); flush(); }
+    else loose.push(n);
+  };
+  for (const top of layout.children) place(top);
+  flush();
 
   const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: sections } } };
+  tintStickyBars(config.editor.content, brandColour);
+  phoneGutter(config.editor.content, created);
   const present = new Set<string>();
   walkConfig(config.editor.content, (n) => n.id !== undefined && present.add(String(n.id)));
   for (const id of original.keys()) if (!present.has(id)) report.removed.push(+id);

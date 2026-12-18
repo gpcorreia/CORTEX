@@ -2,6 +2,8 @@
 // editable Funnelish pages (one editor revision per page, reason "save"), then verifies
 // them in the editor and in the preview. Never publishes: publish requests are blocked.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
@@ -12,7 +14,7 @@ import type { Library } from "./funnelishLibrary.js";
 import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
 import { localProjectFile } from "./funnelPreview.js";
-import { configQaNotes } from "./funnelQa.js";
+import { configQaNotes, approvedTextCoverage } from "./funnelQa.js";
 
 export const SAVE_PAGES = ["advertorial", "content", "checkout", "upsell-purchase", "thank-you", "upsell-thank-you"] as const;
 export type SavePage = (typeof SAVE_PAGES)[number];
@@ -43,6 +45,8 @@ export interface SavedPage {
   abPercent: number;
   source: string;
   sourceHash: string;
+  /** Fingerprint of the conversion (converter code, reference structures, theme colour). */
+  converter?: string;
   baseRevision: string | null;
   revision: string | null;
   savedAt: string | null;
@@ -51,6 +55,29 @@ export interface SavedPage {
   report: Omit<ConvertReport, "removed"> & { removed: number };
   verification: PageVerification | null;
   error?: string;
+  /** Not sent, and why (a Shopify variant, or a page edited by hand in Funnelish). */
+  skipped?: string;
+}
+
+/** Why a funnel page must not be sent (null: send it). `last` is our latest save of it, if any. */
+export function skipReason(ref: { name: string; lastRevision: string | null }, last: Pick<SavedPage, "revision"> | undefined) {
+  // For now only the Stripe variant of a step is sent (user, 2026-12-18).
+  if (/shopify/i.test(ref.name)) return "variante Shopify: por agora só se envia a variante Stripe";
+  // Changed in Funnelish after our last save: the user edited it by hand, and it is theirs now.
+  if (last?.revision && ref.lastRevision && ref.lastRevision !== last.revision)
+    return `editada à mão no Funnelish depois da nossa gravação (nossa revisão ${last.revision}, atual ${ref.lastRevision}); não é sobrescrita`;
+  return null;
+}
+const CONVERTER_FILES = ["funnelishConvert.ts", "funnelishLayout.ts", "funnelishLibrary.ts", "libraryAdaptation.ts"];
+/** Changes whenever the conversion would produce a different config for the same approved page. */
+export function conversionFingerprint(library: unknown, brandColour?: string) {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const h = createHash("sha256");
+  for (const f of CONVERTER_FILES) {
+    try { h.update(readFileSync(path.join(dir, f))); } catch { h.update(f); }
+  }
+  h.update(JSON.stringify(library ?? null)).update(brandColour ?? "");
+  return h.digest("hex").slice(0, 16);
 }
 export interface SaveRecord {
   funnelId: number;
@@ -404,6 +431,8 @@ export async function saveApprovedPages(
   const competitor = Math.min(...target.approved.pages.map((p) => p.competitor));
   const recordFile = target.recordFile ?? saveRecordFile(target.projectPath);
   let record = await readSaveRecord(target.projectPath, recordFile);
+  // Our last save of each page, kept across a new approval (the record restarts then).
+  const lastSaved: Record<string, SavedPage> = { ...(record?.funnelId === target.funnelId ? record.pages : {}) };
   if (!record || record.funnelId !== target.funnelId || record.approved.fingerprint !== target.approved.fingerprint)
     record = {
       funnelId: target.funnelId,
@@ -422,17 +451,29 @@ export async function saveApprovedPages(
   const refs = await funnelPageRefs(api, target.funnelId);
   const folderId = target.productName ? await productImageFolder(api, target.productName) : 0;
   if (folderId) log(`Imagens na pasta "${target.productName}" da galeria do Funnelish.`);
+  const converter = conversionFingerprint(target.library, target.brandColour);
   const layoutPage = await session.context.newPage();
   try {
     for (const ref of refs) {
       if (only && !only.includes(ref.page)) continue;
       const key = `${ref.page}:${ref.pageId}`;
+      const skip = skipReason(ref, lastSaved[key]);
+      if (skip) {
+        record.pages[key] = { ...(lastSaved[key] ?? { page: ref.page, stepId: ref.stepId, pageId: ref.pageId, name: ref.name, abPercent: ref.abPercent, source: "", sourceHash: "", baseRevision: ref.lastRevision, revision: null, savedAt: null, editorUrl: editorUrl(target.funnelId, ref.stepId, ref.pageId), previewUrl: null, report: null as any, verification: null }), skipped: skip };
+        await writeSaveRecord(recordFile, record);
+        log(`${ref.name}: não enviada — ${skip}.`);
+        continue;
+      }
+      if (record.pages[key]?.skipped) delete record.pages[key].skipped;
       const source = target.approved.pages.find((p) => p.competitor === competitor && p.page === ref.page);
       if (!source) throw Error(`Página aprovada em falta: ${ref.page}`);
       const html = await readFile(localProjectFile(target.projectPath, source.output), "utf8");
       const sourceHash = createHash("sha256").update(html).digest("hex");
       const prev = record.pages[key];
-      if (prev?.verification?.ok && prev.revision === ref.lastRevision && prev.sourceHash === sourceHash) {
+      // A verified save is kept only while the conversion is unchanged: a fix in the converter
+      // must reach pages saved before it (Lungs Pills, 2026-12-17: the reviews title and
+      // first card were fixed, and the verified pages would have kept the old conversion).
+      if (prev?.verification?.ok && prev.revision === ref.lastRevision && prev.sourceHash === sourceHash && prev.converter === converter) {
         log(`${ref.name}: já gravada e verificada (revisão ${prev.revision}).`);
         continue;
       }
@@ -444,7 +485,10 @@ export async function saveApprovedPages(
       await writeSaveRecord(recordFile, record);
       let sent: NativeConfig;
       let entry: SavedPage;
-      if (prev?.revision && prev.revision === ref.lastRevision && prev.sourceHash === sourceHash && !prev.error) {
+      // Only a save whose verification never ran is verified again as it is. A save that
+      // FAILED verification is converted and saved again (Lungs Pills, 2026-12-17: a
+      // retry only re-checked the broken save, so fixes in the converter never reached it).
+      if (prev?.revision && prev.revision === ref.lastRevision && prev.sourceHash === sourceHash && prev.converter === converter && !prev.error && !prev.verification) {
         // Saved earlier, verification pending: verify what is stored.
         sent = decodeConfig((await getPage(api, target.funnelId, ref.stepId, ref.pageId)).config);
         entry = prev;
@@ -459,11 +503,19 @@ export async function saveApprovedPages(
         await writeFile(path.join(dir, "layout.json"), JSON.stringify(layout));
         entry = {
           page: ref.page, stepId: ref.stepId, pageId: ref.pageId, name: ref.name, abPercent: ref.abPercent,
-          source: source.output, sourceHash, baseRevision: current.last_revision_id, revision: null, savedAt: null,
+          source: source.output, sourceHash, converter, baseRevision: current.last_revision_id, revision: null, savedAt: null,
           editorUrl: editorUrl(target.funnelId, ref.stepId, ref.pageId), previewUrl: null,
           report: { ...report, removed: report.removed.length }, verification: null,
         };
         record.pages[key] = entry;
+        // Nothing reaches Funnelish without the approved copy: below 95% of the
+        // approved text blocks in the config, this page is not saved.
+        const coverage = await approvedTextCoverage(html, config);
+        if (coverage.ratio < 0.95) {
+          entry.error = `só ${Math.round(coverage.ratio * 1000) / 10}% do texto aprovado chegou à conversão (${coverage.missing.length} de ${coverage.total} blocos em falta, p. ex. "${coverage.missing[0]?.slice(0, 80)}"); página não gravada.`;
+          await writeSaveRecord(recordFile, record);
+          throw Error(`${ref.name}: ${entry.error}`);
+        }
         await writeSaveRecord(recordFile, record);
         log(`${ref.name}: ${report.patched} componentes do template atualizados, ${report.created} criados, ${report.removed.length} removidos, ${report.placeholders.length} imagens em espaço reservado.`);
         try {
@@ -487,7 +539,7 @@ export async function saveApprovedPages(
   } finally {
     await layoutPage.close().catch(() => undefined);
   }
-  const all = refs.every((r) => record!.pages[`${r.page}:${r.pageId}`]?.verification?.ok);
+  const all = refs.every((r) => { const p = record!.pages[`${r.page}:${r.pageId}`]; return p?.skipped || p?.verification?.ok; });
   record.completedAt = all ? new Date().toISOString() : null;
   await writeSaveRecord(recordFile, record);
   return record;

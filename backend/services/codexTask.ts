@@ -12,8 +12,9 @@ export async function codexTask(
   writable: boolean,
   progress: (message: string) => void = () => {},
   images: string[] = [],
+  timeoutMinutes = 10,
 ) {
-  const timeoutMs = 10 * 60 * 1000;
+  const timeoutMs = timeoutMinutes * 60 * 1000;
   const auth = await cliStatus();
   if (!auth.subscriptionReady) throw new Error(auth.message);
   const executable = await findCodex();
@@ -52,13 +53,15 @@ export async function codexTask(
       );
       let buffer = "",
         last = "",
+        reason = "",
+        stderr = "",
         failed = false,
         usage: TokenUsage | null = null;
       let settled = false;
       const timeout = setTimeout(() => {
         settled = true;
         child.kill();
-        reject(new Error("A tarefa Codex excedeu o tempo limite de 10 minutos."));
+        reject(new Error(`A tarefa Codex excedeu o tempo limite de ${timeoutMinutes} minutos.`));
       }, timeoutMs);
       const finish = (action: () => void) => {
         if (settled) return;
@@ -94,11 +97,17 @@ export async function codexTask(
                   (usage?.outputTokens ?? 0) + event.usage.output_tokens,
               };
             }
-            if (event.type === "turn.failed") failed = true;
+            if (event.type === "turn.failed") {
+              failed = true;
+              reason = String(event.error?.message ?? reason);
+            }
+            if (event.type === "error" && event.message) reason = String(event.message);
           } catch {}
         }
       });
-      child.stderr.resume();
+      // Keep only the tail: it carries the CLI's own error (limits, login) when it exits early.
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (data) => { stderr = (stderr + data).slice(-2000); });
       child.on("error", () => finish(() => reject(new Error("Não foi possível iniciar o processo Codex."))));
       child.on("close", (code, signal) => {
         if (buffer.trim()) {
@@ -109,7 +118,8 @@ export async function codexTask(
           } catch { /* incomplete output is handled below */ }
         }
         if (failed || code !== 0) {
-          finish(() => reject(new Error("Falhou a tarefa Codex (" + (signal ?? code) + ").")));
+          const detail = (reason || stderr.trim().split("\n").filter(Boolean).pop() || "").slice(0, 400);
+          finish(() => reject(new Error("Falhou a tarefa Codex (" + (signal ?? code) + ")." + (detail ? " " + detail : ""))));
           return;
         }
         try {

@@ -1,6 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { spawn, type ChildProcess } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { workspaceRoot } from "../config.js";
@@ -37,9 +37,24 @@ const freePort = () =>
 
 export interface FunnelishSession { browser: Browser; context: BrowserContext; page: Page; chrome: ChildProcess }
 
-export async function openFunnelish(options: { root?: string; url?: string } = {}): Promise<FunnelishSession> {
+/** Headless Chrome announces itself as "HeadlessChrome" in its user agent; we
+ *  send the normal one (same version, read from the install folder) so the
+ *  Funnelish app sees the same browser as when the window is visible. */
+async function normalUserAgent(file: string) {
+  const version = (await readdir(path.dirname(file)).catch(() => [] as string[])).find((n) => /^\d+\.\d+\.\d+\.\d+$/.test(n));
+  return version
+    ? `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`
+    : null;
+}
+
+/** Runs in the background (no window) unless `visible`: only the login, where
+ *  the user types the password, needs a window. */
+export async function openFunnelish(options: { root?: string; url?: string; visible?: boolean } = {}): Promise<FunnelishSession> {
   const port = await freePort();
-  const chrome = spawn(await chromePath(), [
+  const file = await chromePath();
+  const agent = options.visible ? null : await normalUserAgent(file);
+  const chrome = spawn(file, [
+    ...(options.visible ? [] : ["--headless=new", ...(agent ? [`--user-agent=${agent}`] : [])]),
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${funnelishProfileDir(options.root)}`,
     "--no-first-run",

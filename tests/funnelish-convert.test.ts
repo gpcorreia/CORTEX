@@ -109,6 +109,8 @@ test("approved competitor content becomes native, editable components", () => {
   const rowC = wrap.children[0].children[0];
   assert.equal(rowC.type, "container");
   assert.deepEqual(rowC.children.map((s: any) => s.width), ["40", "60"]);
+  // The editor pairs phone widths with these slots by index (without it phones kept 48%).
+  assert.deepEqual(rowC.children.map((s: any) => s.index), [0, 1]);
   assert.equal(st(rowC).style.mobile.orientation, "column");
   assert.notEqual(String(rowC.id), "11", "colliding competitor ids get fresh ids");
   const [left, right] = rowC.children.map((s: any) => s.children);
@@ -211,6 +213,103 @@ test("grid cards in custom code keep their desktop columns and stack on phones (
     assert.match(custom.html!, /grid-template-areas:&quot;media head&quot; &quot;media body&quot;|grid-template-areas:"media head" "media body"/);
     assert.match(custom.html!, /class="m" style="[^"]*grid-row:media;grid-column:media/);
     assert.match(custom.html!, /@media \(max-width: 767px\)\{\.fl-stack\{grid-template-columns:minmax\(0,1fr\)!important;grid-template-areas:none!important\}\.fl-stack>\*\{grid-row:auto!important;grid-column:auto!important\}\}/, "phones stack the cards");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a store-built competitor (no Funnelish markup) becomes native components, none dropped (browser)", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    const html = `<!doctype html><html><head><style>
+      [data-visual-layout="mobile"]{display:none}@media(max-width:767px){[data-visual-layout="desktop"]{display:none}[data-visual-layout="mobile"]{display:block}}
+      .js{display:contents}.step{display:flex;gap:12px}.num{background:#1d2a5c;color:#fff;border-radius:50%;width:28px;height:28px}.card{background:#eef3fb;border-radius:8px;padding:16px;max-width:500px}
+    </style></head><body>${["desktop", "mobile"].map((v) => `<div data-visual-layout="${v}">
+      <section class="section el-1" data-eid="1"><div class="section_row el-2" data-eid="2"><div class="row-column" style="width:100%">
+        <div class="element-wrapper" data-eid="21"><div class="el-21"><div class="headline"><div class="headline-inner"><h2>Template</h2></div></div></div></div>
+      </div></div></section>
+      <div data-composition-scope="source-content-${v}"><div class="js"><main><section class="section shop-faq">
+        <details><summary data-funnel-block="q1">Gebruik</summary><div><ul><li data-funnel-block="a1">Eén capsule per dag.</li></ul></div></details>
+        <h2 data-funnel-block="h1">Hoe het werkt</h2>
+        <div class="card"><div class="step"><span class="num" data-funnel-block="n1">1</span><div><h3 data-funnel-block="t1">Aanvullen</h3><p data-funnel-block="p1">NAC vult je glutathion aan.</p></div></div></div>
+        <p data-funnel-block="p2">Tekst <strong>vet</strong> onder de stappen.</p>
+      </section></main></div></div></div>`).join("")}</body></html>`;
+    const layout = await extractPageLayout(page, html);
+    const { config, report } = convertPage(target(), layout.desktop, { asset: assetMap });
+    assert.deepEqual(report.warnings, []);
+    assert.ok(report.created >= 6, "headline, paragraphs, faq and the step container are native");
+    const all = JSON.stringify(config);
+    for (const t of ["Gebruik", "Eén capsule per dag.", "Hoe het werkt", "Aanvullen", "NAC vult je glutathion aan.", "vet</strong> onder de stappen"])
+      assert.ok(all.includes(t), "missing: " + t);
+    const types = new Set<string>();
+    walkConfig(config.editor.content, (n: any) => types.add(n.type));
+    for (const t of ["faq", "headline", "paragraph", "container"]) assert.ok(types.has(t), "no native " + t);
+    assert.ok(!types.has("custom"), "no custom-code fallback for plain store HTML");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("section 5 refuses a conversion that lost approved text, before saving", async () => {
+  const { approvedTextCoverage } = await import("../backend/services/funnelQa.js");
+  const html = `<div data-visual-layout="desktop"><p data-funnel-block="a">Eerste alinea van het artikel.</p><p data-funnel-block="b">Tweede alinea met <strong>vet</strong>.</p></div>`;
+  const full = await approvedTextCoverage(html, { x: ["<p>Eerste alinea van het artikel.</p>", "<p>Tweede alinea met <strong>vet</strong>.</p>"] });
+  assert.equal(full.ratio, 1);
+  const lost = await approvedTextCoverage(html, { x: ["<p>Eerste alinea van het artikel.</p>"] });
+  assert.equal(lost.ratio, 0.5);
+  assert.deepEqual(lost.missing, ["Tweede alinea met vet."]);
+});
+
+test("competitor design survives section 5: one-side borders, title rules, uppercase and a 10px phone gutter (browser)", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    const html = `<!doctype html><html><head><style>
+      [data-visual-layout="mobile"]{display:none}@media(max-width:767px){[data-visual-layout="desktop"]{display:none}[data-visual-layout="mobile"]{display:block}}
+      .h2{text-transform:uppercase;margin:40px 0 0}.h2:after{content:"";display:block;height:3px;background:#1E4FA3;margin:14px 0 22px}
+      .mech{border-left:3px solid #1E4FA3;background:#F7F9FC;padding:18px 20px}
+      .stage{border-top:1px solid #E2E8F0;padding:22px 0 4px}main{max-width:600px;margin:0 auto}
+      .check p{position:relative;padding:13px 0 13px 34px;border-bottom:1px solid #F0F4F9}.check p:before{content:"";position:absolute;left:2px;top:20px;width:14px;height:14px;border:2px solid #2E8B57}
+      .stats{display:grid;grid-template-columns:1fr 1fr;gap:14px}.stat{background:#0F2A5C;color:#fff;padding:22px 18px}@media(max-width:767px){.stats{grid-template-columns:1fr}}
+    </style></head><body>${["desktop", "mobile"].map((v) => `<div data-visual-layout="${v}">
+      <div data-composition-scope="source-advertorial-${v}"><main>
+        <h2 class="h2" data-funnel-block="h">Wat het onderzoek laat zien</h2>
+        <div class="mech"><p data-funnel-block="m1">Hoestdrank onderdrukt de klachten.</p><p data-funnel-block="m2">Zodra je stopt, komt het terug.</p></div>
+        <div class="check"><p data-funnel-block="c1"><strong>Volledige klinische dosis.</strong> 600 mg per capsule.</p></div>
+        <div class="stats"><div class="stat"><span data-funnel-block="n1">91%</span><span data-funnel-block="l1">gaf aan makkelijker te ademen</span></div><div class="stat"><span data-funnel-block="n2">86%</span><span data-funnel-block="l2">minder luchtweginfecties</span></div></div>
+        <div class="stage"><p data-funnel-block="s1">Elke ochtend een zware hoestbui.</p><p data-funnel-block="s2">Je partner is er inmiddels aan gewend.</p></div>
+      </main></div></div>`).join("")}</body></html>`;
+    const layout = await extractPageLayout(page, html);
+    const { config } = convertPage(target(), layout.desktop, { asset: assetMap });
+    const nodes: any[] = [];
+    walkConfig(config.editor.content, (n: any) => nodes.push(n));
+    const d = (n: any) => n.parent_states.default.states.default.style.desktop;
+    const title = nodes.find((n) => n.type === "headline" && /onderzoek/.test(n.content));
+    assert.equal(d(title).font.fontStyling.textTransform, "uppercase");
+    assert.deepEqual(d(title).border.sides, { top: false, left: false, right: false, bottom: true });
+    assert.equal(d(title).border.width, 3);
+    assert.equal(d(title).padding.bottom, 14);
+    const sides = nodes.filter((n) => n.type === "container").map((n) => d(n).border);
+    assert.ok(sides.some((b) => b.width === 3 && b.color.toLowerCase() === "#1e4fa3" && b.sides?.left && !b.sides.top && !b.sides.right && !b.sides.bottom), "left accent bar only");
+    assert.ok(sides.some((b) => b.width === 1 && b.sides?.top && !b.sides.left && !b.sides.bottom), "top separator only");
+    // The checkbox drawn by ::before stays in front of the criterion, same size and colour.
+    const crit = nodes.find((n) => n.type === "paragraph" && /klinische dosis/.test(n.content));
+    assert.match(crit.content, /^(<p>)?<span style="display:inline-block;[^"]*width:14px;height:14px;border:2px solid #2e8b57;/i);
+    assert.deepEqual(d(crit).border.sides, { top: false, left: false, right: false, bottom: true });
+    // The stat grid: side by side with its 14px gap on desktop, stacked with the gap on phones.
+    const grid = nodes.find((n) => n.type === "container" && n.children?.length === 2 && JSON.stringify(n).includes("86%"));
+    assert.ok(grid, "stats container");
+    assert.equal(d(grid).orientation, "row");
+    assert.equal(grid.parent_states.default.states.default.style.mobile.orientation, "column");
+    assert.deepEqual(grid.parent_states.default.states.default.style.mobile.children.map((c: any) => c.width), [100, 100]);
+    const second = grid.children[1].children[0].parent_states.default.states.default.style;
+    assert.equal(second.desktop.margin.left, 14);
+    assert.equal(second.mobile.margin.top, 14);
+    assert.equal(second.mobile.margin.left, 0);
+    // Every block placed in a column keeps 10px from the phone's edges.
+    const placed = nodes.filter((n) => n.type === "row").flatMap((r) => r.children.flatMap((c: any) => c.children));
+    assert.ok(placed.length && placed.every((n: any) => { const m = n.parent_states.default.states.default.style.mobile?.margin; return m && m.left >= 10 && m.right >= 10; }), "phone gutter");
   } finally {
     await browser.close();
   }

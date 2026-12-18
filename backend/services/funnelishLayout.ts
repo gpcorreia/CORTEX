@@ -37,6 +37,12 @@ export interface LayoutStyle {
   borderWidth?: number;
   borderColor?: string;
   borderStyle?: string;
+  /** Only some sides have the border (absent: all four). */
+  borderSides?: { top: boolean; right: boolean; bottom: boolean; left: boolean };
+  textTransform?: string;
+  /** Space between the children of a flex/grid block (a native container has no gap). */
+  columnGap?: number;
+  rowGap?: number;
   radius?: number;
   direction?: string;
   alignItems?: string;
@@ -64,6 +70,8 @@ export interface LayoutNode {
   slides?: string[];
   /** Visual order of a container's boxes when it differs from the DOM order. */
   visualOrder?: number[];
+  /** Same flex/grid block on desktop and mobile: its text block ids and image sources. */
+  sig?: string;
   /** Column / box widths in percent, for rows and containers. */
   widths?: number[];
   style: { desktop: LayoutStyle; mobile?: LayoutStyle };
@@ -71,7 +79,10 @@ export interface LayoutNode {
 }
 
 // Runs in the page. Plain JS string: tsx helpers (__name) are not available there.
-export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
+export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
+  // On the phone pass, the flex/grid blocks read as containers on desktop (by signature):
+  // the same decision on both trees, or the mobile styles land on the wrong blocks.
+  const known = Array.isArray(desktopContainers) ? new Set(desktopContainers) : null;
   const root = document.querySelector(rootSelector);
   if (!root) return null;
   const px = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
@@ -134,8 +145,11 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
       padding: box(cs, "padding"), margin: box(cs, "margin"),
       backgroundColor: hex(cs.backgroundColor),
       backgroundImage: ((cs.backgroundImage.match(/url\(["']?([^"')]+)/) || [])[1] || "").replace(location.origin, ""),
-      borderWidth: px(cs.borderTopWidth), borderColor: hex(cs.borderTopColor), borderStyle: cs.borderTopStyle,
-      radius: px(cs.borderTopLeftRadius), direction: cs.flexDirection, alignItems: cs.alignItems, justifyContent: cs.justifyContent,
+      ...borderOf(el, cs),
+      radius: px(cs.borderTopLeftRadius),
+      // A grid with one track is a column (the competitor's stat cards stack on phones).
+      direction: /grid/.test(cs.display) ? (cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length > 1 ? "row" : "column") : cs.flexDirection,
+      columnGap: /flex|grid/.test(cs.display) ? px(cs.columnGap) : 0, rowGap: /flex|grid/.test(cs.display) ? px(cs.rowGap) : 0, alignItems: cs.alignItems, justifyContent: cs.justifyContent,
       textAlign: cs.textAlign,
       slotWidth: Math.round((el.parentElement && el.parentElement.closest(".container-box,.row-column,.section_row") || el.parentElement || el).getBoundingClientRect().width),
       maxWidth: cs.maxWidth.endsWith("px") ? px(cs.maxWidth) : 0,
@@ -147,8 +161,45 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
       fontFamily: family(ts.fontFamily), fontSize: px(ts.fontSize), fontWeight: +ts.fontWeight || 400, fontStyle: ts.fontStyle,
       color: hex(ts.color), lineHeight: ts.lineHeight === "normal" ? 0 : Math.round(px(ts.lineHeight) / Math.max(1, px(ts.fontSize)) * 100) / 100,
       letterSpacing: ts.letterSpacing === "normal" ? 0 : px(ts.letterSpacing), textAlign: ts.textAlign,
+      textTransform: ts.textTransform !== "none" ? ts.textTransform : undefined,
     });
+    // A decorative line drawn by ::after/::before (the competitor's blue rule under its
+    // titles) becomes a bottom/top border with the line's own spacing.
+    if (out.line) {
+      const { side, gapIn, gapOut } = out.line;
+      out.padding[side] += gapIn;
+      out.margin[side] += gapOut;
+      delete out.line;
+    }
     return out;
+  };
+  // Borders side by side: the competitor's accent cards have only a left border, and
+  // reading the top one alone dropped it (Lungs Pills advertorial, 2026-12-18).
+  const borderOf = (el, cs) => {
+    const sides = {}, found = [];
+    for (const s of ["Top", "Right", "Bottom", "Left"]) {
+      const w = px(cs["border" + s + "Width"]), st = cs["border" + s + "Style"], c = hex(cs["border" + s + "Color"]);
+      const on = w > 0 && st !== "none" && st !== "hidden" && c !== "transparent";
+      sides[s.toLowerCase()] = on;
+      if (on) found.push({ w, st, c });
+    }
+    if (found.length) {
+      const main = found.sort((a, b) => b.w - a.w)[0];
+      return { borderWidth: main.w, borderColor: main.c, borderStyle: main.st, borderSides: found.length === 4 ? undefined : sides };
+    }
+    for (const [pseudo, side] of [["::after", "bottom"], ["::before", "top"]]) {
+      const ps = getComputedStyle(el, pseudo);
+      if (ps.content === "none" || ps.content === "normal" || !/^(block|flex)$/.test(ps.display) || !/^(static|relative)$/.test(ps.position)) continue;
+      const h = px(ps.height), c = hex(ps.backgroundColor);
+      if (h <= 0 || h > 8 || c === "transparent" || px(ps.width) < el.getBoundingClientRect().width * 0.6) continue;
+      const m = box(ps, "margin");
+      return {
+        borderWidth: h, borderColor: c, borderStyle: "solid",
+        borderSides: { top: side === "top", right: false, bottom: side === "bottom", left: false },
+        line: { side, gapIn: side === "bottom" ? m.top : m.bottom, gapOut: side === "bottom" ? m.bottom : m.top },
+      };
+    }
+    return { borderWidth: 0, borderColor: hex(cs.borderTopColor), borderStyle: cs.borderTopStyle };
   };
   // Copy of the element's inner HTML as the approved page shows it: inline text styles are
   // pinned to the computed values (the approved CSS may have overridden them), bold tags
@@ -231,7 +282,14 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
       return n;
     }
     if (cls.contains("spacer")) { const n = base("spacer", w); const inner = a.querySelector(".inner-spacer") || a; n.style.desktop = style(inner); const cs = getComputedStyle(inner); n.style.desktop.borderWidth = px(cs.borderTopWidth) || px(cs.height); n.style.desktop.borderColor = hex(cs.borderTopColor !== "rgba(0, 0, 0, 0)" ? cs.borderTopColor : cs.backgroundColor); return n; }
-    if (cls.contains("custom")) { const n = base("custom", w, { html: pinStyles(a.querySelector(".custom-inner") || a) }); n.style.desktop = style(a); return n; }
+    if (cls.contains("custom")) {
+      const inner = a.querySelector(".custom-inner") || a;
+      // A competitor page built as one custom-code block (Zenvia, 2026-12-18: the whole
+      // advertorial in 429 KB of HTML) is page content: read natively like any other site.
+      // Small widgets (stock bar, review card, badge row) have no headings and stay code.
+      if (inner.querySelector("h1,h2,h3") && inner.querySelectorAll("p").length >= 5) return raw(inner);
+      const n = base("custom", w, { html: pinStyles(inner) }); n.style.desktop = style(a); return n;
+    }
     if (cls.contains("faq-wrapper")) {
       const d = a.querySelector("details"), s = d && d.querySelector("summary"), body = d && [...d.children].find((x) => x.tagName !== "SUMMARY");
       const n = base("faq", w, { title: s ? (s.textContent || "").replace(/\s+/g, " ").trim() : "", html: body ? clean(body) : "", open: !!(d && d.open) });
@@ -251,12 +309,113 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
     return n;
   };
 
+  // Competitor HTML that is not Funnelish markup (a Shopify store, a custom site):
+  // read it as native components instead of dropping it (Lungs Pills, 2026-12-17:
+  // the whole advertorial article and half the sales page were lost).
+  const BLOCK = /^(block|flex|grid|list-item|table|flow-root|table-row|table-cell|inline-flex|inline-grid)$/;
+  const MEDIA = /^(IMG|SVG|VIDEO|PICTURE|IFRAME|CANVAS)$/;
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !hiddenWithin(el); };
+  const words = (el) => (el.textContent || "").replace(/\s+/g, " ").trim();
+  const inlineOnly = (el) => ![...el.querySelectorAll("*")].some((e) => e.tagName !== "BR" && (MEDIA.test(e.tagName) || /^(H[1-6]|P|UL|OL|TABLE|DETAILS|BLOCKQUOTE)$/.test(e.tagName) || BLOCK.test(getComputedStyle(e).display)));
+  // The text blocks and images inside an element: the same block on the desktop and phone trees.
+  const signature = (el) => [...el.querySelectorAll("[data-funnel-block],[data-funnel-text]")].map((e) => e.getAttribute("data-funnel-block") || e.getAttribute("data-funnel-text")).join(",") + "|" + [...el.querySelectorAll("img")].map((i) => i.getAttribute("src") || "").join(",");
+  const decorated = (el) => { const cs = getComputedStyle(el); return hex(cs.backgroundColor) !== "transparent" && hex(cs.backgroundColor) !== "" || ["Top", "Right", "Bottom", "Left"].some((s) => px(cs["border" + s + "Width"]) > 0 && cs["border" + s + "Style"] !== "none") || cs.boxShadow !== "none" || /url\(/.test(cs.backgroundImage); };
+  // A small box drawn by an absolutely placed ::before (the competitor's checkbox before each
+  // criterion) is kept as an inline box at the start of the text, in the same place.
+  const marker = (el) => {
+    const ps = getComputedStyle(el, "::before"), cs = getComputedStyle(el);
+    if (ps.content !== '""' || ps.position !== "absolute") return "";
+    const w = px(ps.width), h = px(ps.height), bw = px(ps.borderTopWidth), bg = hex(ps.backgroundColor), bc = hex(ps.borderTopColor);
+    if (!w || !h || w > 24 || h > 24 || (!(bw > 0 && ps.borderTopStyle !== "none") && bg === "transparent")) return "";
+    const pad = px(cs.paddingLeft), left = px(ps.left), size = w + 2 * bw;
+    if (pad < size) return "";
+    const border = bw > 0 ? "border:" + bw + "px " + ps.borderTopStyle + " " + bc + ";" : "";
+    const fill = bg !== "transparent" ? "background:" + bg + ";" : "";
+    return '<span style="display:inline-block;box-sizing:content-box;width:' + w + "px;height:" + h + "px;" + border + fill + "border-radius:" + ps.borderTopLeftRadius + ";margin-left:" + (left - pad) + "px;margin-right:" + (pad - left - size) + 'px;vertical-align:-' + Math.round(bw + h * 0.15) + 'px"></span>';
+  };
+  const textNode = (kind, el) => { const n = base(kind, el, { html: marker(el) + clean(el), text: words(el) }); n.style.desktop = style(el, el); return n; };
+  const listNode = (el) => { const n = base("paragraph", el, { html: "<" + el.tagName.toLowerCase() + ">" + clean(el) + "</" + el.tagName.toLowerCase() + ">", text: words(el) }); n.style.desktop = style(el, el.querySelector("li") || el); return n; };
+  const imageNode = (img, holder) => {
+    const n = base("image", holder || img, Object.assign({ img: { src: srcOf(img), alt: img.getAttribute("alt") || "", width: Math.round(img.getBoundingClientRect().width), height: Math.round(img.getBoundingClientRect().height), naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, fit: getComputedStyle(img).objectFit } }, img.closest("a") ? link(img) : {}));
+    n.style.desktop = style(holder || img, holder || img);
+    n.style.desktop.imgWidth = Math.round(img.getBoundingClientRect().width);
+    n.style.desktop.radius = px(getComputedStyle(img).borderTopLeftRadius) || n.style.desktop.radius;
+    return n;
+  };
+  const raw = (el) => {
+    if (/^(STYLE|SCRIPT|LINK|NOSCRIPT|TEMPLATE|INPUT|SELECT|TEXTAREA|OPTION|META)$/.test(el.tagName)) return [];
+    // Our own components placed inside competitor markup are read as usual.
+    if (el.hasAttribute("data-library-adapted")) return [libraryBlock(el)];
+    if (el.classList.contains("element-wrapper")) { const n = element(el); return n ? [].concat(n) : []; }
+    if (el.querySelector(".element-wrapper,.section_row")) return walk(el);
+    if (el.tagName === "DETAILS") {
+      const q = el.querySelector(":scope > summary");
+      if (!q || !words(q) || hiddenWithin(el)) return [];
+      const body = [...el.children].filter((x) => x !== q);
+      const n = base("faq", el, { title: words(q), html: body.map((b) => /^(UL|OL)$/.test(b.tagName) ? "<" + b.tagName.toLowerCase() + ">" + clean(b) + "</" + b.tagName.toLowerCase() + ">" : clean(b)).join(""), open: !!el.open });
+      n.style.desktop = style(el, q);
+      return [n];
+    }
+    // display: contents (a theme's <div class="js"> wrapper) has no box of its own.
+    if (hiddenWithin(el) || (!shown(el) && getComputedStyle(el).display !== "contents")) return [];
+    if (el.tagName === "IMG") return el.getBoundingClientRect().width >= 24 ? [imageNode(el)] : [];
+    if (el.tagName === "PICTURE") { const img = el.querySelector("img"); return img && shown(img) ? [imageNode(img, el)] : []; }
+    if (MEDIA.test(el.tagName)) return [];
+    if (/^H[1-6]$/.test(el.tagName)) return words(el) ? [textNode("headline", el)] : [];
+    if (/^(UL|OL)$/.test(el.tagName)) return words(el) ? [listNode(el)] : [];
+    if (/^(P|BLOCKQUOTE|FIGCAPTION|LI|DT|DD|LABEL|SPAN|STRONG|EM|B|SMALL)$/.test(el.tagName) || inlineOnly(el)) {
+      if (!words(el)) return [];
+      if (inlineOnly(el)) {
+        const n = textNode("paragraph", el);
+        // A short label in a filled circle or pill (step number, badge) keeps its fill.
+        if (decorated(el) && words(el).length <= 12) { const c = base("container", el, { widths: [100] }); c.style.desktop = style(el, el); const b = base("box", el); b.style.desktop = {}; b.children = [n]; c.children = [b]; return [c]; }
+        return [n];
+      }
+    }
+    const kids = [...el.children].filter((c) => !/^(STYLE|SCRIPT|LINK|NOSCRIPT|TEMPLATE)$/.test(c.tagName));
+    // Side by side children (a flex/grid row of cards or of number + text): a container.
+    const cs = getComputedStyle(el);
+    const visibleKids = kids.filter((c) => shown(c));
+    if (visibleKids.length >= 2 && /flex|grid/.test(cs.display)) {
+      const rects = visibleKids.map((c) => c.getBoundingClientRect());
+      const sameRow = rects.filter((r) => Math.abs(r.top - rects[0].top) < Math.max(8, rects[0].height / 2)).length;
+      const sig = signature(el);
+      if (known ? known.has(sig) : sameRow >= 2) {
+        const w = el.getBoundingClientRect().width;
+        const n = base("container", el, { sig, widths: visibleKids.map((c) => w ? Math.round(c.getBoundingClientRect().width / w * 1000) / 10 : 0) });
+        n.style.desktop = style(el, el);
+        // Side by side here, or stacked (the same block on a phone).
+        n.style.desktop.direction = sameRow >= 2 ? "row" : "column";
+        n.children = visibleKids.map((c) => { const b = base("box", c); b.style.desktop = style(c, c); b.children = raw(c); return b; });
+        return [n];
+      }
+    }
+    const inner = [];
+    // Text written straight into a block next to other elements.
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3 && node.textContent.trim()) { const p = base("paragraph", el, { html: node.textContent.trim(), text: node.textContent.trim() }); p.style.desktop = style(el, el); inner.push(p); }
+      else if (node.nodeType === 1) inner.push(...raw(node));
+    }
+    // A card (own background, border or shadow) keeps its frame as a one-box container.
+    const cardSig = inner.length && decorated(el) ? signature(el) : "";
+    if (cardSig && (known ? known.has(cardSig) : el.getBoundingClientRect().width < (root.getBoundingClientRect().width || 1) * 0.98)) {
+      const n = base("container", el, { sig: cardSig, widths: [100] });
+      n.style.desktop = style(el, el);
+      n.style.desktop.direction = "column";
+      const b = base("box", el); b.style.desktop = {}; b.children = inner; n.children = [b];
+      return [n];
+    }
+    return inner;
+  };
+
+  // A library block (our reviews) is one section, so section 5 recognises it whole.
+  const libraryBlock = (el) => { const n = base("section", el); n.style.desktop = style(el); n.children = walk(el); return n; };
   const walk = (parent) => {
     const out = [];
     for (const el of parent.children) {
       if (el.tagName === "STYLE" || el.tagName === "SCRIPT" || el.tagName === "LINK") continue;
       if (el.hasAttribute("data-composition-scope") && el !== root) { const n = base("scope", el, { scope: el.getAttribute("data-composition-scope") }); n.style.desktop = style(el); n.children = walk(el); out.push(n); continue; }
-      if (el.classList.contains("section")) { const n = base("section", el); n.style.desktop = style(el); n.children = walk(el); out.push(n); continue; }
+      if (el.classList.contains("section") && (/(^|\s)el-\d+/.test(el.className) || el.querySelector(":scope > .section_row"))) { const n = base("section", el); n.style.desktop = style(el); n.children = walk(el); out.push(n); continue; }
       if (el.classList.contains("section_row")) {
         const cols = [...el.children].filter((c) => c.classList.contains("row-column"));
         const rw = el.getBoundingClientRect().width;
@@ -265,7 +424,9 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector) => {
         n.children = cols.map((c) => { const cn = base("column", c); cn.style.desktop = style(c); cn.children = walk(c); return cn; });
         out.push(n); continue;
       }
-      if (el.classList.contains("element-wrapper")) { const n = element(el); if (n) out.push(n); continue; }
+      if (el.hasAttribute("data-library-adapted") && scopeOf(el)) { out.push(libraryBlock(el)); continue; }
+      if (el.classList.contains("element-wrapper")) { const n = element(el); if (n) out.push(...[].concat(n)); continue; }
+      if (scopeOf(el) && !el.querySelector(".element-wrapper,.section_row")) { out.push(...raw(el)); continue; }
       out.push(...walk(el));
     }
     return out;
@@ -329,7 +490,10 @@ export async function extractPageLayout(
   const desktop = (await page.evaluate(`(${EXTRACT_LAYOUT})(${JSON.stringify(desktopRoot)})`)) as LayoutNode;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
-  const mobile = (await page.evaluate(`(${EXTRACT_LAYOUT})(${JSON.stringify(mobileRoot)})`)) as LayoutNode | null;
+  const sigs: string[] = [];
+  const collect = (n: LayoutNode) => { if (n.kind === "container" && n.sig !== undefined) sigs.push(n.sig); n.children.forEach(collect); };
+  if (desktop) collect(desktop);
+  const mobile = (await page.evaluate(`(${EXTRACT_LAYOUT})(${JSON.stringify(mobileRoot)}, ${JSON.stringify(sigs)})`)) as LayoutNode | null;
   await page.unroute("**/*");
   if (!desktop) throw Error("Página aprovada sem composição desktop.");
   return { desktop: mergeMobile(desktop, mobile), viewport: { desktop: 1440, mobile: 390 } };

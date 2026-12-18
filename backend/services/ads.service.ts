@@ -7,6 +7,7 @@ import {
   rename,
   copyFile,
   realpath,
+  writeFile,
 } from "node:fs/promises";
 import sharp from "sharp";
 import { atomicWrite } from "./atomicWrite.js";
@@ -41,6 +42,7 @@ interface Operation {
   completed: number;
   total: number;
   errors: string[];
+  skipped?: boolean;
 }
 export interface AdsState {
   productId: string;
@@ -172,6 +174,20 @@ export async function getAdsState(id: string, paths = jobPaths) {
   }
   return state;
 }
+/** Meta's 4:5 feed size. */
+export const AD_SIZE = { width: 1080, height: 1350 };
+const isFourFive = (m: { width?: number; height?: number }) => Boolean(m.width && m.height && m.width * 5 === m.height * 4);
+/** Off 4:5 by at most 2% (image models return e.g. 1122x1402): crop the last pixels to exact 4:5. */
+const nearFourFive = (m: { width?: number; height?: number }) => Boolean(m.width && m.height && Math.abs(m.width / m.height - 0.8) <= 0.016);
+/** Makes an ad image exactly 4:5 (1080x1350) when it is already 4:5 to the eye; false when it is not. */
+export async function fitFourFive(file: string) {
+  const input = await readFile(file);
+  const m = await sharp(input).metadata();
+  if (isFourFive(m) && m.width === AD_SIZE.width) return true;
+  if (!isFourFive(m) && !nearFourFive(m)) return false;
+  await writeFile(file, await sharp(input).resize({ ...AD_SIZE, fit: "cover", position: "centre" }).webp({ quality: 92 }).toBuffer());
+  return true;
+}
 async function generateImage(
   source: string,
   output: string,
@@ -206,9 +222,28 @@ async function generateImage(
   if (typeof result.result?.output !== "string")
     throw Error("Imagem gerada em falta.");
   await importGeneratedImage(result.result.output, output);
-  const m = await sharp(await readFile(output)).metadata();
-  if (!m.width || !m.height || m.width * 5 !== m.height * 4)
-    throw Error("A imagem gerada não tem proporção 4:5.");
+  if (await fitFourFive(output)) return;
+  // Not 4:5: the AI recomposes its own image to 4:5 (extending the background), never a crop
+  // that could cut text or the product. The user's rule: a wrong ratio is fixed, not reported.
+  const wrong = path.join(work, `reformat-${sha(await readFile(output))}.png`);
+  await sharp(await readFile(output)).png().toFile(wrong);
+  const again = await codexTask(
+    template +
+      "\nOperation: ads\nData: " +
+      JSON.stringify({
+        source: wrong,
+        context,
+        outputFormat: "4:5",
+        instruction:
+          "This generated ad is not 4:5. Recompose it to an exact 4:5 portrait (1080x1350) by extending the background; keep every text, the product and the layout unchanged, nothing cropped. Generate using imagegen and return its generated output path. Never overwrite, rename, delete or modify source or reference files.",
+      }),
+    work,
+    schema,
+    true,
+  );
+  if (typeof again.result?.output !== "string") throw Error("Imagem reformatada em falta.");
+  await importGeneratedImage(again.result.output, output);
+  if (!(await fitFourFive(output))) throw Error("A IA não conseguiu pôr a imagem em 4:5.");
 }
 export async function startAdsWorkflow(
   id: string,
@@ -294,18 +329,25 @@ export async function startAdsWorkflow(
         const locale: string = record?.inputs?.locale ?? "",
           name: string = brand?.brandName ?? "";
         if (!locale || !name) throw Error("Faltam idioma ou marca do produto.");
+        const generatedFiles = (await readdir(path.join(dir, "generator"), { withFileTypes: true }))
+          .filter((entry) => entry.isFile() && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(entry.name))
+          .map((entry) => entry.name);
+        const reuseGeneratedImages = generatedFiles.length > 0;
+        const generatedImages = indexAdsImages(generatedFiles);
         const references: { path: string; hash: string }[] = [];
         let referenceError = "";
         try {
-          if (!brand?.master || !brand.logo)
-            throw Error("Faltam master ou logo aprovados.");
-          const rasterLogo = await rasterLogoReference(
-            project,
-            brand.logo,
-            work,
-          );
-          for (const f of [safeFile(project, brand.master), rasterLogo])
-            references.push({ path: f, hash: sha(await readFile(f)) });
+          if (!reuseGeneratedImages) {
+            if (!brand?.master || !brand.logo)
+              throw Error("Faltam master ou logo aprovados.");
+            const rasterLogo = await rasterLogoReference(
+              project,
+              brand.logo,
+              work,
+            );
+            for (const f of [safeFile(project, brand.master), rasterLogo])
+              references.push({ path: f, hash: sha(await readFile(f)) });
+          }
         } catch (e) {
           referenceError = (e as Error).message;
         }
@@ -351,7 +393,7 @@ export async function startAdsWorkflow(
           return cacheWriting;
         };
         const imageList = indexAdsImages(
-          await readdir(path.join(dir, "copy")).catch(
+          reuseGeneratedImages ? [] : await readdir(path.join(dir, "copy")).catch(
             (e: NodeJS.ErrnoException) => {
               if (e.code === "ENOENT") return [];
               throw e;
@@ -387,7 +429,7 @@ export async function startAdsWorkflow(
         }
         for (const b of blocks)
           for (const number of b.ids)
-            if (!imageList.images.has(number))
+            if (!(reuseGeneratedImages ? generatedImages.images : imageList.images).has(number))
               state.validation.errors.push(
                 `Imagem ${number} em falta; tradução e Excel podem continuar.`,
               );
@@ -418,6 +460,14 @@ export async function startAdsWorkflow(
         );
         const rulesHash = sha(context + model + imageTemplate);
         const images = async () => {
+          // Existing generator assets are final user-owned output. Never regenerate,
+          // resize or gate translation on their aspect ratio, source files or cache.
+          if (reuseGeneratedImages) {
+            state.images = { status: "completed", completed: generatedFiles.length,
+              total: generatedFiles.length, errors: [], skipped: true };
+            await save();
+            return;
+          }
           state.images.status = "running";
           state.images.total = imageList.images.size;
           await save();
@@ -452,11 +502,7 @@ export async function startAdsWorkflow(
               );
               if (existing) {
                 const meta = await sharp(existing).metadata();
-                if (
-                  !meta.width ||
-                  !meta.height ||
-                  meta.width * 5 !== meta.height * 4
-                )
+                if (!isFourFive(meta) && !nearFourFive(meta))
                   throw Error(
                     "Imagem existente fora de 4:5. Corrige apenas este ficheiro no generator.",
                   );
@@ -490,14 +536,7 @@ export async function startAdsWorkflow(
               );
               await deps.image(source, temporary, context, work, paths.root);
               await stripMetadataFile(temporary);
-              const metadata = await sharp(
-                await readFile(temporary),
-              ).metadata();
-              if (
-                !metadata.width ||
-                !metadata.height ||
-                metadata.width * 5 !== metadata.height * 4
-              )
+              if (!(await fitFourFive(temporary)))
                 throw Error("Resultado deve ter proporção 4:5.");
               if (existing) {
                 const backup = path.join(

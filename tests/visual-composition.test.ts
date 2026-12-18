@@ -475,3 +475,96 @@ test("the comparison-table component takes the competitor's rows in our design, 
   assert.equal(block.querySelector("img[data-comparison-product]")!.getAttribute("src"), "project:brand/product-master-r1.webp");
   assert.match(block.querySelector(".vc-product .vc-product-name")!.textContent!, /Product™/, "named by authorizedTemplateText afterwards");
 });
+
+test("a store product hero: promise under a bare product-name <h1>, pill USPs split at '&', no stock/countdown lines", async () => {
+  const { sourceHeroFacts, fillUspLine } = await import("../backend/services/visualComposition.js");
+  const { applyBlock } = await import("../backend/services/funnelPreview.js");
+  const pill = (ids: string) => `<span data-funnel-text="${ids}" ${ids.split(" ").map((id, i) => `data-funnel-text-${id}="${i + 1}"`).join(" ")}><svg></svg>`;
+  // linkedom splits "Clears Tar &amp; Mucus Buildup" into three text nodes (indices 1, 2, 3).
+  const { document } = parseHTML(`<html><body class="gradient link-btns--arrow action-btns--center"><main><section>
+    <img alt="NAC Detox"><img alt="NAC Detox"><img alt="NAC Detox">
+    <h1 data-funnel-block="t">NAC Detox</h1>
+    <p data-funnel-block="p">Clear decades of tar from your lungs in 60 days.</p>
+    <div>${pill("a b c")}
+ Clears Tar &amp; Mucus Buildup </span>${pill("u2")}Helps Cravings Fade</span>${pill("u3")}Reduces Inflammation</span>${pill("u4")}Restores Easy Breathing</span></div>
+    <p data-funnel-block="s">LOW STOCK — limited quantities available</p>
+    <p data-funnel-block="cd">Early Xmas Sale ends midnight</p>
+    <button data-funnel-block="cta">Add to cart</button>
+  </section></main></body></html>`);
+  const html = (id: string, source: string, role?: string) => ({ id, source, kind: "html" as const, section: "s", ...(role ? { role } : {}) });
+  const text = (id: string, source: string, textNode: number) => ({ ...html(id, source), textNode });
+  const blocks = [
+    html("t", "NAC Detox", "headline"), html("p", "Clear decades of tar from your lungs in 60 days."),
+    text("a", "\n Clears Tar ", 1), text("b", "&amp;", 2), text("c", " Mucus Buildup ", 3),
+    text("u2", "Helps Cravings Fade", 1), text("u3", "Reduces Inflammation", 1), text("u4", "Restores Easy Breathing", 1),
+    html("s", "LOW STOCK — limited quantities available"), html("cd", "Early Xmas Sale ends midnight"), html("cta", "Add to cart"),
+  ] as any[];
+  const facts = sourceHeroFacts(document.querySelector("section")!, blocks);
+  assert.equal(facts.promise?.id, "p", "the sentence under a product-name <h1> is the promise");
+  assert.equal(facts.cta?.id, "cta", "a theme class on <body> does not make every line a button");
+  assert.equal(facts.ctaExtra, undefined);
+  assert.deepEqual(facts.uspGroups?.map((g) => g.map((b) => b.id)), [["a", "b", "c"], ["u2"], ["u3"], ["u4"]]);
+  assert.ok(!facts.usps.some((b) => ["p", "s", "cd"].includes(b.id)), "promise, stock and countdown lines are not USPs");
+  // The split pill survives serialisation: translation finds each fragment again.
+  const out = parseHTML("<html><body><p>USP1</p></body></html>").document;
+  fillUspLine(out.querySelector("p")!, facts.uspGroups![0]);
+  const reparsed = parseHTML(out.toString()).document;
+  applyBlock(reparsed, facts.uspGroups![0][0], "Verwijdert teer ");
+  applyBlock(reparsed, facts.uspGroups![0][2], " slijmophoping");
+  assert.equal(reparsed.querySelector("p")!.textContent, "Verwijdert teer & slijmophoping");
+});
+
+test("hero offer: the first bundle's price, struck price and stated discount (never computed when stated)", async () => {
+  const { sourceOffer } = await import("../backend/services/visualComposition.js");
+  const { parseHTML } = await import("linkedom");
+  const { document: d } = parseHTML(`<html><body><section><select><option>Default - €38,95</option></select>
+    <div class="bar"><span>Buy 1</span><span>50% OFF</span><div><div class="bar-price">€33,99</div><div class="bar-full-price">€76,95</div></div></div>
+    <div class="bar"><span>Buy 2</span><span>75% OFF</span><div><div class="bar-price">€33,99</div><div class="bar-full-price">€153,90</div></div></div></section></body></html>`);
+  const facts: any = { usps: [] };
+  assert.deepEqual(sourceOffer(d.querySelector("section")!, facts), { price: "€33,99", compareAt: "€76,95" });
+  assert.equal(facts.discountPercent, 50);
+});
+
+test("reviewer names: the short name line of a review card, never a separator", async () => {
+  const { reviewerName } = await import("../backend/services/visualComposition.js");
+  assert.equal(reviewerName("Linda M., 65 · ✓ Verified"), "Linda M., 65");
+  assert.equal(reviewerName("·"), "");
+  assert.equal(reviewerName("I'd been clearing my throat every morning for years."), "");
+});
+
+test("split FAQ operations become one list with every question in order", async () => {
+  const { mergeFaqOperations } = await import("../backend/services/visualAdaptationPlan.js");
+  const op = (nodes: string[], fields: Record<string, string[]>) => ({ kind: "replace", component: "faq", nodes: { desktop: nodes }, sourceFields: fields, reason: "", evidence: "e" }) as any;
+  const [merged, ...rest] = mergeFaqOperations([
+    op(["v1", "v2"], { f1: ["h"], f2: ["q1"], f3: ["a1"], f4: ["q2"], f5: ["a2"] }),
+    op(["v3"], { f1: [], f2: ["q3"], f3: ["a3"], f4: [], f5: [] }),
+  ], "desktop");
+  assert.equal(rest.length, 0);
+  assert.deepEqual(merged.nodes.desktop, ["v1", "v2", "v3"]);
+  assert.deepEqual(merged.sourceFields, { f1: ["h"], f2: ["q1"], f3: ["a1"], f4: ["q2"], f5: ["a2"], f6: ["q3"], f7: ["a3"] });
+});
+
+test("editorial typography leaves the competitor's figures and accent colours alone", async () => {
+  const { isFigure, isNeutralDark } = await import("../backend/services/visualComposition.js");
+  for (const t of ["01", "91%", "4,8/5", " 07 "]) assert.ok(isFigure(t), t);
+  for (const t of ["Hoe het werkt", "2024 voerde een team", ""]) assert.ok(!isFigure(t), t);
+  for (const c of ["rgb(48, 48, 48)", "rgb(26, 26, 26)", "#4A5568", undefined]) assert.ok(isNeutralDark(c), String(c));
+  for (const c of ["rgb(255, 255, 255)", "rgb(30, 79, 163)", "#0F2A5C", "rgb(184, 203, 232)"]) assert.ok(!isNeutralDark(c), c);
+});
+
+test("checkout, upsell and thank-you pages get our logo and the funnel colour on the main button", async () => {
+  const { brandFixedPage } = await import("../backend/services/visualComposition.js");
+  const { parseHTML } = await import("linkedom");
+  const { document } = parseHTML(`<html><body>
+    <div class="element-wrapper" data-eid="405501"><div class="img"><img src="/logo-circle.png" data-src="//img.funnelish.com/x/underpin-3.png"></div></div>
+    <div class="element-wrapper" data-eid="249533"><div class="btn-container"><a class="btn" style="background:#d76809">Ja</a></div></div>
+    <div class="element-wrapper" data-eid="936019"><div class="btn-container"><a class="btn" style="background:#b0b3ba">Nee, bedankt</a></div></div>
+  </body></html>`);
+  brandFixedPage(document as any, { logos: ['[data-eid="405501"] img'], brandAccents: ['[data-eid="249533"] .btn'] }, { logo: "brand/logo.svg", colour: "#a14d2a" });
+  const img = document.querySelector("img")!;
+  assert.equal(img.getAttribute("src"), "project:brand/logo.svg");
+  assert.equal(img.getAttribute("data-src"), null, "the template placeholder never comes back");
+  const [yes, no] = [...document.querySelectorAll(".btn")] as any[];
+  assert.match(yes.getAttribute("style"), /#a14d2a/);
+  assert.match(no.getAttribute("style"), /#b0b3ba/, "the secondary button stays neutral");
+});

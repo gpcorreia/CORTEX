@@ -218,6 +218,161 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       - o mesmo número com dois países ("Britse" e "Nederlandse" specialisten);
       - contadores com data fixa já expirada.
 
+17. **Secção 5 com um concorrente Shopify: o Funnelish recebeu 0,5% do advertorial e 26% da sales page (Lungs Pills / Ademora, 2026-12-17).**
+    - **Sintoma:**
+      - No advertorial ficaram só o logo, a sidebar e o rodapé.
+      - Na sales page desapareceu tudo entre as reviews e o rodapé: acordeões, "Hoe het werkt", "Wat je kunt verwachten" e as FAQ.
+      - A gravação foi feita na mesma. Só a verificação depois de gravar deu "texto desktop 15,7%".
+    - **Causa 1:** a leitura da página aprovada (`funnelishLayout.ts`) só conhecia markup Funnelish (`.section`, `.section_row`, `.element-wrapper`).
+      - O Kalmera passou porque o concorrente dele já era uma página Funnelish.
+      - Um concorrente Shopify ou um site próprio é só HTML (`details`, `h2`, `p`, `div` em flex), e esse texto perdia-se sem nenhum erro.
+    - **Causa 2:** o `<div class="js">` do tema tem `display: contents`, com tamanho 0, e era tratado como escondido.
+    - **Causa 3:** a conversão (`funnelishConvert.ts`) ignorava blocos fora de uma secção. Caíam aí:
+      - os componentes da biblioteca ("science", "feature-1");
+      - as FAQ, dentro de uma `section` do concorrente.
+    - **Correção:** o HTML do concorrente passa a componentes nativos:
+      - títulos → headline;
+      - parágrafos e listas → paragraph;
+      - imagens → image;
+      - `details`/`summary` → FAQ;
+      - filhos lado a lado em flex/grid → container com caixas;
+      - cartões com fundo, borda ou sombra → container.
+    - **Correção (conversão):**
+      - blocos soltos vão para uma secção de uma coluna, pela ordem da página;
+      - um bloco da biblioteca marcado `data-library-adapted` (as reviews) é lido como secção inteira, para continuar a ser reconhecido;
+      - uma `.section` só conta como secção do template se tiver `el-<id>` ou uma `.section_row` direta.
+    - **Proteção:** antes de gravar cada página, `approvedTextCoverage` (`funnelQa.ts`) compara os blocos de texto aprovados com o config.
+      - Abaixo de 95%, a página não é gravada e o erro diz quais blocos faltam.
+      - Com o código novo: advertorial 99,5%, sales page 100%.
+      - O Kalmera dá 100% em todas as páginas.
+    - **Testes:** `tests/funnelish-convert.test.ts`:
+      - "a store-built competitor … none dropped";
+      - "section 5 refuses a conversion that lost approved text".
+    - **Regra:** a forma como o concorrente construiu a página nunca pode fazer desaparecer texto aprovado. Se a conversão não souber ler um bloco, a gravação pára.
+    - **Segunda falha, no mesmo dia:** voltar a correr a secção 5 não mudava nada.
+      - A página já estava gravada, com a mesma revisão e a mesma versão aprovada, e o código só voltava a verificar essa gravação partida.
+      - **Correção:** só se verifica de novo sem converter quando a verificação nunca correu. Uma gravação que falhou a verificação é convertida e gravada outra vez.
+    - **Terceira falha (já gravado e verificado, mas com defeitos visuais):**
+      - O título das reviews saiu "★★★★★ ★★★★★ Wat anderen zeggen": o título lido incluía a linha de estrelas que o template já tem por cima. As estrelas do início do título passam a ser retiradas (`detectReviews`).
+      - O primeiro cartão do carrossel era mais largo e mais alto: vinha da caixa 0 do template, que tem a foto com outro tamanho. Todos os cartões passam a sair do mesmo modelo (`buildReviews`).
+      - A barra fixa do CTA ficou com o laranja do template (#F5A623). Passa a usar um tom claro da cor do tema (`tintStickyBars` na secção 5 e o mesmo tom na composição da secção 4).
+      - Uma página gravada e verificada era sempre saltada, por isso uma correção no conversor nunca chegava lá. Cada gravação guarda agora uma impressão da conversão (`conversionFingerprint`: código do conversor, estruturas de referência e cor do tema). Se mudar, a página é convertida e gravada outra vez.
+
+18. **O advertorial chegou ao Funnelish com o texto certo, mas sem o design do concorrente (Lungs Pills / Ademora, 2026-12-18).**
+    - **Sintoma:** os cartões e caixas azuis perderam a barra azul à esquerda; os títulos perderam as maiúsculas e a linha azul por baixo; os critérios perderam os quadrados verdes; os números "01…07" ficaram cinzentos e pequenos; o "91%" ficou invisível no cartão azul-escuro; no mobile o texto ficou encostado à borda do ecrã (x = 0).
+    - **Onde se perdeu:** medido no browser, a página aprovada (download + secção 4) tinha quase tudo; o grosso perdia-se na secção 5. A secção 4 tinha três defeitos próprios.
+    - **Secção 4 (`visualComposition.ts`, tipografia do template):**
+      - pintava de #303030 todo o texto, incluindo cores próprias do concorrente (azul, branco em fundo escuro). Agora só muda a cor do texto neutro escuro (`isNeutralDark`);
+      - números e figuras soltos ("01", "91%") não são copy: mantêm o tamanho, a letra e a cor do concorrente (`isFigure`);
+      - punha `padding-left:0` no próprio elemento do concorrente, o que apagava o recuo dos quadrados e o recuo interno das caixas. Agora só o faz no invólucro `.paragraph` do Funnelish.
+    - **Secção 5 (`funnelishLayout.ts` / `funnelishConvert.ts`):**
+      - lia só a borda de cima e aplicava-a aos quatro lados. Agora lê cada lado e grava `border.sides` (barra à esquerda, separador em cima, linha em baixo);
+      - uma linha desenhada por `::after`/`::before` (até 8 px de altura) passa a borda de baixo/cima, com o mesmo espaçamento;
+      - `text-transform` vai para `font.fontStyling.textTransform`;
+      - um quadrado desenhado por `::before` em absoluto passa a uma caixa inline no início do parágrafo, com o mesmo tamanho, borda e recuo;
+      - **regra do utilizador:** no mobile, o conteúdo nunca encosta ao ecrã. `phoneGutter` garante 10 px de cada lado aos primeiros blocos do concorrente, somando o recuo que o template já dá.
+    - **Testes:** `tests/funnelish-convert.test.ts` "competitor design survives section 5…"; `tests/visual-composition.test.ts` "editorial typography leaves the competitor's figures and accent colours alone".
+    - **Nota:** mexer em `visualComposition.ts` muda a impressão da aprovação (a implementação entra no fingerprint dos templates). É preciso recompor (a tradução vem toda da cache, 0 chamadas à IA) e aprovar o site outra vez.
+
+19. **A Sales Page que o utilizador teve de refazer à mão no Funnelish (Lungs Pills / Ademora, 2026-12-18).**
+    - **Como foi estudado:** três versões lado a lado, com capturas e estilos medidos no browser:
+      - a do concorrente (`original-captures/.../content/.../desktop/original.png`);
+      - a nossa, gravada a 17/12 às 20:43 (`funnelish-log/2026-12-17T20-38-47-913Z/content-5773516`);
+      - a do utilizador, pela pré-visualização pública (`/ademora/SalesPage?preview=5773516&revision=latest`).
+
+      Os blocos HTML dele estão guardados em `funnelish-library/referencias-utilizador/2026-12-18-ademora-sales-page/`.
+    - **O que o utilizador mudou, e porque estávamos errados:**
+      1. **Reviews:** trocou o nosso "carrossel" pelo componente HTML dele `lv-reviews` (`reviews-carousel.html`):
+         - cada cartão tem foto, bandeira, nome, linha "NN jaar" e citação; sem título nem estrelas;
+         - tem setas ‹ › e pontos; mostra 3 cartões no desktop e 1 no mobile.
+
+         **Erro:** pusemos o componente nativo do Veloma (grelha de 3) a deslizar com CSS, sem setas nem pontos e com títulos e estrelas Trustpilot em cada cartão. **Regra:** um carrossel não se faz nativo no Funnelish; usa-se o HTML do utilizador e trocam-se só as fotos, os nomes e as citações aprovadas.
+      2. **"Waarom je lichaam NAC nodig heeft":** refez os 4 cartões como no concorrente: caixas #EAF1FB, raio 12, título a negrito, texto centrado, 2×2 no desktop e empilhadas no mobile.
+
+         **Erro (secção 4):** o planeador trocou os 4 cartões só de texto do concorrente pelo componente `science`, que tem um ícone SVG por cartão em círculos dourados e cartões creme. São cores e ícones do template, e o concorrente não tem ícones.
+
+         **Erro (secção 5):** os SVG perderam-se na conversão e ficaram círculos vazios de 300 px no Funnelish.
+
+         **Regra:** não substituir uma secção do concorrente por um componente com imagens/ícones que o concorrente não tem; se o fizer, a secção 5 tem de levar os ícones (nunca deixar molduras vazias).
+      3. **"60 dagen voor herstel":** o planeador usou `feature-1`, que tem coluna de imagem.
+         - Localmente a coluna vazia é escondida e o texto fica centrado.
+         - No Funnelish a coluna vazia voltou e o texto ficou numa metade.
+         - Na versão do utilizador continua fora do centro.
+
+         **Regra:** uma coluna escondida na página aprovada tem de desaparecer também no config (ou a secção leva uma só coluna).
+      4. **"Wat je kunt verwachten":** pôs a secção com fundo #EAF1FB e números em círculos azul-marinho de 40 px.
+
+         **Erro (secção 5):** localmente havia fundo, círculos e linha vertical. No Funnelish ficaram "pílulas", sem fundo e sem linha: perdemos o fundo da secção, a largura e altura fixas do círculo e a linha.
+      5. **"Hoe het werkt":** os números dos passos passaram a círculos azul-marinho (o passo 1 ainda ficou em pílula). A imagem ficou mais pequena (~310 px).
+      6. **Cor do tema:** pintou de azul-marinho #0F2A5C, a cor escura do concorrente:
+         - o botão (cantos 100 px, com sombra);
+         - a barra fixa;
+         - "Ademora™" no título;
+         - os ícones das USPs (`checkmark-facebook-blue.webp`, 35 px, em vez dos vistos verdes).
+
+         **Erro:** a cor do tema vinha do logo (#075BA8). **Regra:** a cor do tema é a cor escura da marca do concorrente (o Kalmera também, #173551).
+      7. **Acordeão (Gebruik / Hoe het werkt / …):** caixa com o azul-marinho a 17%, raio 12, até 850 px.
+
+         **Erro:** o nosso ficou sem fundo. O concorrente tem faixa azul-clara.
+      8. **Peças novas no topo e no hero** (para o template):
+         - a barra de Natal com contagem decrescente (`countdown-banner.html`, cor #0f2a5c, "Dagelijkse aanbieding");
+         - a barra de confiança por baixo do CTA (`trust-bar.html`: Veilig betalen / Discrete verzending / 90 dagen garantie).
+      9. **Título do hero:** cortou a segunda oração ("— en help je lichaam om dat zo te houden.") e pôs o título todo a negrito. Ficou em 3 linhas no desktop.
+    - **Regra geral:**
+      - Antes de dar a secção 5 por feita, comparar as três versões bloco a bloco: estrutura, cores, ícones, formas (círculo ≠ pílula), fundos de secção, colunas vazias e imagens sem conteúdo. Não basta "100% do texto".
+      - O que é desenho e não se faz nativo (carrossel, contagem, barra de confiança) vem dos componentes HTML do utilizador. Não se improvisa.
+
+20. **Como pensar a construção, e as regras de envio (utilizador, 2026-12-18).**
+    - **Pensar, não copiar à letra.** Cada site é diferente. Lê-se a página como caixas: cada caixa é um container.
+      - 4 caixas em 2×2 são linhas com 2 containers lado a lado, repetidas linha a linha.
+      - Uma tabela constrói-se da mesma maneira.
+      - Decide-se a estrutura e escolhem-se as peças do Funnelish que lhe servem.
+    - **Nativo ou HTML:**
+      - nativo para o conteúdo editável (texto, cartões, listas, tabelas, passos);
+      - HTML só para o que o Funnelish faz mal de forma nativa: carrossel com setas e pontos, contagem decrescente, barra de ícones de confiança;
+      - nunca "tudo em HTML".
+    - **O advertorial não tem template:** tem de sair certo a partir da estrutura do concorrente.
+    - **Envio (`skipReason` em `funnelishSave.ts`, com teste):**
+      - só se envia a variante Stripe de cada passo, nunca a Shopify;
+      - uma página cuja revisão no Funnelish já não é a última que gravámos foi editada à mão e não é sobrescrita. O log diz porquê, e conta como feita.
+    - **Mobile = desktop na leitura** (`funnelishLayout.ts`). Um bloco flex/grid ou um cartão decorado é contentor nos dois ecrãs ou em nenhum.
+      - A decisão é tomada no desktop e reaplicada no mobile pela assinatura do bloco (ids de texto + imagens).
+      - Antes, as árvores desalinhavam-se e o mobile de um bloco ia parar a outro.
+      - Uma grelha que passa a 1 coluna no mobile fica empilhada, com caixas a 100% e o `gap` como margem: os cartões "91% / 86%" estavam lado a lado e colados.
+    - **Anúncios:** os modelos de imagem devolvem 1122×1402 px, que é 4:5 à vista mas não ao píxel. Isto dava "A imagem gerada não tem proporção 4:5" e deitava fora as 10 imagens.
+      - Até 2% de diferença: a imagem é acertada para 1080×1350 (`fitFourFive`).
+      - Mais do que isso: a IA recompõe-a em 4:5 a alargar o fundo.
+      - Só dá erro se mesmo assim falhar.
+
+21. **Concorrente que montou a página toda num bloco "custom" (Zenvia, 2026-12-18).**
+    - **O erro:** a página do concorrente no Funnelish tinha o artigo inteiro num único elemento custom (eid 458514). A secção 5 copiava qualquer bloco custom como código, e o advertorial saiu com 429 KB de HTML num bloco, a Sales Page com 1,57 MB.
+    - **A correção** (`funnelishLayout.ts`, `element()`): um bloco custom com títulos (h1–h3) e pelo menos 5 parágrafos é conteúdo de página e lê-se como qualquer site (`raw`).
+      - Resultado: 288 e 314 componentes nativos e 100% do texto aprovado.
+      - Os widgets pequenos sem títulos ficam em código: barra de stock, cartão Trustpilot, selo de clientes.
+    - **Regra:** nunca aceitar um bloco custom gigante no relatório da secção 5. Se o `created` for baixo para uma página longa, desconfiar.
+
+22. **Vídeos com `data-src` que não vinham no download (Pawclara, 2026-12-18).**
+    - **O erro:** nas páginas Funnelish, o vídeo é `<video poster=… data-src="….mp4">` e só ganha `src` (com token) quando o script o carrega.
+      - O download registava-o como vídeo e depois, ao ler os `data-src`, regravava-o como "imagem".
+      - Como um .mp4 marcado como imagem é recusado, os dois vídeos da Sales Page desapareceram sem aviso e só veio uma capa.
+    - **A correção** (`mediaCollector.ts`, com teste em `media-discovery.test.ts`): um `data-src` .mp4/.webm/.mov, ou um link já visto como vídeo, fica vídeo.
+      - Depois é convertido em GIF (≤5 MB) como os outros.
+      - O token não faz falta: o link sem parâmetros responde 200.
+    - **Para um projeto já descarregado:** registar o GIF no download com `sourceUrl` e `downloadedHash` do mp4, e na seleção com `sourceUrls` e `sourceHash`. Só assim a tradução o põe no lugar do vídeo.
+
+23. **Página real certa, editor errado no mobile (Zenvia, 2026-12-18).**
+    - **O erro:** um contentor de 2 colunas a 48% empilhava no telemóvel na página real, mas no editor (vista mobile) ficava numa coluna de 165px.
+    - **A causa:** o editor liga as larguras de mobile (`mobile.children[].index`) às colunas do desktop pelo `index`, e as nossas colunas de desktop não o tinham.
+    - **A correção** (`slotsFor` em `funnelishConvert.ts`, com teste): cada coluna leva `index`, como nos contentores que o editor grava.
+    - **Regra:** verificar o mobile também no editor, não só na pré-visualização.
+
+24. **Checkout, upsells e thank-you sem logo nem cor do funil (Zenvia, 2026-12-18).**
+    - **O erro:** só o advertorial e a Sales Page levavam o logo e a cor. As outras 4 páginas ficavam com o círculo "LOGO" do template e botões laranja.
+    - **A correção:**
+      - Em `visual-components.json`, as 4 páginas passam a ter `logos` e `brandAccents`, e `brandFixedPage` em `visualComposition.ts` aplica-os (com teste). Os botões "Nee, bedankt" ficam neutros.
+      - As páginas fixas não eram ligadas às imagens nossas, e o logo saía em branco. Agora são ligadas com `renderFixedPage` em `templateComposition.ts`.
+    - **Regra:** depois da secção 5, ver as 6 páginas, não só o advertorial e a Sales Page.
+
 **Ainda por decidir ou por fazer:**
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
   confiança, porque o perfil do produto não as declara. Na secção de comentários copiada
