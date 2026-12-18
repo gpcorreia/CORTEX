@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { adaptAnimation, MAX_ANIMATION_PIXELS } from "./animation.js";
+import { adaptAnimation, transferEditToAnimation, MAX_ANIMATION_PIXELS } from "./animation.js";
 import { importGeneratedImage } from "../tools/images.js";
 import type { SelectedAsset } from "./branding.js";
 
@@ -65,6 +65,23 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
   return { images, frames };
 }
 
+/**
+ * Animated competitor media whose edit came out as a still: rebuilds the animation with the
+ * edited areas in every frame (code only, no new image generation). Returns the new output,
+ * or null when the edited areas move in the animation (the still is kept).
+ */
+export async function animateStill(project: string, asset: SelectedAsset, revision: number, still: string) {
+  if (!asset.animated || !asset.source) return null;
+  const output = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}.${asset.format}`;
+  try {
+    await transferEditToAnimation(path.resolve(project, asset.source), path.resolve(project, still), path.resolve(project, output));
+    return output;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return output;
+    return null;
+  }
+}
+
 export async function importBatchAsset(
   project: string, asset: SelectedAsset, revision: number, cache: string,
   prepared: Awaited<ReturnType<typeof prepareBatchImages>>, edits: BatchEdit[],
@@ -98,16 +115,41 @@ export async function importBatchAsset(
     }
   };
   if (asset.animated) {
-    await adaptAnimation(path.resolve(project, asset.source), target,
-      path.join(cache, createHash("sha256").update(asset.path).digest("hex")),
-      async (_source, destination, index) => {
-        if (index > 0)
-          throw Error("A alteração não pertence a uma região estática da animação.");
-        await importEntry(entries[0], destination);
-        return true;
-      }, undefined, false, true);
+    try {
+      await adaptAnimation(path.resolve(project, asset.source), target,
+        path.join(cache, createHash("sha256").update(asset.path).digest("hex")),
+        async (_source, destination, index) => {
+          if (index > 0)
+            throw Error("A alteração não pertence a uma região estática da animação.");
+          await importEntry(entries[0], destination);
+          return true;
+        }, undefined, false, true);
+    } catch (error) {
+      if (!/região estática/.test((error as Error).message)) throw error;
+      // The edit is not pixel-exact outside the product (the image edit redraws the whole
+      // frame). Edited first frame as a still; then try to bring its edited areas into
+      // every frame when they stay still in the animation, so the GIF stays a GIF.
+      const still = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}-still.webp`;
+      await importEntry(entries[0], path.resolve(project, still));
+      const animated = await animateStill(project, asset, revision, still);
+      if (animated) {
+        asset.action = "both";
+        asset.output = animated;
+        asset.status = "completed";
+        return "";
+      }
+      // The competitor brand moves with the animation, so the single edited frame
+      // cannot be reused. Leaving the animation pending blocks the workflow and
+      // keeping it would publish the competitor brand: use the edited first frame
+      // as a still image with the same dimensions, and report it for review.
+      asset.action = "both";
+      asset.output = still;
+      asset.status = "completed";
+      return `${asset.path}: a marca do concorrente move-se na animação; usado o primeiro frame editado como imagem estática (${still}). Revê se a animação é necessária.`;
+    }
   } else await importEntry(entries[0], target);
   asset.action = "both";
   asset.output = output;
   asset.status = "completed";
+  return "";
 }

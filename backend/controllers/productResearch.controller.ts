@@ -4,10 +4,12 @@ import { competitorsFromProducts, type Product } from "../services/research.js";
 import { readInputs, saveInputs, validateInputs } from "../services/inputs.js";
 import { getMediaJob } from "../services/mediaJobs.js";
 import { isBrandBusy } from "../services/branding.js";
-import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearchCandidates } from "../repositories/product.repository.js";
+import { getCompetitorsUrls, getProductResearchCandidates, ingestProductResearchCandidates, productResearchImageStore } from "../repositories/product.repository.js";
 import { payloadHash, validateCandidatePayload } from "../services/productResearchCandidates.js";
+import { cacheCandidateImages } from "../services/productResearchImages.js";
 import { getCoachCandidates } from "../repositories/product.repository.js";
 import { sendToCoach } from "../services/sendToCoach.js";
+import {assertWorkflowActive} from '../services/workflowPipeline.js';
 
 type ControllerRequest = Request<any>;
 const WORKFLOW_ID = /^[a-f0-9]{24}$/;
@@ -39,6 +41,7 @@ export class ProductResearchController {
   saveInputs = async (req: ControllerRequest, res: Response, next: NextFunction) => {
     try {
       const workflowId = String(req.params.id);
+      await assertWorkflowActive(workflowId);
       if (WORKFLOW_ID.test(workflowId) && ((await getMediaJob(workflowId))?.status === "running" || isBrandBusy(workflowId))) { res.status(409).json({ error: "Brand & Media está em execução. Aguarda antes de alterar os inputs." }); return; }
       const product = (await this.products()).find((item) => item.id === workflowId);
       if (!product?.approved) { res.status(403).json({ error: "O produto não está aprovado pelo coach. Atualiza a lista." }); return; }
@@ -59,7 +62,9 @@ export class ProductResearchController {
   receiveCandidates = async (req: ControllerRequest, res: Response, next: NextFunction) => {
     try {
       const payload = validateCandidatePayload(req.body);
-      const result = await ingestProductResearchCandidates(payload, payloadHash(payload));
+      // The hash identifies the payload as received; images are copied afterwards.
+      const hash = payloadHash(payload);
+      const result = await ingestProductResearchCandidates(await cacheCandidateImages(payload, productResearchImageStore), hash);
       res.status(200).json(result);
     } catch (error) {
       const typed = error as Error & { code?: string };

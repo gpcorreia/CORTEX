@@ -1,0 +1,62 @@
+{
+  "product": "Kalmera",
+  "locale": "nl-NL",
+  "operations": [
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "testimonials",
+      "regions": 1,
+      "reason": "The section contains customer names, reviews, matching photos and an aggregate rating. The first three reviews fit the three available cards in their original order. Omitidos: b60 (The component has three review cards; this is the fourth reviewer's name.); b61 (The component has three review cards; this is the fourth review.); b62 (The component has three review cards; this is the fifth reviewer's name.); b63 (The component has three review cards; this is the fifth review.); b64 (The component has three review cards; this is the sixth reviewer's name.); b65 (The component has three review cards; this is the sixth review.)."
+    },
+    {
+      "page": "content",
+      "kind": "replace",
+      "component": "faq",
+      "regions": 1,
+      "reason": "The section contains explicit question-and-answer pairs. The first five fit the component in their original order, including the contact block within the returns answer. Omitidos: b75 (The component has no introductory subtitle field.); b120 (The component has five FAQ entries; this is the sixth question.); b82 (The component has five FAQ entries; this is the sixth answer.)."
+    }
+  ],
+  "components": {
+    "testimonials": {
+      "fields": {},
+      "images": [
+        "i0",
+        "i1",
+        "i2",
+        "i4",
+        "i5",
+        "i6",
+        "i8",
+        "i9",
+        "i10"
+      ]
+    },
+    "faq": {
+      "fields": {},
+      "images": []
+    }
+  },
+  "sourceBound": [
+    "testimonials",
+    "faq"
+  ],
+  "lessons": [
+    {
+      "page": "content",
+      "text": "Reviews with one before/after photo per card fit testimonials: bind the photo to the large slot, the flag/avatar to the ~22px slot next to the name; keep the competitor's title and rating line."
+    },
+    {
+      "page": "content",
+      "text": "Six competitor FAQs into five slots worked; drop the last pair and the intro subtitle with a reason."
+    },
+    {
+      "page": "content",
+      "text": "Do not map 3 ingredients written as 'Name: description' in single blocks into science (4 cards, separate name/description): it left an empty card and merged the second heading into the intro. Keep the competitor section."
+    },
+    {
+      "page": "advertorial",
+      "text": "Narrative components flattened the competitor article: bullet lists lost their markers, paragraphs lost spacing and comment rows broke into separate lines. The code composition already keeps the article in our shell; do not adapt the advertorial with narrative components."
+    }
+  ]
+}

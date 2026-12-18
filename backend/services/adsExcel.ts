@@ -132,6 +132,8 @@ export async function inspectMetaTemplates(files: string[]) {
     "Optimization Goal": "OFFSITE_CONVERSIONS",
     "Buying Type": "AUCTION",
     "Campaign Bid Strategy": "Highest volume or value",
+    "Billing Event": "IMPRESSIONS",
+    "Creative Type": "Link Page Post Ad",
   };
   for (const [header, value] of Object.entries(expected))
     if (!values(header).has(value))
@@ -193,6 +195,8 @@ export function metaRows(
     "Optimization Goal": "OFFSITE_CONVERSIONS",
     "Optimized Event": "PURCHASE",
     "Ad Status": "PAUSED",
+    "Billing Event": "IMPRESSIONS",
+    "Creative Type": "Link Page Post Ad",
     Link: input.websiteUrl,
   };
   for (const h of [

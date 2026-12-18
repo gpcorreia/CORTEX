@@ -1,0 +1,11 @@
+{
+  "referenceUrl": "https://www.louvidian.com/liviara/product",
+  "capture": "C:\\Users\\gonca\\Documents\\Ecomm\\tmp\\section4-visual-integration\\width-1200\\manual-content\\2026-12-15T09-45-54-413Z",
+  "description": "Reusable populated HTML-slot design; testimonial/name/rating/count extracted to product fields. The original hero container/rows remain intact.",
+  "fields": [
+    "review",
+    "name",
+    "rating",
+    "count"
+  ]
+}

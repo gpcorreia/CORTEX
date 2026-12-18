@@ -8,8 +8,9 @@ import {
 } from "../services/siteTranslation.js";
 import { workflowView } from "../services/workflowMonitor.js";
 import { localProjectFile } from "../services/funnelPreview.js";
-import { jobPaths, type JobPaths } from "../services/mediaJobs.js";
+import { getMediaJob, jobPaths, type JobPaths } from "../services/mediaJobs.js";
 import { codexTask } from "../services/codexTask.js";
+import { startFunnelSetup } from "../services/funnelSetup.js";
 
 const action =
   (task: (id: string) => Promise<unknown>, status = 200, paths:JobPaths=jobPaths): RequestHandler<any> =>
@@ -22,10 +23,11 @@ const action =
     }
   };
 
-export function createTranslationController(paths=jobPaths,task=codexTask) {
+export function createTranslationController(paths=jobPaths,task=codexTask,onApproved:(id:string)=>Promise<unknown>=id=>startFunnelSetup(id,paths)) {
   return {
     start: action(id=>startTranslation(id,paths,task), 202,paths),
-    approve: action(id=>approveTranslation(id,paths),200,paths),
+    // Site approved (section 4): section 5 (Funnels) starts by itself. Its failure never undoes the approval.
+    approve: action(async id=>{await approveTranslation(id,paths);await onApproved(id).catch(()=>undefined);},200,paths),
     collect: action(id=>collectMissingFunnel(id,paths),200,paths),
     preview: (async (req, res) => {
       try {
@@ -45,7 +47,7 @@ export function createTranslationController(paths=jobPaths,task=codexTask) {
           throw Error("Pré-visualização indisponível.");
         res.setHeader(
           "Content-Security-Policy",
-          "default-src 'none'; img-src 'self' data: https:; font-src 'self' https:; style-src 'unsafe-inline' https:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin",
+          "default-src 'none'; img-src 'self' data: https:; font-src 'self' https:; style-src 'self' 'unsafe-inline' https:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-same-origin",
         );
         res.setHeader("X-Content-Type-Options", "nosniff");
         const savedHtml = await readFile(
@@ -59,7 +61,9 @@ export function createTranslationController(paths=jobPaths,task=codexTask) {
     }) as RequestHandler<any>,
     asset: (async (req, res) => {
       try {
-        const view = await workflowView(req.params.id,paths);
+        // A page may request hundreds of CSS/font/image resources. Do not
+        // rebuild the entire visual composition once per resource request.
+        const view = await getMediaJob(req.params.id,paths);
         const state = await getTranslationState(req.params.id,paths);
         const file = state?.assets[req.params.asset];
         if (

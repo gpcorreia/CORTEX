@@ -10,6 +10,7 @@ const escape = (value: unknown) =>
       ]!,
   );
 const labels: Record<string, string> = {
+  queued:'Na fila',
   running: "Em execução",
   pending_validation: "Aguarda validação",
   needs_attention: "Precisa de atenção",
@@ -31,6 +32,8 @@ let items: any[] = [],
   page = 1,
   busy = false,
   timer: ReturnType<typeof setTimeout> | undefined;
+let pipelineView='active',syncedAt:string|null=null,syncBusy=false;
+const dateLabel=(value:string)=>value?new Intl.DateTimeFormat('pt-PT',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'Ainda sem sincronização';
 async function api(url: string, body?: unknown) {
   const response = await fetch(
     url,
@@ -49,35 +52,38 @@ async function api(url: string, body?: unknown) {
 function renderList() {
   const search = el<HTMLInputElement>("search").value.toLowerCase(),
     filter = el<HTMLSelectElement>("filter").value;
+  const active=items.filter(w=>w.active!==false),archived=items.filter(w=>w.active===false);
+  el('active-count').textContent=String(active.length);el('archived-count').textContent=String(archived.length);
   const filtered = items.filter(
     (w) =>
+      (pipelineView==='archived'?w.active===false:w.active!==false)&&
       w.productName.toLowerCase().includes(search) &&
       (filter === "all" || w.status === filter),
   );
   const pages = Math.max(1, Math.ceil(filtered.length / 20));
   page = Math.min(page, pages);
   el("metrics").innerHTML = [
-    ["Em execução", items.filter((w) => w.status === "running").length],
+    ["EM EXECUÇÃO", active.filter((w) => w.status === "running").length],
     [
-      "Aguarda validação",
-      items.filter((w) => w.status === "pending_validation").length,
+      "À TUA ESPERA",
+      active.filter((w) => ['pending_validation','needs_attention'].includes(w.status)).length,
     ],
-    ["Total de workflows", items.length],
+    ["NA PIPELINE", active.length],
   ]
     .map(
       ([label, value]) =>
-        `<div class="wf-card"><p class="text-sm text-slate-500">${label}</p><p class="text-3xl font-semibold mt-2">${value}</p></div>`,
+        `<div class="wf-stat"><p>${label}</p><strong>${value}</strong><span>${label==='EM EXECUÇÃO'?'Processos a correr agora':label==='À TUA ESPERA'?'Revisões e pontos de atenção':'Produtos ativos neste monitor'}</span></div>`,
     )
     .join("");
   el("content").innerHTML = filtered.length
-    ? `<div class="wf-card !p-0">${filtered
+    ? `<div class="wf-monitor"><header><div><span class="wf-live-dot"></span><strong>${pipelineView==='active'?'Pipeline ativa':'Workflows concluídos'}</strong></div><span>${filtered.length} produtos · ${pipelineView==='active'?'monitor em direto':'histórico preservado'}</span></header><div class="wf-monitor-grid">${filtered
         .slice((page - 1) * 20, page * 20)
         .map(
           (w) =>
-            `<a class="wf-list-row" href="/workflows/${escape(w.id)}"><div><h2 class="font-semibold">${escape(w.productName)}</h2><p class="text-xs text-slate-500 mt-1">${escape(w.locale)} · ${escape(w.currentStep)}</p></div><div>${badge(w.status)}</div><div class="text-xs text-slate-500">${w.progress}% <span class="ml-3 text-teal-700">Abrir →</span></div></a>`,
+            `<article class="wf-product-card ${w.status==='running'?'is-running':''}"><div class="wf-product-top"><span class="wf-product-icon">${escape(w.productName.slice(0,2).toUpperCase())}</span>${badge(w.status)}</div><a class="wf-product-link" href="/workflows/${escape(w.id)}"><h2>${escape(w.productName)}</h2><p>${escape(w.locale||'Mercado por definir')} · ${w.active===false?'Concluído e desativado':escape(w.currentStep)}</p></a><p class="wf-product-description">${escape(w.description||'Preenche os parâmetros para começar.')}</p><ol class="wf-stage-track" aria-label="Etapas do workflow">${['Inputs','Download','Media','Tradução','Funil','Ads'].map((name,i)=>{const s=w.stages?.find((s:any)=>s.id===i+1);return `<li class="stage-${escape(s?.status??'blocked')}" title="${escape(name)}: ${escape(labels[s?.status]??'Por iniciar')}"><span></span><small>${name}</small></li>`;}).join('')}</ol><div class="wf-progress-label"><span>${w.active===false?'Execução encerrada':'Progresso das etapas'}</span><b>${w.progress}%</b></div><div class="wf-progress" role="progressbar" aria-label="Progresso de ${escape(w.productName)}" aria-valuenow="${Number(w.progress)||0}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.max(0,Math.min(100,Number(w.progress)||0))}%"></span></div><footer><small>${w.updatedAt?'Atualizado '+escape(dateLabel(w.updatedAt)):'Aprovado pelo coach'}</small><a href="/workflows/${escape(w.id)}">${w.active===false?'Ver histórico':'Abrir workflow'} ↗</a></footer><button type="button" class="wf-lifecycle" data-lifecycle-id="${escape(w.id)}" data-active="${w.active===false}" ${w.status==='running'?'disabled':''}>${w.active===false?'Reativar workflow':'Concluir e desativar'}</button></article>`,
         )
-        .join("")}</div>`
-    : '<div class="wf-card text-center text-slate-500 py-12">Nenhum workflow encontrado. Guarda os inputs de um produto para começar.</div>';
+        .join("")}</div></div>`
+    : `<div class="wf-empty"><span>◇</span><h2>${search||filter!=='all'?'Nenhum resultado':pipelineView==='active'?'A tua próxima operação começa aqui':'Sem workflows concluídos'}</h2><p>${pipelineView==='active'?'Sincroniza os produtos aprovados pelo coach para os adicionar à pipeline.':'Os workflows concluídos ficam guardados aqui e podem ser reativados.'}</p></div>`;
   el("range").textContent = filtered.length
     ? `${(page - 1) * 20 + 1}–${Math.min(page * 20, filtered.length)} de ${filtered.length}`
     : "0 workflows";
@@ -154,6 +160,7 @@ ${w.inputError ? `<div class="wf-card border-amber-300 my-5"><p>${escape(w.input
 <div class="wf-step-body mt-6"><section id="parameters-slot"><h2 class="sr-only">1 · Parâmetros</h2></section><section class="wf-card"><div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold text-lg">2 · Download e seleção</h2>${badge(w.stages[1].status)}</div><p class="text-sm text-slate-500 mt-3">${escape(w.media?.summary ?? "Inicia a recolha. Este passo não usa IA.")}</p>
 ${w.projectPath ? `<p class="text-xs text-slate-500 mt-4 break-all">${escape(w.projectPath)}</p><div class="grid md:grid-cols-2 gap-3 mt-4"><div class="rounded-lg bg-slate-50 p-4"><p class="text-sm font-medium">Advertorial</p><p class="text-xs text-slate-500 mt-1">copy → generator</p></div><div class="rounded-lg bg-slate-50 p-4"><p class="text-sm font-medium">Sales page · content</p><p class="text-xs text-slate-500 mt-1">copy → generator</p></div></div>` : ""}
 ${w.media?.limitations?.length ? `<details class="text-sm mt-4 text-amber-800"><summary>${w.media.limitations.length} fontes com falhas</summary><ul class="mt-2 space-y-2 break-all">${w.media.limitations.map((n: string) => `<li>${escape(n)}</li>`).join("")}</ul></details>` : ""}
+${w.media?.visualCaptures?.length ? `<div class="mt-4 space-y-3">${w.media.visualCaptures.map((c:any)=>`<div class="rounded-lg border p-3"><p class="text-sm">Concorrente ${c.competitor} · ${escape(c.page)} · ${escape(c.status)} · ${c.missingResources} recursos em falta</p><div class="flex gap-4 mt-2">${['desktop','mobile'].map(v=>`<a class="text-sm underline" target="_blank" rel="noopener" href="/api/workflows/${id}/download/capture/${c.competitor}/${c.page}/${v}/preview.html">Original local · ${v}</a>`).join('')}</div></div>`).join('')}</div>` : ''}
 <div class="flex flex-wrap gap-3 mt-5">${!w.media || w.media.status === "failed" || w.media.inputsChanged ? action("start", "Iniciar download") : ""}${w.media && w.media.status !== "running" && !busyBrand && !b?.approvedAt ? action("rescan", "Procurar imagens em falta", "secondary") : ""}</div>
 ${w.media?.status === "awaiting_review" && !w.media.inputsChanged ? `<div class="rounded-lg bg-amber-50 border border-amber-200 p-5 mt-5"><p class="font-medium text-sm">Pending validation</p><p class="text-sm text-slate-600 mt-2">${w.createBrand ? "Coloca as imagens a editar nas pastas generator das páginas fornecidas. Coloca uma imagem estática do produto ou das bundles do concorrente na pasta brand para servir de referência ao product master." : "Confirma os downloads. Sem branding, as imagens e o produto são mantidos sem IA."}</p><p class="text-xs text-slate-500 mt-2">${w.selectionCount} imagens nas pastas generator. Atualiza após organizar os ficheiros.</p><div class="mt-4">${action("validate", w.createBrand ? "Validar seleção e ver marcas" : "OK — confirmar downloads")}</div></div>` : ""}</section>
 <section class="wf-card"><div class="flex flex-wrap justify-between items-center gap-3"><h2 class="font-semibold text-lg">3 · Branding e imagens</h2>${badge(w.stages[2].status)}</div><p class="text-sm text-slate-500 mt-3">${escape(w.stages[2].description)}</p>
@@ -192,12 +199,13 @@ function adsPanel(w: any) {
   const operations=[["Source Validation",state?.validation],["Creative Generation",state?.images],["Creative Strategy Translation",state?.translation],["Meta XLSX Generation",state?.excel]];
   const input=(key:string,label:string,type:string,value:string)=>`<div><label class="label" for="ads-${key}">${label}</label><input id="ads-${key}" data-ads-field="${key}" class="field w-full" type="${type}" value="${escape(value)}" ${key==="dailyBudget"?'min="0.01" step="0.01"':''} ${running?'disabled':''}></div>`;
   return `<section class="wf-card"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold text-lg">6 · Ads</h2>${badge(state?.status??"ready")}</div>
-  <p class="text-sm text-slate-500 mt-3">Conta de destino: ${escape(w.adsAccount.currency)} · ${escape(w.adsAccount.timeZone)}. Originais numerados em ads/copy e textos em ads/creative_strategy.md.</p>
+    <p class="text-sm text-slate-500 mt-3">Conta de destino: ${escape(w.adsAccount.currency)} · ${escape(w.adsAccount.timeZone)}. Originais numerados em ads/copy e textos em ads/creative_strategy.md. Se ads/generator já tiver imagens, a geração é ignorada e os ficheiros existentes são preservados.</p>
   <div class="grid gap-4 sm:grid-cols-2 mt-5">${input("startDate","Start Date","date",fields.startDate??"")}${input("startTime","Start Time","time",fields.startTime??"00:00")}${input("dailyBudget",`Daily Budget (${escape(w.adsAccount.currency)})`,"number",fields.dailyBudget??"100")}${input("websiteUrl","Website URL · advertorial","url",fields.websiteUrl??"")}</div>
   <div class="mt-5"><button type="button" class="primary text-sm" data-action="start-ads" ${running||!w.projectPath?'disabled':''}>Start Ads Workflow</button></div>
-  <div class="mt-5 space-y-3" aria-live="polite">${operations.map(([label,operation])=>`<div class="text-sm"><span class="font-medium">${label}</span> · ${escape(labels[operation?.status??"pending"]??operation?.status)}${operation?.total?` · ${operation.completed}/${operation.total}`:""}${operation?.errors?.length?`<ul class="text-amber-800 mt-2">${operation.errors.map((e:string)=>`<li>${escape(e)}</li>`).join("")}</ul>`:""}</div>`).join("")}</div>
+    <div class="mt-5 space-y-3" aria-live="polite">${operations.map(([label,operation])=>`<div class="text-sm"><span class="font-medium">${label}</span> · ${operation?.skipped?"Ignorado · Imagens existentes preservadas":escape(labels[operation?.status??"pending"]??operation?.status)}${operation?.total?` · ${operation.completed}/${operation.total}`:""}${operation?.errors?.length?`<ul class="text-amber-800 mt-2">${operation.errors.map((e:string)=>`<li>${escape(e)}</li>`).join("")}</ul>`:""}</div>`).join("")}</div>
   ${state?.startedAt?`<p class="text-xs text-slate-500 mt-3">Duração: ${Math.max(0,Math.round((Date.parse(state.finishedAt??new Date().toISOString())-Date.parse(state.startedAt))/1000))} s</p>`:""}
-  ${state?.xlsx?`<a href="/api/workflows/${id}/ads/excel" class="secondary inline-block text-sm mt-4">Descarregar meta_ads.xlsx</a>`:""}</section>`;
+  ${state?.xlsx&&state.excel?.status==="completed"?`<div class="mt-5"><a class="primary text-sm" href="/api/workflows/${id}/ads/excel">Descarregar Meta XLSX</a></div>`:""}
+  </section>`;
 }
 el("content").addEventListener("input", event=>{
   const field=event.target as HTMLInputElement;
@@ -221,19 +229,17 @@ function translationPanel(w: any) {
   ${enabled && !info?.inputError && !["running","queued"].includes(state?.status) ? `<div class="mt-4">${action("translate-site", state?.status === "failed" ? "Retomar páginas pendentes" : state ? "Gerar novamente as páginas" : "Estou pronto — iniciar tradução")}</div>` : ""}
   ${state && !info?.stale && ["awaiting_review", "completed"].includes(state.status) ? `<div class="mt-5 grid gap-3 sm:grid-cols-2">${state.pages.map((p: any) => `<a class="secondary text-sm" href="/api/workflows/${id}/translation/preview/${p.competitor}/${p.page}" target="_blank" rel="noopener">${escape(({advertorial:"Advertorial",content:"Sales Page",checkout:"Checkout","upsell-thank-you":"Upsell Thank You","upsell-purchase":"Upsell Purchase","thank-you":"Thank You Page"} as Record<string,string>)[p.page] ?? p.page)} · Concorrente ${p.competitor}</a>`).join("")}</div>` : ""}
   ${state?.notes?.length ? `<details class="mt-4 text-sm text-amber-800"><summary>Notas da tradução e limitações da versão local</summary><ul class="mt-2 space-y-2">${state.notes.map((n: string) => `<li class="break-all">${escape(n)}</li>`).join("")}</ul></details>` : ""}
-  ${(state?.status === "awaiting_review" || info?.previewsChanged) && !info?.stale && !info?.inputError ? `<div class="mt-5">${action("approve-translation", "Aprovar tradução e versão local")}<p class="text-xs text-slate-500 mt-2">Confirma depois de rever advertorial e sales page em desktop e mobile. Não inicia transferência nem publica.</p></div>` : ""}
+  ${(state?.status === "awaiting_review" || info?.previewsChanged) && !info?.stale && !info?.inputError ? `<div class="mt-5">${action("approve-translation", "Aprovar site")}<p class="text-xs text-slate-500 mt-2">Confirma quando o site estiver pronto (as seis páginas, já traduzidas, em desktop e mobile). Ao aprovar, a secção 5 começa sozinha: duplica e configura o funil no Funnelish. Não publica.</p></div>` : ""}
   </section>`;
 }
 function funnelPanel(w: any) {
-  const saved = w.funnelInputs;
-  return `<section class="wf-card"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold text-lg">5 · Funnels</h2>${badge(w.stages.find((s: any) => s.id === 5)?.status ?? "blocked")}</div>
-  <p class="text-sm text-slate-500 mt-3">Guarda os parâmetros do funil antes da montagem. Guardar não duplica nem publica nada.</p>
-  ${!w.projectPath ? `<p class="text-sm text-amber-800 mt-4">Inicia o workflow para criar a pasta do produto.</p>` : `<div class="grid gap-4 sm:grid-cols-2 mt-5">
-    <div><label class="label" for="funnel-name">Nome do funil</label><input id="funnel-name" class="field w-full" maxlength="120" autocomplete="off" value="${escape(saved?.funnelName ?? "")}" placeholder="Ex.: Liviara NL"></div>
-    <div><label class="label" for="funnel-slug">Slug</label><input id="funnel-slug" class="field w-full" maxlength="100" autocomplete="off" value="${escape(saved?.slug ?? "")}" placeholder="Ex.: liviara-nl"><p class="text-xs text-slate-500 mt-1">Será usada nas configurações quando o funil for duplicado.</p></div>
-    <div><label class="label" for="funnel-price">Preço do produto (${escape(w.currency)})</label><input id="funnel-price" class="field w-full" inputmode="decimal" autocomplete="off" value="${escape(saved?.productPrice ?? "")}" placeholder="29,90"></div>
-    <div><label class="label" for="funnel-compare-price">Preço riscado (${escape(w.currency)})</label><input id="funnel-compare-price" class="field w-full" inputmode="decimal" autocomplete="off" value="${escape(saved?.compareAtPrice ?? "")}" placeholder="59,90"></div>
-  </div><div class="flex flex-wrap items-center gap-3 mt-5">${action("save-funnel-inputs", "Guardar inputs do funil")}<span class="text-xs text-slate-500">${saved ? "Guardado em funil/inputs.json; podes atualizar estes valores." : "Será criado funil/inputs.json no projeto."}</span></div>`}
+  const setup = w.funnelSetup, stage = w.stages.find((s: any) => s.id === 5), funnel = setup?.funnel;
+  const busyFunnel = ["queued", "running", "logging_in"].includes(setup?.status);
+  return `<section class="wf-card"><div class="flex flex-wrap justify-between gap-3"><h2 class="font-semibold text-lg">5 · Funnels</h2>${badge(stage?.status ?? "blocked")}</div>
+  <p class="text-sm text-slate-500 mt-3">${escape(stage?.description ?? "")}</p>
+  ${funnel ? `<div class="mt-4 text-sm space-y-1"><p><span class="font-medium">${escape(funnel.name)}</span> · <a class="underline" href="https://app.funnelish.com/funnels/${escape(funnel.funnelId)}/steps" target="_blank" rel="noopener">abrir no Funnelish</a> · ${escape(funnel.url)}</p>${funnel.steps?.length ? `<ul class="text-xs text-slate-500">${funnel.steps.map((st: any) => `<li>${escape(st.name)} · /${escape(funnel.path)}/${escape(st.path)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+  ${setup?.saved?.pages?.length ? `<div class="mt-3 text-sm"><p class="font-medium">Páginas gravadas no Funnelish (por publicar)</p><ul class="text-xs space-y-1 mt-1">${setup.saved.pages.map((p: any) => `<li>${p.ok ? "✓" : "✗"} ${escape(p.name)} · revisão ${escape(p.revision ?? "—")} · <a class="underline" href="${escape(p.editorUrl)}" target="_blank" rel="noopener">editor</a>${p.previewUrl ? ` · <a class="underline" href="${escape(p.previewUrl)}" target="_blank" rel="noopener">pré-visualização</a>` : ""}</li>`).join("")}</ul></div>` : ""}
+  ${stage?.status !== "blocked" && !busyFunnel && stage?.status !== "completed" ? `<div class="flex flex-wrap gap-3 mt-4">${setup?.status === "needs_login" ? action("login-funnelish", "Ligar ao Funnelish") : action("start-funnel", setup ? "Retomar" : "Duplicar e configurar funil")}${setup?.status === "failed" ? action("login-funnelish", "Ligar ao Funnelish", "secondary") : ""}</div>` : ""}
   </section>`;
 }
 async function load() {
@@ -242,16 +248,25 @@ async function load() {
   try {
     if (id) {
       const view = await api("/api/workflows/" + id);
-      if (view.parametersPending) {
+      if(view.projectOnly){
+        parkParameters();el('heading').textContent=view.productName;
+        el('content').innerHTML=`<section class="wf-card"><h2>Projeto preservado</h2><p class="text-slate-500 mt-3">Os ficheiros deste produto estão guardados. O registo original de parâmetros não está na pipeline; não iniciámos downloads nem recriámos a marca.</p><p class="mt-3 text-sm">${escape(view.projectPath)}</p><p class="mt-3 text-sm">É necessário recuperar o registo de origem antes de retomar as etapas pelo monitor.</p></section>`;
+      }else if (view.parametersPending) {
         parkParameters();
         el("heading").textContent = view.productName;
         el("content").innerHTML = '<div class="wf-graph" role="tablist" aria-label="Sessões do workflow"><button class="wf-node" type="button" role="tab" data-step="1" id="workflow-tab-1" aria-controls="workflow-step-1"><span class="wf-number">1</span><h2>Parâmetros</h2><span>Por preencher</span></button></div><div class="wf-step-body mt-6"><section id="parameters-slot"></section></div>';
         connectStepPanels();
       } else renderDetail(view);
-      if (view.status === "running")
+      if(view.active===false){
+        el('content').insertAdjacentHTML('afterbegin','<div class="wf-archive-notice">Este workflow está concluído e desativado. O histórico e os ficheiros foram preservados. Reativa-o na lista para continuar.</div>');
+        el('content').querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement>('button[data-action],input,select,button[type="submit"],#save,#start-workflow').forEach(e=>e.disabled=true);
+      }
+      if (["running","queued"].includes(view.status))
         timer = setTimeout(() => void load(), 2500);
     } else {
-      items = (await api("/api/workflows")).workflows;
+      const data=await api("/api/workflows");items=data.workflows;syncedAt=data.syncedAt;
+      el('sync-status').textContent=syncedAt?'Spreadsheet sincronizada em '+dateLabel(syncedAt):'Sincroniza os aprovados para carregar a pipeline';
+      if(data.syncError)el('notice').textContent=data.syncError;
       renderList();
       timer = setTimeout(() => void load(), 5000);
     }
@@ -260,6 +275,25 @@ async function load() {
   }
 }
 el("refresh").onclick = () => void load();
+el('sync-approved').onclick=async()=>{
+  if(syncBusy)return;syncBusy=true;
+  const button=el<HTMLButtonElement>('sync-approved');button.disabled=true;button.textContent='A sincronizar…';
+  el('notice').textContent='A consultar as aprovações do coach…';
+  try{
+    const result=await api('/api/workflows/sync',{});
+    el('notice').textContent=result.added.length?`${result.added.length} novos produtos na pipeline: ${result.added.map((p:any)=>p.name).join(', ')}.`:'Pipeline atualizada. Não há novos produtos aprovados por importar.';
+    page=1;pipelineView='active';updateViewTabs();await load();
+  }catch(error){el('notice').textContent=(error as Error).message;}
+  finally{syncBusy=false;button.disabled=false;button.textContent='↓ Sincronizar aprovados';}
+};
+function updateViewTabs(){document.querySelectorAll<HTMLButtonElement>('[data-pipeline-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pipelineView===pipelineView)));}
+document.querySelectorAll<HTMLButtonElement>('[data-pipeline-view]').forEach(b=>b.onclick=()=>{pipelineView=b.dataset.pipelineView!;page=1;updateViewTabs();renderList();});
+el('content').addEventListener('click',async(event)=>{
+  const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-lifecycle-id]');
+  if(!button||button.disabled)return;button.disabled=true;
+  try{await api(`/api/workflows/${button.dataset.lifecycleId}/lifecycle`,{active:button.dataset.active==='true'});await load();}
+  catch(error){el('notice').textContent=(error as Error).message;button.disabled=false;}
+});
 el("search").oninput = () => {
   page = 1;
   renderList();
@@ -326,15 +360,8 @@ el("content").onclick = async (event) => {
     body = { optionId: button.dataset.optionId };
   }
   if (name === "retry-adaptations") endpoint = "/branding/retry-adaptations";
-  if (name === "save-funnel-inputs") {
-    endpoint = "/funnel/inputs";
-    body = {
-      funnelName: el<HTMLInputElement>("funnel-name").value,
-      slug: el<HTMLInputElement>("funnel-slug").value,
-      productPrice: el<HTMLInputElement>("funnel-price").value,
-      compareAtPrice: el<HTMLInputElement>("funnel-compare-price").value,
-    };
-  }
+  if (name === "start-funnel") endpoint = "/funnel/start";
+  if (name === "login-funnelish") endpoint = "/funnel/login";
   if (name === "collect-funnel") endpoint = "/translation/collect";
   if (name === "translate-site") endpoint = "/translation/start";
   if (name === "approve-translation") endpoint = "/translation/approve";
@@ -367,6 +394,7 @@ el("content").onclick = async (event) => {
   }
 };
 if (id) {
+  el('sync-approved').hidden=true;
   el("list-tools").hidden = true;
   el("pagination").hidden = true;
   el("back").hidden = false;

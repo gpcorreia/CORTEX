@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Ecomm · Workflows</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/workflows.css" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" sizes="192x192" href="/img/CORTEX-192.png?v=2" />
     <link rel="apple-touch-icon" sizes="180x180" href="/img/CORTEX-180.png?v=2" />
@@ -13,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="CORTEX" />
   </head>
-  <body class="cortex workspace bg-slate-50 text-slate-900">
+  <body class="cortex workspace workflow-page bg-slate-50 text-slate-900">
     <div class="cortex-layout">
       <aside class="cortex-sidebar" data-sidebar></aside>
       <main class="p-5 md:p-10 min-w-0">
@@ -25,16 +26,16 @@
             <p
               class="text-xs text-teal-700 font-semibold uppercase tracking-widest mt-2"
             >
-              Operations monitor
+              CORTEX / OPERAÇÕES
             </p>
-            <h1 id="heading" class="text-3xl font-semibold mt-2">Workflows</h1>
+            <h1 id="heading" class="text-3xl font-semibold mt-2">Centro de workflows</h1>
             <p id="subtitle" class="text-slate-500 mt-2">
-              Acompanha as execuções e as validações que precisam de ti.
+              Da aprovação do coach ao produto pronto. Tudo num só monitor.
             </p>
           </div>
           <div class="flex gap-3">
-            <button id="refresh" class="secondary">Atualizar</button
-            ><a href="/research" class="primary text-sm">Product Research</a>
+            <button id="refresh" class="secondary" title="Atualizar os estados locais">↻ Atualizar monitor</button>
+            <button id="sync-approved" class="primary" type="button">↓ Sincronizar aprovados</button>
           </div>
         </div>
         <p
@@ -44,11 +45,13 @@
           class="text-sm text-rose-700 mb-4"
         ></p>
         <div id="list-tools">
+          <div class="wf-sync-info"><span class="wf-live-dot"></span><span id="sync-status">A carregar a pipeline…</span><span>Atualização dos estados a cada 5 s</span></div>
           <div
             id="metrics"
             class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6"
           ></div>
-          <div class="flex flex-wrap gap-3 mb-5">
+          <div class="wf-toolbar flex flex-wrap gap-3 mb-5">
+            <div class="wf-view-tabs" role="group" aria-label="Vista da pipeline"><button type="button" data-pipeline-view="active" aria-pressed="true">Ativos <span id="active-count">0</span></button><button type="button" data-pipeline-view="archived" aria-pressed="false">Concluídos <span id="archived-count">0</span></button></div>
             <input
               id="search"
               type="search"
@@ -58,10 +61,12 @@
             /><select id="filter" aria-label="Filtrar workflows" class="field">
               <option value="all">Todos os estados</option>
               <option value="running">Em execução</option>
+              <option value="queued">Na fila</option>
               <option value="pending_validation">Aguarda validação</option>
               <option value="needs_attention">Precisa de atenção</option>
               <option value="ready">Pronto para iniciar</option>
               <option value="awaiting_implementation">Etapas futuras</option>
+              <option value="completed">Concluído</option>
             </select>
           </div>
         </div>

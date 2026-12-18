@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { stripImageMetadata } from "../tools/imageMetadata.js";
 
 export type FrameEditor = (
   source: string,
@@ -314,7 +315,143 @@ export async function adaptAnimation(
     throw Error(
       "A montagem não preservou frames, dimensões, tempos ou repetição.",
     );
-  await writeFile(target, output, { flag: "wx" });
+  await writeFile(target, stripImageMetadata(output), { flag: "wx" });
+}
+
+/** Pixels set in the (2r+1)² window around each pixel: all (erode) or any (dilate). */
+function morph(mask: Uint8Array, width: number, height: number, r: number, all: boolean) {
+  const sum = new Int32Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y++)
+    for (let x = 0, row = 0; x < width; x++) {
+      row += mask[y * width + x] ? 1 : 0;
+      sum[(y + 1) * (width + 1) + x + 1] = sum[y * (width + 1) + x + 1] + row;
+    }
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(width, x + r + 1), y1 = Math.min(height, y + r + 1);
+      const n = sum[y1 * (width + 1) + x1] - sum[y0 * (width + 1) + x1] - sum[y1 * (width + 1) + x0] + sum[y0 * (width + 1) + x0];
+      out[y * width + x] = (all ? n === (x1 - x0) * (y1 - y0) : n > 0) ? 1 : 0;
+    }
+  return out;
+}
+
+export interface TransferReport { regions: number; area: number; moving: number }
+
+/**
+ * Brings a still edit of an animation's first frame (e.g. our product in place of the
+ * competitor's) into every frame, without any new image generation. An image edit
+ * redraws the whole frame slightly; only its solid changed areas are the edit. They are
+ * reused when, in the source animation, those areas stay still (at most `maxMoving` of
+ * their pixels change). Otherwise it throws and the caller keeps the still image.
+ */
+export async function transferEditToAnimation(source: string, edited: string, target: string, maxMoving = 0.03): Promise<TransferReport> {
+  const original = await readFile(source);
+  const meta = await sharp(original, { animated: true }).metadata();
+  const count = meta.pages ?? 1, width = meta.width!, height = meta.pageHeight ?? meta.height!;
+  if (count < 2 || !["gif", "webp"].includes(meta.format!)) throw Error("Animação GIF/WebP válida em falta.");
+  if (width * height * count > MAX_ANIMATION_PIXELS) throw Error("Animação demasiado grande para processamento local nesta execução.");
+  const delay = Array.from({ length: count }, (_, i) => meta.delay?.[i] ?? 100);
+  const loop = meta.loop ?? 1;
+  const frame = (i: number) => sharp(original, { page: i, pages: 1 }).ensureAlpha().raw().toBuffer();
+  const first = await frame(0);
+  const patch = await sharp(await readFile(edited)).resize(width, height, { fit: "fill" }).ensureAlpha().raw().toBuffer();
+  const n = width * height;
+  const delta = (a: Buffer, b: Buffer, p: number) => Math.max(Math.abs(a[p * 4] - b[p * 4]), Math.abs(a[p * 4 + 1] - b[p * 4 + 1]), Math.abs(a[p * 4 + 2] - b[p * 4 + 2]));
+  // Edited areas: where strong differences are dense (lettering, a replaced product), not the
+  // thin lines left by redrawing the rest of the frame.
+  const strong = new Uint8Array(n);
+  for (let p = 0; p < n; p++) strong[p] = delta(first, patch, p) > 40 ? 1 : 0;
+  const w = Math.max(3, Math.round(Math.min(width, height) / 40));
+  const mask = density(strong, width, height, w, 0.3);
+  const r = Math.max(2, Math.round(Math.min(width, height) / 200));
+  // Pixels that never change in the source animation.
+  const still = new Uint8Array(n).fill(1);
+  const frames: Buffer[] = [first];
+  for (let i = 1; i < count; i++) {
+    const f = await frame(i);
+    frames.push(f);
+    for (let p = 0; p < n; p++) if (still[p] && delta(f, first, p) > 12) still[p] = 0;
+  }
+  // Connected dense areas. Each must stay still in the source animation: an area that moves
+  // could hold the competitor's brand, so then the caller keeps the still image.
+  const label = new Int32Array(n).fill(-1);
+  const solid = new Uint8Array(n);
+  let regions = 0, moving = 0;
+  for (let p = 0; p < n; p++) {
+    if (!mask[p] || label[p] >= 0) continue;
+    const stack = [p], pixels: number[] = [];
+    label[p] = p;
+    while (stack.length) {
+      const q = stack.pop()!;
+      pixels.push(q);
+      const x = q % width;
+      for (const s of [q - width, q + width, x > 0 ? q - 1 : -1, x < width - 1 ? q + 1 : -1])
+        if (s >= 0 && s < n && mask[s] && label[s] < 0) { label[s] = p; stack.push(s); }
+    }
+    if (pixels.length < n * 0.0002) continue;
+    const share = pixels.filter((q) => !still[q]).length / pixels.length;
+    moving = Math.max(moving, share);
+    if (share > maxMoving) throw Error(`A zona editada move-se na animação (${(share * 100).toFixed(1)}% dos píxeis).`);
+    regions++;
+    for (const q of pixels) solid[q] = 1;
+  }
+  if (!regions) throw Error("O frame editado não tem uma zona de edição clara.");
+  // Smaller or thinner edits (e.g. a small product inside an animated inset): applied where
+  // the source stays still; whatever is left is caught by the safety check below.
+  const loose = density(strong, width, height, w, 0.2);
+  for (let p = 0; p < n; p++) if (loose[p] && still[p]) solid[p] = 1;
+  // Grow each area (to include the whole lettering), only into pixels that stay still.
+  const reach = morph(solid, width, height, 2 * w, false);
+  for (let p = 0; p < n; p++) if (reach[p] && still[p]) solid[p] = 1;
+  let area = 0;
+  for (const v of solid) area += v;
+  // Soft edge: grow the areas a little and blur the mask.
+  const grown = morph(solid, width, height, r, false);
+  const soft = await sharp(Buffer.from(grown.map((v) => v * 255)), { raw: { width, height, channels: 1 } }).blur(Math.max(1, r / 2)).extractChannel(0).raw().toBuffer();
+  const alpha = new Uint8Array(soft.buffer, soft.byteOffset, n);
+  // Safety: the first frame must carry the whole edit. A concentrated difference left over
+  // (e.g. a competitor name that was not replaced) rejects the animation.
+  const firstOut = Buffer.from(first);
+  applyPatch(firstOut, patch, alpha);
+  const left = new Uint8Array(n);
+  for (let p = 0; p < n; p++) left[p] = delta(firstOut, patch, p) > 40 ? 1 : 0;
+  const leftover = density(left, width, height, w, 0.2);
+  let rest = 0;
+  for (const v of leftover) rest += v;
+  if (rest > n * 0.0002) throw Error(`Ficou parte da edição por aplicar na animação (${rest} píxeis).`);
+  const out: Buffer[] = [];
+  for (const f of frames) {
+    const pixels = Buffer.from(f);
+    applyPatch(pixels, patch, alpha);
+    out.push(await sharp(pixels, { raw: { width, height, channels: 4 } }).webp({ lossless: true }).toBuffer());
+  }
+  const output = meta.format === "gif"
+    ? await sharp(out, { join: { animated: true } }).gif({ delay, loop, keepDuplicateFrames: true }).toBuffer()
+    : await muxWebp(out, width, height, delay, loop);
+  const final = await sharp(output, { animated: true }).metadata();
+  if (final.width !== width || final.pageHeight !== height || final.pages !== count || JSON.stringify(final.delay) !== JSON.stringify(delay))
+    throw Error("A montagem não preservou frames, dimensões ou tempos.");
+  await writeFile(target, stripImageMetadata(output), { flag: "wx" });
+  return { regions, area: area / n, moving };
+}
+
+/** Pixels whose (2w+1)² window has more than `share` of set pixels. */
+function density(mask: Uint8Array, width: number, height: number, w: number, share: number) {
+  const sum = new Int32Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y++)
+    for (let x = 0, row = 0; x < width; x++) {
+      row += mask[y * width + x];
+      sum[(y + 1) * (width + 1) + x + 1] = sum[y * (width + 1) + x + 1] + row;
+    }
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - w), y0 = Math.max(0, y - w), x1 = Math.min(width, x + w + 1), y1 = Math.min(height, y + w + 1);
+      const c = sum[y1 * (width + 1) + x1] - sum[y0 * (width + 1) + x1] - sum[y1 * (width + 1) + x0] + sum[y0 * (width + 1) + x0];
+      out[y * width + x] = c > share * (x1 - x0) * (y1 - y0) ? 1 : 0;
+    }
+  return out;
 }
 
 function applyPatch(pixels: Buffer, patch: Buffer, mask: Uint8Array) {

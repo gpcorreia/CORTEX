@@ -1,4 +1,5 @@
 import { shopifyQuery } from "../configs/shopify.js";
+import { physicalOrderQuantity } from "./orderQuantity.js";
 import {
   getProductsByShopifyIds,
   type ProductOrderMapping,
@@ -7,6 +8,7 @@ import {
 type ShopifyLineItem = {
   quantity: number;
   sku: string | null;
+  variantTitle?: string | null;
   product: { id: string } | null;
 };
 
@@ -39,11 +41,6 @@ export type MappedShopifyOrder = {
 const shopifyProductId = (gid: string) => gid.split("/").at(-1) ?? gid;
 const money = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 
-function quantityFromSku(sku: string | null): number | null {
-  const quantity = Number(sku?.split("_")[0]);
-  return Number.isInteger(quantity) && quantity > 0 ? quantity : null;
-}
-
 function productFor(
   item: ShopifyLineItem,
   products: Map<string, ProductOrderMapping>,
@@ -68,7 +65,7 @@ export async function mappingShopifyOrders(orders: ShopifyOrder[]): Promise<Mapp
     const product = productFor(item, byShopifyId);
     if (!product) return [];
 
-    const quantity = quantityFromSku(item.sku);
+    const quantity = physicalOrderQuantity(item);
 
     return [{
       store_id: product.store_id,
@@ -102,7 +99,7 @@ export async function readShopifyOrders(
         nodes { id name createdAt customer { id } cancelledAt displayFinancialStatus
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           totalRefundedSet { shopMoney { amount currencyCode } }
-          lineItems(first: 100) { nodes { quantity sku product { id } } pageInfo { hasNextPage } }
+          lineItems(first: 100) { nodes { quantity sku variantTitle product { id } } pageInfo { hasNextPage } }
         }
         pageInfo { hasNextPage endCursor }
       }

@@ -1,0 +1,1 @@
+﻿const fs=require('node:fs'),path=require('node:path');for(const name of fs.readdirSync('scripts').filter(n=>n.endsWith('.mts'))){const file=path.join('scripts',name),bytes=fs.readFileSync(file);try{new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{fs.writeFileSync(file,new TextDecoder('windows-1252').decode(bytes),'utf8');console.log('Normalized encoding',name);}}

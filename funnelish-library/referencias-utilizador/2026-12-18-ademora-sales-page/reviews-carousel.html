@@ -1,0 +1,456 @@
+<style>
+  .lv-reviews {
+    --card-gap: 16px;
+    --accent: #00b67a;
+    --text-color: #252525;
+    --card-radius: 12px;
+    width: 100%;
+    max-width: 1150px;
+    margin: 25px auto;
+    font-family: inherit;
+    box-sizing: border-box;
+    position: relative;
+  }
+
+  .lv-reviews * {
+    box-sizing: border-box;
+  }
+
+  .lv-reviews-track {
+    display: flex;
+    align-items: stretch;
+    gap: var(--card-gap);
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    padding: 8px 5px 12px;
+  }
+
+  .lv-reviews-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lv-review-card {
+    flex: 0 0 calc((100% - 32px) / 3);
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #e8e8e8;
+    border-radius: var(--card-radius);
+    box-shadow: 0 3px 9px rgba(0,0,0,0.09);
+    scroll-snap-align: start;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lv-review-image {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    display: block;
+    background: #f3f3f3;
+  }
+
+  .lv-review-content {
+    padding: 16px;
+    flex: 1;
+  }
+
+  .lv-review-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 15px;
+  }
+
+  .lv-review-author {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .lv-review-flag {
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: linear-gradient(
+      to bottom,
+      #AE1C28 0% 33.33%,
+      #FFFFFF 33.33% 66.66%,
+      #21468B 66.66% 100%
+    );
+    border: 1px solid #eeeeee;
+  }
+
+  .lv-review-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-color);
+    line-height: 1.4;
+  }
+
+  .lv-review-age {
+    display: block;
+    font-size: 11px;
+    font-weight: 400;
+    color: #777777;
+  }
+
+  .lv-review-stars {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .lv-review-stars span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 12px;
+    border-radius: 1px;
+  }
+
+  .lv-review-text {
+    margin: 0;
+    color: var(--text-color);
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.65;
+    text-align: left;
+  }
+
+  .lv-review-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 15px;
+  }
+
+  .lv-review-arrow {
+    width: 35px;
+    height: 35px;
+    border: 1px solid #dddddd;
+    background: #ffffff;
+    color: #333333;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 23px;
+    cursor: pointer;
+    transition: background 0.2s;
+    padding: 0;
+  }
+
+  .lv-review-arrow:hover {
+    background: #f0f0f0;
+  }
+
+  .lv-review-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .lv-review-dot {
+    width: 7px;
+    height: 7px;
+    border: 0;
+    padding: 0;
+    border-radius: 20px;
+    background: #d6d6d6;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+
+  .lv-review-dot.active {
+    width: 20px;
+    background: var(--accent);
+  }
+
+  @media (max-width: 900px) {
+    .lv-review-card {
+      flex-basis: calc((100% - 16px) / 2);
+    }
+  }
+
+  @media (max-width: 600px) {
+    .lv-reviews {
+      max-width: 420px;
+      margin: 15px auto;
+    }
+
+    .lv-review-card {
+      flex-basis: 100%;
+    }
+
+    .lv-review-content {
+      padding: 15px;
+    }
+
+    .lv-review-text {
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .lv-review-name {
+      font-size: 12px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lv-reviews-track {
+      scroll-behavior: auto;
+    }
+  }
+</style><div class="lv-reviews" id="lvReviews" data-initialized="true"><div class="lv-reviews-track"><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553475-content-4dfb4ba61c391df5-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Linda M." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Linda M.<span class="lv-review-age">55 jaar</span></div></div></div><p class="lv-review-text">“Ik schraapte zo'n acht jaar lang elke ochtend mijn keel. Ik had het niet eens door dat ik het deed, totdat mijn man zei dat het was gestopt. Drie weken na de start van de kuur van 60 dagen zijn de ochtenden nu stil. Ik had eerlijk gezegd niet verwacht zo snel iets te merken.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553479-content-efa2bc2479394e01-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Richard J." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Richard J.<span class="lv-review-age">58 jaar</span></div></div></div><p class="lv-review-text">“Mijn arts stelde twee jaar geleden lichte COPD bij me vast en zei dat ik ermee moest leren omgaan. Vorige maand heb ik de 60 dagen afgemaakt en ik adem dieper dan ik in tien jaar heb gedaan. Ik gebruik mijn inhalator nog steeds, maar minder dan half zo vaak. Ik kan het bijna niet geloven.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553478-content-98108d8453306d19-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Thea K." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Thea K.<span class="lv-review-age">72 jaar</span></div></div></div><p class="lv-review-text">“Ik heb in mei de volledige kuur van 60 dagen gevolgd. Sindsdien heb ik geen nieuwe kuur nodig gehad. Ik adem nog steeds vrij, slaap nog steeds diep en heb meer energie dan ik dacht kwijt te zijn. Ik was sceptisch over dat hele 'je hebt het maar één keer nodig', maar voor mij klopt het echt.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553477-content-030d9105d0fea1d5-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Wouter H." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Wouter H.<span class="lv-review-age">68 jaar</span></div></div></div><p class="lv-review-text">“Ik moest steeds even uitrusten als ik bovenaan de trap in mijn eigen huis kwam. Toen wist ik dat er iets moest gebeuren. Ik heb de kuur van 60 dagen gevolgd. Nu draag ik de boodschappen in één keer naar boven. Iets kleins, maar op mijn leeftijd betekent het alles.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553478-content-cf07eac8c399a11f-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Patricia L." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Patricia L.<span class="lv-review-age">54 jaar</span></div></div></div><p class="lv-review-text">“Ik heb 20 jaar gerookt en ben op mijn 48e gestopt, maar het vastzittende slijm en de benauwdheid gingen nooit echt weg. In de eerste week hoestte ik dingen op die ik eerlijk gezegd niet wilde zien. In week zes was dat helemaal gestopt. Mijn longen voelen voor het eerst in tientallen jaren echt schoon.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553477-content-9310bd937a3509ec-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Karel B." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Karel B.<span class="lv-review-age">73 jaar</span></div></div></div><p class="lv-review-text">“Ik sleepte me al jaren door de dag. Vorige maand heb ik de 60 dagen afgemaakt en nu werk ik weer in de tuin, laat ik de hond twee keer per dag uit en speel ik met de kleinkinderen zonder te hoeven gaan zitten. Normaal ben ik twee of drie keer per winter flink verkouden. Dit jaar heb ik niet eens gesnotterd, ook al nemen de kleinkinderen van alles mee naar huis.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553476-content-24e3453483750c06-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Margreet L." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Margreet L.<span class="lv-review-age">59 jaar</span></div></div></div><p class="lv-review-text">“Ik dacht dat slecht slapen gewoon bij het leven als 60-plusser hoorde. Na drie weken werd ik nu echt uitgerust wakker. Ik heb die twee koppen koffie niet meer nodig om te kunnen functioneren. Mijn dochter zegt dat ik aan de telefoon weer als mezelf klink.”</p></div></article><article class="lv-review-card"><img class="lv-review-image" src="https://img.funnelish.com/113091/0/1797553480-content-f9dedaa2016d32fc-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264" alt="Stefan M." loading="lazy"><div class="lv-review-content"><div class="lv-review-header"><div class="lv-review-author"><span class="lv-review-flag"></span><div class="lv-review-name">Stefan M.<span class="lv-review-age">51 jaar</span></div></div></div><p class="lv-review-text">“Ik ben hier in oktober mee begonnen, vóór de winter. Normaal zou ik half november iets vervelends oplopen en in februari nog steeds hoesten. Nu ben ik drie maanden verder en heb ik nergens last van. De eerste echte winter waarin ik niet geveld ben door een luchtweginfectie. Volgend najaar doe ik nog een kuur.”</p></div></article></div><div class="lv-review-navigation"><button type="button" class="lv-review-arrow lv-prev" aria-label="Vorige review">‹</button><div class="lv-review-dots"><button type="button" class="lv-review-dot active" aria-label="Review 1"></button><button type="button" class="lv-review-dot" aria-label="Review 2"></button><button type="button" class="lv-review-dot" aria-label="Review 3"></button><button type="button" class="lv-review-dot" aria-label="Review 4"></button><button type="button" class="lv-review-dot" aria-label="Review 5"></button><button type="button" class="lv-review-dot" aria-label="Review 6"></button></div><button type="button" class="lv-review-arrow lv-next" aria-label="Volgende review">›</button></div></div><script>
+(function () {
+
+  const root = document.getElementById("lvReviews");
+
+  if (!root || root.dataset.initialized) return;
+  root.dataset.initialized = "true";
+
+  const reviews = [
+    {
+      name: "Linda M.",
+      age: 55,
+      image: "https://img.funnelish.com/113091/0/1797553475-content-4dfb4ba61c391df5-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik schraapte zo'n acht jaar lang elke ochtend mijn keel. Ik had het niet eens door dat ik het deed, totdat mijn man zei dat het was gestopt. Drie weken na de start van de kuur van 60 dagen zijn de ochtenden nu stil. Ik had eerlijk gezegd niet verwacht zo snel iets te merken."
+    },
+    {
+      name: "Richard J.",
+      age: 58,
+      image: "https://img.funnelish.com/113091/0/1797553479-content-efa2bc2479394e01-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Mijn arts stelde twee jaar geleden lichte COPD bij me vast en zei dat ik ermee moest leren omgaan. Vorige maand heb ik de 60 dagen afgemaakt en ik adem dieper dan ik in tien jaar heb gedaan. Ik gebruik mijn inhalator nog steeds, maar minder dan half zo vaak. Ik kan het bijna niet geloven."
+    },
+    {
+      name: "Thea K.",
+      age: 72,
+      image: "https://img.funnelish.com/113091/0/1797553478-content-98108d8453306d19-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik heb in mei de volledige kuur van 60 dagen gevolgd. Sindsdien heb ik geen nieuwe kuur nodig gehad. Ik adem nog steeds vrij, slaap nog steeds diep en heb meer energie dan ik dacht kwijt te zijn. Ik was sceptisch over dat hele 'je hebt het maar één keer nodig', maar voor mij klopt het echt."
+    },
+    {
+      name: "Wouter H.",
+      age: 68,
+      image: "https://img.funnelish.com/113091/0/1797553477-content-030d9105d0fea1d5-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik moest steeds even uitrusten als ik bovenaan de trap in mijn eigen huis kwam. Toen wist ik dat er iets moest gebeuren. Ik heb de kuur van 60 dagen gevolgd. Nu draag ik de boodschappen in één keer naar boven. Iets kleins, maar op mijn leeftijd betekent het alles."
+    },
+    {
+      name: "Patricia L.",
+      age: 54,
+      image: "https://img.funnelish.com/113091/0/1797553478-content-cf07eac8c399a11f-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik heb 20 jaar gerookt en ben op mijn 48e gestopt, maar het vastzittende slijm en de benauwdheid gingen nooit echt weg. In de eerste week hoestte ik dingen op die ik eerlijk gezegd niet wilde zien. In week zes was dat helemaal gestopt. Mijn longen voelen voor het eerst in tientallen jaren echt schoon."
+    },
+    {
+      name: "Karel B.",
+      age: 73,
+      image: "https://img.funnelish.com/113091/0/1797553477-content-9310bd937a3509ec-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik sleepte me al jaren door de dag. Vorige maand heb ik de 60 dagen afgemaakt en nu werk ik weer in de tuin, laat ik de hond twee keer per dag uit en speel ik met de kleinkinderen zonder te hoeven gaan zitten. Normaal ben ik twee of drie keer per winter flink verkouden. Dit jaar heb ik niet eens gesnotterd, ook al nemen de kleinkinderen van alles mee naar huis."
+    },
+    {
+      name: "Margreet L.",
+      age: 59,
+      image: "https://img.funnelish.com/113091/0/1797553476-content-24e3453483750c06-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik dacht dat slecht slapen gewoon bij het leven als 60-plusser hoorde. Na drie weken werd ik nu echt uitgerust wakker. Ik heb die twee koppen koffie niet meer nodig om te kunnen functioneren. Mijn dochter zegt dat ik aan de telefoon weer als mezelf klink."
+    },
+    {
+      name: "Stefan M.",
+      age: 51,
+      image: "https://img.funnelish.com/113091/0/1797553480-content-f9dedaa2016d32fc-branded-r1.webp?auto=webp&clip=bounds&width=264&height=264",
+      text: "Ik ben hier in oktober mee begonnen, vóór de winter. Normaal zou ik half november iets vervelends oplopen en in februari nog steeds hoesten. Nu ben ik drie maanden verder en heb ik nergens last van. De eerste echte winter waarin ik niet geveld ben door een luchtweginfectie. Volgend najaar doe ik nog een kuur."
+    }
+  ];
+
+  const track = root.querySelector(".lv-reviews-track");
+  const dots = root.querySelector(".lv-review-dots");
+
+  reviews.forEach(function (review) {
+
+    const card = document.createElement("article");
+    card.className = "lv-review-card";
+
+    const photo = document.createElement("img");
+    photo.className = "lv-review-image";
+    photo.src = review.image;
+    photo.alt = review.name;
+    photo.loading = "lazy";
+
+    card.appendChild(photo);
+
+    const content = document.createElement("div");
+    content.className = "lv-review-content";
+
+    const header = document.createElement("div");
+    header.className = "lv-review-header";
+
+    const author = document.createElement("div");
+    author.className = "lv-review-author";
+
+    const flag = document.createElement("span");
+    flag.className = "lv-review-flag";
+
+    const name = document.createElement("div");
+    name.className = "lv-review-name";
+    name.textContent = review.name;
+
+    const age = document.createElement("span");
+    age.className = "lv-review-age";
+    age.textContent = review.age + " jaar";
+
+    name.appendChild(age);
+    author.append(flag, name);
+    header.appendChild(author);
+
+    const text = document.createElement("p");
+    text.className = "lv-review-text";
+    text.textContent = "“" + review.text + "”";
+
+    content.append(header, text);
+    card.appendChild(content);
+    track.appendChild(card);
+
+  });
+
+  let currentIndex = 0;
+  let autoplay = null;
+  let paused = false;
+
+  function getStep() {
+    const card = track.querySelector(".lv-review-card");
+    const gap = parseFloat(getComputedStyle(track).gap) || 16;
+    return card.getBoundingClientRect().width + gap;
+  }
+
+  function getMaxIndex() {
+    return Math.max(
+      0,
+      Math.round(
+        (track.scrollWidth - track.clientWidth) / getStep()
+      )
+    );
+  }
+
+  function updateDots() {
+    dots.querySelectorAll(".lv-review-dot")
+      .forEach(function (dot, index) {
+        dot.classList.toggle("active", index === currentIndex);
+      });
+  }
+
+  function buildDots() {
+    dots.innerHTML = "";
+
+    for (let i = 0; i <= getMaxIndex(); i++) {
+      const dot = document.createElement("button");
+
+      dot.type = "button";
+      dot.className = "lv-review-dot";
+      dot.setAttribute("aria-label", "Review " + (i + 1));
+
+      dot.addEventListener("click", function () {
+        goTo(i);
+        startAutoplay();
+      });
+
+      dots.appendChild(dot);
+    }
+
+    updateDots();
+  }
+
+  function goTo(index) {
+    const max = getMaxIndex();
+
+    if (index > max) index = 0;
+    if (index < 0) index = max;
+
+    currentIndex = index;
+
+    track.scrollTo({
+      left: currentIndex * getStep(),
+      behavior: "smooth"
+    });
+
+    updateDots();
+  }
+
+  function startAutoplay() {
+    clearInterval(autoplay);
+
+    if (window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches) return;
+
+    autoplay = setInterval(function () {
+      if (!paused && !document.hidden) {
+        goTo(currentIndex + 1);
+      }
+    }, 6500);
+  }
+
+  root.querySelector(".lv-prev")
+    .addEventListener("click", function () {
+      goTo(currentIndex - 1);
+      startAutoplay();
+    });
+
+  root.querySelector(".lv-next")
+    .addEventListener("click", function () {
+      goTo(currentIndex + 1);
+      startAutoplay();
+    });
+
+  track.addEventListener("scroll", function () {
+    currentIndex = Math.min(
+      getMaxIndex(),
+      Math.round(track.scrollLeft / getStep())
+    );
+
+    updateDots();
+  }, { passive: true });
+
+  root.addEventListener("mouseenter", function () {
+    paused = true;
+  });
+
+  root.addEventListener("mouseleave", function () {
+    paused = false;
+  });
+
+  root.addEventListener("touchstart", function () {
+    paused = true;
+  }, { passive: true });
+
+  root.addEventListener("touchend", function () {
+    paused = false;
+    startAutoplay();
+  }, { passive: true });
+
+  root.addEventListener("focusin", function () {
+    paused = true;
+  });
+
+  root.addEventListener("focusout", function () {
+    paused = false;
+  });
+
+  window.addEventListener("resize", function () {
+    currentIndex = Math.min(currentIndex, getMaxIndex());
+    buildDots();
+  });
+
+  buildDots();
+  startAutoplay();
+
+})();
+</script>

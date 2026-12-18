@@ -1,0 +1,1 @@
+import fs from'node:fs';import{parseHTML}from'linkedom';let p=JSON.parse(fs.readFileSync('tmp/section4-visual-integration/template-sales-page-1200.json','utf8')),a=parseHTML(fs.readFileSync(p.directory+'/desktop/preview.html','utf8')).document;console.log([...a.querySelectorAll('p')].find(e=>e.textContent.includes('Function/Promise'))?.outerHTML);

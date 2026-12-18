@@ -1,0 +1,3 @@
+import{captureOriginalSite}from'../backend/services/originalCapture.js';import{writeFile}from'node:fs/promises';import path from'node:path';
+const root=path.resolve('tmp/section4-visual-integration');
+await Promise.all([['manual-advertorial','https://www.louvidian.com/liviara/advertorial'],['template-checkout','https://www.louvidian.com/Template/Checkout-1796731171238778']].map(async([name,url])=>{const directory=path.join(root,name,new Date().toISOString().replace(/[:.]/g,'-'));const r=await captureOriginalSite(url,{directory});await writeFile(path.join(root,name+'-latest.json'),JSON.stringify({name,url,directory,status:r.report.status},null,2));console.log(name,r.report.views.desktop?.comparison?.ratio,r.report.views.mobile?.comparison?.ratio);}));

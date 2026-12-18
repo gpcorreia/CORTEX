@@ -1,0 +1,1 @@
+﻿import sharp from'sharp';const root='tmp/section4-visual-integration/comparisons/faq-states-v5-1200/desktop/faq-1/';for(const name of['reference','local']){await sharp(root+name+'.png').extract({left:0,top:5800,width:1200,height:396}).png().toFile(root+name+'-footer.png');}
