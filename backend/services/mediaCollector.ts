@@ -1,12 +1,12 @@
-import { chromium } from "playwright";
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import {
-  captureViewport,
-  sanitizeCapture,
-  type PageCapture,
-} from "./funnelCapture.js";
+  captureOriginalSite,
+  type OriginalCaptureReport,
+} from "./originalCapture.js";
+import { type PageCapture } from "./funnelCapture.js";
+import { parseHTML } from "linkedom";
 
 export type MediaRole = "product" | "section" | "review";
 export interface Candidate {
@@ -17,6 +17,7 @@ export interface Candidate {
   kind?: "image" | "video";
 }
 export interface PageMedia {
+  visual?: OriginalCaptureReport;
   capture?: PageCapture;
   captureError?: string;
   title: string;
@@ -176,211 +177,137 @@ export function imageAllowed(candidate: Candidate) {
       : !/\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(candidate.url))
   );
 }
-export async function discoverMedia(url: string): Promise<PageMedia> {
-  const browser = await chromium.launch({ channel: "chrome" });
-  try {
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 1000 },
-    });
-    await page.route("**/*", (r) => {
-      const type = r.request().resourceType();
-      return type === "font" ||
-        /google-analytics|googletagmanager|connect\.facebook\.net/.test(
-          r.request().url(),
-        )
-        ? r.abort()
-        : r.continue();
-    });
-    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
-    if (response && !response.ok()) throw Error(`HTTP ${response.status()} ao abrir a página.`);
-    const snapshot = () => {
-      const assets: {
-        url: string;
-        role: "product" | "section" | "review";
-        width: number;
-        height: number;
-        kind: "image" | "video";
-      }[] = [];
-      const ignored =
-        /favicon|emoji|payment[-_ ]?icon|flag[-_ ]|trustbadge|loader|spinner|avatar|logo/i;
-      function append(
-        node: Element,
-        source: string,
-        width: number,
-        height: number,
-        kind: "image" | "video" = "image",
-      ) {
-        if (
-          !source ||
-          node.closest("header,footer,nav") ||
-          width < 120 ||
-          height < 100
-        )
-          return;
-        if (ignored.test(source + " " + (node.getAttribute("alt") ?? "")))
-          return;
-        let url: URL;
-        try {
-          url = new URL(source, location.href);
-        } catch {
-          return;
-        }
-        if (!["http:", "https:"].includes(url.protocol)) return;
-        const normalized = originalImageUrl(url.href, location.href);
-        if (!normalized) return;
-        const context =
-          (node
-            .closest(
-              '[class*="review" i],[class*="testimonial" i],[class*="gallery" i],[class*="product" i],[class*="slider" i],[class*="carousel" i],section',
-            )
-            ?.getAttribute("class") ?? "") +
-          " " +
-          (node.getAttribute("alt") ?? "");
-        const role = /review|testimonial|before.?after/i.test(context)
-          ? "review"
-          : /product|gallery|carousel|slider/i.test(context)
-            ? "product"
-            : "section";
-        assets.push({ url: normalized, role, width, height, kind });
-      }
-      for (const image of document.images) {
-        const bounds = image.getBoundingClientRect();
-        // Natural dimensions alone include hidden template leftovers and large icon source files.
-        // Use the rendered section image; responsive alternatives resolve through srcset below.
-        const gallery = image.closest(
-          '[class*="image-slider" i],[class*="gallery" i],[class*="product-images" i],[class*="product-gallery" i],[class*="carousel" i],[class*="swiper" i]',
-        );
-        if (
-          !gallery &&
-          (bounds.width < 120 ||
-            bounds.height < 100 ||
-            image.closest('[hidden],[aria-hidden="true"]'))
-        )
-          continue;
-        const sources = [
-          image.getAttribute("data-original"),
-          image.getAttribute("data-original-src"),
-          image.getAttribute("data-src"),
-          image.getAttribute("data-lazy-src"),
-          image.getAttribute("src"),
-          image.currentSrc,
-        ];
-        const sets = [
-          image.getAttribute("data-srcset"),
-          image.srcset,
-          ...Array.from(
-            image.closest("picture")?.querySelectorAll("source") ?? [],
-          )
-            .filter((s) => !s.media || matchMedia(s.media).matches)
-            .map(
-              (s) => s.getAttribute("data-srcset") || s.getAttribute("srcset"),
-            ),
-        ];
-        const variants = sets
-          .filter(Boolean)
-          .flatMap((s) => parseImageSrcset(s!).map((entry) => entry.url));
-        const candidates = [...sources, ...variants].filter(
-          (s): s is string =>
-            Boolean(s) && !s!.startsWith("data:") && !s!.startsWith("blob:"),
-        );
-        const gif = candidates.find((s) => /\.gif(?:[?#]|$)/i.test(s));
-        const source = gif || variants[0] || candidates[0];
-        if (source)
-          append(
-            image,
-            source,
-            gallery ? Math.max(120, bounds.width) : bounds.width,
-            gallery ? Math.max(100, bounds.height) : bounds.height,
-          );
-      }
-      for (const video of document.querySelectorAll("video")) {
-        const bounds = video.getBoundingClientRect();
-        const source =
-          video.getAttribute("data-src") ||
-          video.getAttribute("src") ||
-          video.currentSrc ||
-          video.querySelector("source")?.getAttribute("src");
-        if (source)
-          append(video, source, bounds.width, bounds.height, "video");
-      }
-      // Large section backgrounds can be product/review media too; CSS files themselves are never saved.
-      for (const node of document.querySelectorAll(
-        'section,main div,[style*="background"]',
-      )) {
-        const bounds = node.getBoundingClientRect();
-        if (bounds.width < 240 || bounds.height < 140) continue;
-        const bg = getComputedStyle(node).backgroundImage;
-        const match = /^url\(["']?(.*?)["']?\)$/.exec(bg);
-        if (match) append(node, match[1], bounds.width, bounds.height);
-      }
-      return {
-        title: document.title.slice(0, 200),
-        heading: (document.querySelector("h1")?.textContent ?? "")
-          .trim()
-          .slice(0, 200),
-        assets,
-      };
-    };
-    // tsx preserves function names with __name; provide that helper locally in the browser evaluation.
-    const script = `((__name,parseImageSrcset,originalImageUrl) => (${snapshot.toString()})())((fn) => fn,${parseImageSrcset.toString()},${originalImageUrl.toString()})`;
-    const collected = new Map<string, Candidate>();
-    let title = "",
-      heading = "";
-    let desktopCapture: Awaited<ReturnType<typeof captureViewport>> | undefined;
-    let mobileCapture: Awaited<ReturnType<typeof captureViewport>> | undefined;
-    let captureError = "";
-    for (const viewport of [
-      { width: 1440, height: 1000 },
-      { width: 390, height: 844 },
-    ]) {
-      await page.setViewportSize(viewport);
-      await page.evaluate(() => window.scrollTo(0, 0));
-      for (let step = 0; step < 60; step++) {
-        const end = await page.evaluate(() => {
-          window.scrollBy(0, 700);
-          return scrollY + innerHeight >= document.documentElement.scrollHeight;
-        });
-        await page.waitForTimeout(200);
-        if (step % 3 === 0 || end) {
-          const result = (await page.evaluate(script)) as PageMedia;
-          title = result.title;
-          heading = result.heading;
-          for (const asset of result.assets) collected.set(asset.url, asset);
-        }
-        if (end) {
-          await page.waitForTimeout(500);
-          const result = (await page.evaluate(script)) as PageMedia;
-          for (const asset of result.assets) collected.set(asset.url, asset);
-          break;
-        }
-      }
-      try {
-        const captured = await captureViewport(page);
-        if (viewport.width === 1440) desktopCapture = captured;
-        else mobileCapture = captured;
-      } catch (e) {
-        captureError = (e as Error).message;
-      }
-    }
-    let capture: PageCapture | undefined;
+const sizeParams = ["width", "height", "w", "h"];
+/** A responsive srcset lists one picture at many widths (Shopify ?width=54…1946).
+ *  Keep one file per picture: the original when it was seen (no size parameter),
+ *  otherwise the widest variant, with the largest on-page box of the group.
+ *  Among variants, one the page actually loaded (in `loaded`) wins: its bytes
+ *  are the archived ones, which is how an edited image is later matched back
+ *  to its place on the page. A wider variant never loaded has no such match. */
+export function collapseSizeVariants(list: Candidate[], loaded: Set<string> = new Set()) {
+  const groups = new Map<string, Candidate[]>();
+  for (const candidate of list) {
+    let key = candidate.url;
     try {
-      if (desktopCapture)
-        capture = sanitizeCapture(desktopCapture, mobileCapture);
-    } catch (e) {
-      captureError = (e as Error).message;
-    }
-    if (capture && captureError) capture.limitations.push(captureError);
-    return {
-      title,
-      heading,
-      assets: [...collected.values()],
-      ...(capture ? { capture } : {}),
-      ...(captureError ? { captureError } : {}),
-    };
-  } finally {
-    await browser.close();
+      const u = new URL(candidate.url);
+      for (const p of sizeParams) u.searchParams.delete(p);
+      key = u.href;
+    } catch {}
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(candidate);
   }
+  const requested = (c: Candidate) => {
+    try {
+      const q = new URL(c.url).searchParams;
+      if (!sizeParams.some((p) => q.has(p))) return Infinity;
+      const w = Number(q.get("width") ?? q.get("w"));
+      return Number.isFinite(w) ? w : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0];
+    const archived = group.filter((c) => loaded.has(c.url));
+    const best = (archived.length ? archived : group).reduce((a, b) =>
+      requested(b) > requested(a) ? b : a,
+    );
+    return {
+      ...best,
+      role: group.some((c) => c.role === "product") ? "product" : best.role,
+      width: Math.max(...group.map((c) => c.width)),
+      height: Math.max(...group.map((c) => c.height)),
+    };
+  });
 }
+export async function discoverMedia(
+  url: string,
+  options?: { archiveDirectory?: string },
+): Promise<PageMedia> {
+  const result = await captureOriginalSite(url, {
+    directory: options?.archiveDirectory,
+    compare: Boolean(options?.archiveDirectory),
+    interactions: Boolean(options?.archiveDirectory),
+  });
+  const candidates = new Map<string, Candidate>();
+  // Only what the page actually shows is downloaded (user, 2026-12-20): hidden
+  // leftovers of the competitor's other products (Enery Saver: 24 of 65 images,
+  // "SilkTone", "VitaSchlank"…) cost download time and triage credits.
+  // Hidden slides of a carousel/gallery still count as shown.
+  const SLIDER = '[class*="slider" i],[class*="carousel" i],[class*="swiper" i],[class*="slick" i],[class*="gallery" i],[class*="splide" i],[class*="flickity" i]';
+  const shown = new Set<string>(), seen = new Set<string>();
+  for (const snapshot of Object.values(result.snapshots)) {
+    const doc = snapshot.html ? parseHTML(snapshot.html).document : null;
+    const inSlider = (node: string) => Boolean(doc?.querySelector(`[data-visual-node="${node}"]`)?.closest(SLIDER));
+    for (const o of snapshot.occurrences) {
+      if (
+        ["inline-svg", "source", "before", "after"].includes(o.kind) ||
+        !o.url ||
+        o.url.startsWith("data:") ||
+        // <use href="#icon">: a symbol inside the page itself, not a file.
+        o.url.startsWith("#")
+      )
+        continue;
+      const target = originalImageUrl(o.url, result.report.url);
+      if (!target) continue;
+      seen.add(target);
+      if ((o.rect.width > 1 && o.rect.height > 1) || inSlider(o.node)) shown.add(target);
+      const previous = candidates.get(target);
+      candidates.set(target, {
+        url: target,
+        role: "section",
+        width: Math.max(o.rect.width, previous?.width || 0),
+        height: Math.max(o.rect.height, previous?.height || 0),
+        kind: o.kind === "video" ? "video" : "image",
+      });
+    }
+  }
+  const galleryUrls = Object.values(result.snapshots).flatMap(
+    (s) => s.html.match(/data-(?:src|original)=["'][^"']+["']/g) ?? [],
+  );
+  for (const value of galleryUrls) {
+    const u = value.replace(/^[^=]+=["']|["']$/g, "");
+    const target = originalImageUrl(u, url);
+    // A lazy URL whose element the snapshot measured hidden in every view stays out.
+    if (target && seen.has(target) && !shown.has(target)) continue;
+    if (target) {
+      const old = candidates.get(target);
+      // A lazy <video data-src="….mp4"> is a video: marking it an image made the
+      // download drop it (Pawclara, 2026-12-18: both sales page videos were lost).
+      const video = old?.kind === "video" || /\.(?:mp4|webm|mov)$/i.test(new URL(target).pathname);
+      candidates.set(target, {
+        url: target,
+        role: video ? old?.role ?? "section" : "product",
+        width: Math.max(120, old?.width || 0),
+        height: Math.max(100, old?.height || 0),
+        kind: video ? "video" : "image",
+      });
+    }
+  }
+  const ignored =
+    /favicon|emoji|payment[-_ ]?icon|flag[-_ ]|trustbadge|loader|spinner|avatar|logo/i;
+  const loaded = new Set(
+    result.report.resources
+      .filter((r) => !r.error)
+      .map((r) => originalImageUrl(r.url, result.report.url))
+      .filter(Boolean),
+  );
+  const assets = collapseSizeVariants([...candidates.values()], loaded).filter(
+    (c) => imageAllowed(c) && !ignored.test(c.url),
+  );
+  return {
+    title: result.capture?.title ?? "",
+    heading:
+      result.capture?.blocks.find((b) => b.role === "headline")?.source ?? "",
+    assets,
+    capture: result.capture,
+    visual: result.report,
+    ...(!result.capture
+      ? { captureError: result.report.limitations.join("; ") }
+      : {}),
+  };
+}
+
 export async function downloadMedia(
   project: string,
   page: "advertorial" | "content",
@@ -398,7 +325,8 @@ export async function downloadMedia(
     urls.add(candidate.url);
     try {
       const response = await fetcher(candidate.url, {
-        signal: AbortSignal.timeout(20000),
+        // Big GIFs/videos are downloaded whole and compressed afterwards (≤7 MB).
+        signal: AbortSignal.timeout(180000),
         headers: { "User-Agent": "Mozilla/5.0" },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -416,7 +344,7 @@ export async function downloadMedia(
       if (!response.body) throw new Error("Resposta vazia.");
       for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
         size += chunk.length;
-        const limit = candidate.kind === "video" ? 100 : 20;
+        const limit = candidate.kind === "video" ? 500 : 200;
         if (size > limit * 1024 * 1024)
           throw new Error(`Ficheiro superior a ${limit} MB.`);
         chunks.push(chunk);

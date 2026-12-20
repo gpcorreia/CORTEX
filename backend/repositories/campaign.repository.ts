@@ -147,3 +147,8 @@ export async function getAllInfoCampaigns() {
 
     return data;
 }
+
+export async function updateWorkflowCampaign(id: string, fields: Partial<Pick<Campaign, "name" | "funnel_url" | "started_on" | "status" | "daily_budget_eur">>): Promise<void> {
+  const { error } = await supabase.from("ec_campaigns").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(`Erro ao atualizar a campanha: ${error.message}`);
+}

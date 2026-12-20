@@ -1,0 +1,1 @@
+﻿import fs from'node:fs';let c=JSON.parse(fs.readFileSync('tmp/section4-visual-integration/previews/final/content.capture.json','utf8'));console.log(c.visualContext.fontDefinitions.filter(k=>/outfit/i.test(k)).map(k=>JSON.parse(k)));

@@ -1,0 +1,33 @@
+{
+  "product": "Library components seed (comparison table and feature sections)",
+  "locale": "nl-NL",
+  "operations": [],
+  "components": {
+    "comparison-table": {
+      "fields": {
+        "f1": "Waarom kiezen voor Veloma™?",
+        "f2": "Ontdek hoe Veloma zich onderscheidt van gewone vloeibare zeep.",
+        "f3": "Andere merken",
+        "f4": "Compact zeepblok, geen fles nodig",
+        "f5": "Werkt tegen schimmels en bacteriën",
+        "f6": "Natuurlijke ingrediënten",
+        "f7": "Zacht voor de huid",
+        "f8": "Lang houdbaar",
+        "f9": "",
+        "f10": "",
+        "f11": ""
+      },
+      "images": []
+    }
+  },
+  "lessons": [
+    {
+      "page": "content",
+      "text": "comparison-table is our comparison design: f1 title, f2 subtitle, f3 the alternative's name (e.g. 'Cheap hammer', 'Andere merken'), f4–f11 the feature rows in order. A competitor comparison (a desktop table and/or mobile cards with one feature label per row and a tick/cross per column) maps here. Bind only the feature labels to f4…; drop the tick/cross/warning marks, column headers that repeat the product name and per-row notes, each with a reason; rows without content get []. The table's heading and subtitle sections may be included in the same operation for f1/f2."
+    },
+    {
+      "page": "content",
+      "text": "feature-1..4 are image-and-text sections: f2 is the title, the following fields are 1–4 paragraphs, then the caption under the button and the button text (and its sub-line); f1 is a small trust line above the title; i1 is the main image. Use one for a competitor section made of a title, text and a button (for example 'Know it works… Get yours now', a money-back guarantee block, the closing call to action). Leave [] for every slot the competitor has nothing for: the template's sample urgency/stock lines must never show."
+    }
+  ]
+}

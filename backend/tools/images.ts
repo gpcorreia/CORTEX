@@ -12,6 +12,7 @@ import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import { normalizedWebp } from "./normalizeImage.mjs";
+import { stripImageMetadata } from "./imageMetadata.js";
 
 const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -40,7 +41,10 @@ export async function convertImageToWebp(
   if (path.extname(destination).toLowerCase() !== ".webp")
     throw Error("O destino tem de ser WebP.");
   const output = await webpBytes(await readFile(source), reference);
-  await writeFile(destination, output, { flag: "wx" });
+  // No EXIF/XMP/C2PA in what we publish. An EXIF orientation is the only
+  // metadata that changes how the image displays, so it is kept when present.
+  const oriented = ((await sharp(output).metadata()).orientation ?? 1) > 1;
+  await writeFile(destination, oriented ? output : stripImageMetadata(output), { flag: "wx" });
 }
 
 /** Import only actual image-tool outputs; the model never needs to run a converter. */
@@ -109,6 +113,7 @@ async function saveUnique(directory: string, name: string, bytes: Buffer) {
 /** Convert this project's working images after download; archives and backups are immutable. */
 export async function convertProjectImagesToWebp(
   project: string,
+  sources?: string[],
 ): Promise<WebpReport> {
   const root = await realpath(project),
     report: WebpReport = { converted: [], failures: [] };
@@ -135,6 +140,7 @@ export async function convertProjectImagesToWebp(
       }
       if (
         !entry.isFile() ||
+        (sources !== undefined && !sources.includes(relative(file))) ||
         entry.name.startsWith("selected-") ||
         !rasterExtensions.has(path.extname(entry.name).toLowerCase())
       )

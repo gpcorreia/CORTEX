@@ -1,0 +1,2150 @@
+{
+  "schemaVersion": 1,
+  "scope": "archived-html-and-editor-exports",
+  "pages": [
+    {
+      "page": "advertorial",
+      "publicUrl": "https://www.louvidian.com/Template/advertorial",
+      "archiveSha256Verified": "b8d8e461319545d2f3fcbaba1ec6b47115f85b32008f1d23c4e6edf5ab667088",
+      "archiveSectionIds": [
+        "160736",
+        "778015",
+        "286686",
+        "855529",
+        "249532"
+      ],
+      "sectionIdsPresentInArchive": {
+        "160736": true,
+        "778015": true,
+        "286686": true,
+        "855529": true,
+        "249532": true
+      },
+      "archiveActions": [
+        "#0",
+        "#next-step"
+      ],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 96,
+      "archiveScriptCount": 8,
+      "archiveImageCount": 25,
+      "archiveLazyImageCount": 25,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://img.funnelish.com/113091/0/1795823973-health-blog-nl-be-r2.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 2,
+          "source": "https://img.funnelish.com/60629/791044/1752072098-facebook-logo-facebook-logo-transparent-facebook-icon-transparent-free-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "30px"
+        },
+        {
+          "order": 3,
+          "source": "https://img.funnelish.com/63861/708291/1738224758-NuVasix%E2%84%A2%20%288%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 4,
+          "source": "https://img.funnelish.com/60629/791044/1752072098-facebook-logo-facebook-logo-transparent-facebook-icon-transparent-free-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "30px"
+        },
+        {
+          "order": 5,
+          "source": "https://assets.checkoutchamp.com/cd215c70-8b68-11ef-a798-810e74705ae7/1729072653432_1689522054_1.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 6,
+          "source": "https://img.funnelish.com/8062/100075/1686661287-Jennifer-Howland-1080-X-1080-Headshot.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 7,
+          "source": "https://img.funnelish.com/9071/71200/1679327911-2.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 8,
+          "source": "https://img.funnelish.com/9071/79238/1681631454-4.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 9,
+          "source": "https://img.funnelish.com/9071/79238/1681631456-5.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 10,
+          "source": "https://img.funnelish.com/8062/91345/1684846010-719-7191300_circle-headshot-png-download-transparent-png.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 11,
+          "source": "https://cdn.shopify.com/s/files/1/0278/7976/8129/files/16.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 12,
+          "source": "https://img.funnelish.com/9071/79238/1681631777-8.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 13,
+          "source": "https://img.funnelish.com/8924/133641/1694164653-1651090264941.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 14,
+          "source": "https://assets.checkoutchamp.com/cd215c70-8b68-11ef-a798-810e74705ae7/1732790550836_1700053583_katy.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 15,
+          "source": "https://assets.checkoutchamp.com/cd215c70-8b68-11ef-a798-810e74705ae7/1732790640592_1700053691_2a.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 16,
+          "source": "https://assets.checkoutchamp.com/cd215c70-8b68-11ef-a798-810e74705ae7/1732790762927_1700053799_3a.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 17,
+          "source": "https://assets.checkoutchamp.com/cd215c70-8b68-11ef-a798-810e74705ae7/1732790662950_1700053737_1a.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 18,
+          "source": "https://cdn.shopify.com/s/files/1/0278/7976/8129/files/21.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 19,
+          "source": "https://img.funnelish.com/59454/616499/1731095211-images.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 20,
+          "source": "https://img.funnelish.com/60629/791044/1752072613-1731216980-Add%20a%20little%20bit%20of%20body%20text.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "25px"
+        },
+        {
+          "order": 21,
+          "source": "https://img.funnelish.com/60629/791044/1752072613-1731216980-Add%20a%20little%20bit%20of%20body%20text.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "25px"
+        },
+        {
+          "order": 22,
+          "source": "https://img.funnelish.com/60629/791044/1752072613-1731216980-Add%20a%20little%20bit%20of%20body%20text.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "25px"
+        },
+        {
+          "order": 23,
+          "source": "https://img.funnelish.com/60629/791044/1752072613-1731216980-Add%20a%20little%20bit%20of%20body%20text.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "25px"
+        },
+        {
+          "order": 24,
+          "source": "https://img.funnelish.com/60629/791044/1752072613-1731216980-Add%20a%20little%20bit%20of%20body%20text.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "25px"
+        },
+        {
+          "order": 25,
+          "source": "https://img.funnelish.com/82460/1167011/1782215855-image-l@3x.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "200px",
+          "height": "200px"
+        }
+      ],
+      "editorExports": {
+        "navbar.json": {
+          "rootId": 778015,
+          "rootType": "section",
+          "rootParent": null,
+          "nodeCount": 7,
+          "repeatedIds": [],
+          "nodes": [
+            {
+              "id": 778015,
+              "parent": null,
+              "type": "section",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 827166,
+              "parent": 778015,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 755223,
+              "parent": 827166,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 259380,
+              "parent": 827166,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 938194,
+              "parent": 259380,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 532751,
+              "parent": 938194,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 224050,
+              "parent": 938194,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            }
+          ]
+        },
+        "body.json": {
+          "rootId": 855529,
+          "rootType": "section",
+          "rootParent": null,
+          "nodeCount": 73,
+          "repeatedIds": [],
+          "nodes": [
+            {
+              "id": 855529,
+              "parent": null,
+              "type": "section",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 643515,
+              "parent": 855529,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 193934,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 984208,
+              "parent": 643515,
+              "type": "formElement",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 406296,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 279401,
+              "parent": 406296,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 992330,
+              "parent": 406296,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 917892,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 248088,
+              "parent": 917892,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 174362,
+              "parent": 917892,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 357309,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 66633,
+              "parent": 357309,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 379092,
+              "parent": 357309,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 269407,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 735314,
+              "parent": 269407,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 788594,
+              "parent": 269407,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 569830,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 150243,
+              "parent": 569830,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 399794,
+              "parent": 569830,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 930821,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 528078,
+              "parent": 930821,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 933922,
+              "parent": 930821,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 841475,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 99514,
+              "parent": 841475,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 844515,
+              "parent": 841475,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 342285,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 381174,
+              "parent": 342285,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 923969,
+              "parent": 342285,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 276140,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 117328,
+              "parent": 276140,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 404015,
+              "parent": 276140,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 535951,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 181987,
+              "parent": 535951,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 491322,
+              "parent": 535951,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 300753,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 63362,
+              "parent": 300753,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 543149,
+              "parent": 300753,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 454621,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 859334,
+              "parent": 454621,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 748492,
+              "parent": 454621,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 595436,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 548668,
+              "parent": 595436,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 3831,
+              "parent": 595436,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 696141,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 321793,
+              "parent": 696141,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 525001,
+              "parent": 696141,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 377021,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 813140,
+              "parent": 377021,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 415434,
+              "parent": 377021,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 985485,
+              "parent": 643515,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 688493,
+              "parent": 985485,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 935258,
+              "parent": 688493,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 446657,
+              "parent": 688493,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 848779,
+              "parent": 688493,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 487249,
+              "parent": 848779,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 46522,
+              "parent": 848779,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 962281,
+              "parent": 688493,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 254289,
+              "parent": 962281,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 536952,
+              "parent": 962281,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 56335,
+              "parent": 688493,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 622903,
+              "parent": 56335,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 271292,
+              "parent": 56335,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 502807,
+              "parent": 688493,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 258127,
+              "parent": 502807,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 766675,
+              "parent": 502807,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 559058,
+              "parent": 688493,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 730989,
+              "parent": 559058,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 518662,
+              "parent": 559058,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 655614,
+              "parent": 688493,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 566401,
+              "parent": 688493,
+              "type": "buttonV2",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 979069,
+              "parent": 855529,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 648843,
+              "parent": 979069,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 668277,
+              "parent": 979069,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "page": "sales-page",
+      "publicUrl": "https://www.louvidian.com/Template/SalesPage",
+      "archiveSha256Verified": "fa435b82db118e53b9163df1590273aa6013011d6e778f9446ca5594990f831c",
+      "archiveSectionIds": [
+        "901485",
+        "610469",
+        "160736",
+        "337018",
+        "550417",
+        "94352",
+        "158235"
+      ],
+      "sectionIdsPresentInArchive": {
+        "901485": true,
+        "610469": true,
+        "160736": true,
+        "337018": true,
+        "550417": true,
+        "94352": true,
+        "158235": true
+      },
+      "archiveActions": [
+        "#next-step"
+      ],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 157,
+      "archiveScriptCount": 11,
+      "archiveImageCount": 33,
+      "archiveLazyImageCount": 32,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://www.facebook.com/tr?id=1685092449010703&ev=PageView&noscript=1",
+          "lazy": false,
+          "inlineImage": false,
+          "width": "1",
+          "height": "1"
+        },
+        {
+          "order": 2,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "160px",
+          "height": "auto"
+        },
+        {
+          "order": 3,
+          "source": "https://img.funnelish.com/82460/1167011/1782217597-1.png?auto=compress,format&optimize=medium&fit=clip&w=100%&h=auto",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 4,
+          "source": "https://img.funnelish.com/82460/1167011/1782217597-1.png?auto=compress,format&fit=clip&w=60&h=60",
+          "lazy": true,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 5,
+          "source": "https://img.funnelish.com/82460/1167011/1782217635-MAIN%20IMAGE.png?auto=compress,format&fit=clip&w=60&h=60",
+          "lazy": true,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 6,
+          "source": "https://img.funnelish.com/82460/1167011/1782217595-2.png?auto=compress,format&fit=clip&w=60&h=60",
+          "lazy": true,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 7,
+          "source": "https://img.funnelish.com/24638/544542/1725506688-1708123173-Screenshot%202024-02-16%20at%2010.39.17%E2%80%AFPM.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "95px",
+          "height": "20px"
+        },
+        {
+          "order": 8,
+          "source": "https://img.funnelish.com/10101/169449/1700521250-offer%20%281%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "20px",
+          "height": "auto"
+        },
+        {
+          "order": 9,
+          "source": "https://img.funnelish.com/82460/0/1782343004-SE%20VenRo%20%2816%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "35px",
+          "height": "auto"
+        },
+        {
+          "order": 10,
+          "source": "https://img.funnelish.com/82460/0/1782343004-SE%20VenRo%20%2816%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "35px",
+          "height": "auto"
+        },
+        {
+          "order": 11,
+          "source": "https://img.funnelish.com/82460/0/1782343004-SE%20VenRo%20%2816%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "35px",
+          "height": "auto"
+        },
+        {
+          "order": 12,
+          "source": "https://img.funnelish.com/82460/0/1782343004-SE%20VenRo%20%2816%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "35px",
+          "height": "auto"
+        },
+        {
+          "order": 13,
+          "source": "https://img.funnelish.com/82460/0/1782343004-SE%20VenRo%20%2816%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "35px",
+          "height": "auto"
+        },
+        {
+          "order": 14,
+          "source": "https://img.funnelish.com/113091/0/1796731872-exec-3eb13012-cecd-4d7d-8d15-234c7c18676c.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "180px",
+          "height": "auto"
+        },
+        {
+          "order": 15,
+          "source": "https://img.funnelish.com/82460/1167011/1782347047-istockphoto-1980276924-612x612.jpg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "50px",
+          "height": "auto"
+        },
+        {
+          "order": 16,
+          "source": "https://img.funnelish.com/60629/788937/1745659279-fblike.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "16px"
+        },
+        {
+          "order": 17,
+          "source": "https://img.funnelish.com/82460/1167011/1782347215-MAIN%20IMAGE.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "571px",
+          "height": "576px"
+        },
+        {
+          "order": 18,
+          "source": "https://img.funnelish.com/82460/1167011/1782347215-MAIN%20IMAGE.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "571px",
+          "height": "576px"
+        },
+        {
+          "order": 19,
+          "source": "https://img.funnelish.com/82460/1167011/1782347215-MAIN%20IMAGE.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "571px",
+          "height": "576px"
+        },
+        {
+          "order": 20,
+          "source": "https://img.funnelish.com/82460/1167011/1782347215-MAIN%20IMAGE.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "571px",
+          "height": "576px"
+        },
+        {
+          "order": 21,
+          "source": "https://img.funnelish.com/82460/1167011/1782383637-MAIN%20IMAGE%282%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 22,
+          "source": "https://img.funnelish.com/24638/544542/1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "22px",
+          "height": "22px"
+        },
+        {
+          "order": 23,
+          "source": "https://img.funnelish.com/24638/544542/1725580556-1653346254-trustpilot%20%281%29.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "23px"
+        },
+        {
+          "order": 24,
+          "source": "https://img.funnelish.com/24638/544542/1725580565-1700235281-DE%20Banners%20%287%29.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "15px"
+        },
+        {
+          "order": 25,
+          "source": "https://img.funnelish.com/82460/1167011/1782383637-MAIN%20IMAGE%282%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 26,
+          "source": "https://img.funnelish.com/24638/544542/1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "22px",
+          "height": "22px"
+        },
+        {
+          "order": 27,
+          "source": "https://img.funnelish.com/24638/544542/1725580556-1653346254-trustpilot%20%281%29.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "23px"
+        },
+        {
+          "order": 28,
+          "source": "https://img.funnelish.com/24638/544542/1725580565-1700235281-DE%20Banners%20%287%29.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "15px"
+        },
+        {
+          "order": 29,
+          "source": "https://img.funnelish.com/82460/1167011/1782383637-MAIN%20IMAGE%282%29.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 30,
+          "source": "https://img.funnelish.com/24638/544542/1725580540-1703439758-Flag_of_Belgium_Flat_Round-2048x2048.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "22px",
+          "height": "22px"
+        },
+        {
+          "order": 31,
+          "source": "https://img.funnelish.com/24638/544542/1725580556-1653346254-trustpilot%20%281%29.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "23px"
+        },
+        {
+          "order": 32,
+          "source": "https://img.funnelish.com/24638/544542/1725580565-1700235281-DE%20Banners%20%287%29.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "15px"
+        },
+        {
+          "order": 33,
+          "source": "https://img.funnelish.com/82460/1167011/1782347215-MAIN%20IMAGE.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "571px",
+          "height": "576px"
+        }
+      ],
+      "editorExports": {
+        "navbar.json": {
+          "rootId": 511471,
+          "rootType": "row",
+          "rootParent": 610469,
+          "nodeCount": 2,
+          "repeatedIds": [],
+          "nodes": [
+            {
+              "id": 511471,
+              "parent": 610469,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 465136,
+              "parent": 511471,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            }
+          ]
+        },
+        "body.json": {
+          "rootId": 443474,
+          "rootType": "row",
+          "rootParent": 337018,
+          "nodeCount": 104,
+          "repeatedIds": [],
+          "nodes": [
+            {
+              "id": 443474,
+              "parent": 337018,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 765615,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 670628,
+              "parent": 765615,
+              "type": "imageSlider",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 513258,
+              "parent": 765615,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 615352,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 913731,
+              "parent": 615352,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 209485,
+              "parent": 615352,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 736441,
+              "parent": 615352,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 844062,
+              "parent": 513258,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 292809,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 379310,
+              "parent": 292809,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 144539,
+              "parent": 292809,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 528996,
+              "parent": 144539,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 180310,
+              "parent": 144539,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 517079,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 279434,
+              "parent": 517079,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 152930,
+              "parent": 517079,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 82034,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 79989,
+              "parent": 82034,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 560908,
+              "parent": 82034,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 508821,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 241305,
+              "parent": 508821,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 629057,
+              "parent": 508821,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 821643,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 834753,
+              "parent": 821643,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 762443,
+              "parent": 821643,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 364371,
+              "parent": 513258,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 612426,
+              "parent": 364371,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 65973,
+              "parent": 364371,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 918676,
+              "parent": 513258,
+              "type": "custom",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 434501,
+              "parent": 513258,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 216904,
+              "parent": 513258,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 201627,
+              "parent": 513258,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 657017,
+              "parent": 765615,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 949421,
+              "parent": 657017,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 550081,
+              "parent": 657017,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 696841,
+              "parent": 550081,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 600319,
+              "parent": 696841,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 394984,
+              "parent": 550081,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 338016,
+              "parent": 394984,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 543354,
+              "parent": 394984,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 285310,
+              "parent": 543354,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 38397,
+              "parent": 543354,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 684542,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 178100,
+              "parent": 684542,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 223593,
+              "parent": 684542,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 184469,
+              "parent": 223593,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 720440,
+              "parent": 223593,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 986493,
+              "parent": 223593,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 516147,
+              "parent": 223593,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 194387,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 251421,
+              "parent": 194387,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 377621,
+              "parent": 194387,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 942639,
+              "parent": 377621,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 775014,
+              "parent": 377621,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 685510,
+              "parent": 377621,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 368524,
+              "parent": 377621,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 120683,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 943133,
+              "parent": 120683,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 904234,
+              "parent": 120683,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 233286,
+              "parent": 904234,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 147659,
+              "parent": 904234,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 118859,
+              "parent": 904234,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 475145,
+              "parent": 904234,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 662416,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 987828,
+              "parent": 662416,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 250033,
+              "parent": 662416,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 656274,
+              "parent": 250033,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 291248,
+              "parent": 250033,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 949230,
+              "parent": 250033,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 615226,
+              "parent": 250033,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 224139,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 179880,
+              "parent": 224139,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 40271,
+              "parent": 179880,
+              "type": "headline",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 819570,
+              "parent": 179880,
+              "type": "headline",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 184175,
+              "parent": 224139,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 248924,
+              "parent": 184175,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 3314,
+              "parent": 248924,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 483718,
+              "parent": 248924,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 762852,
+              "parent": 483718,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 819164,
+              "parent": 483718,
+              "type": "headline",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 484507,
+              "parent": 483718,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 746984,
+              "parent": 248924,
+              "type": "paragraph",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 463837,
+              "parent": 184175,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 555138,
+              "parent": 463837,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 783657,
+              "parent": 463837,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 905595,
+              "parent": 783657,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 492781,
+              "parent": 783657,
+              "type": "headline",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 237936,
+              "parent": 783657,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 846429,
+              "parent": 463837,
+              "type": "paragraph",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 819013,
+              "parent": 184175,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 276162,
+              "parent": 819013,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 340245,
+              "parent": 819013,
+              "type": "container",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 851834,
+              "parent": 340245,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 624215,
+              "parent": 340245,
+              "type": "headline",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 969172,
+              "parent": 340245,
+              "type": "image",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 762542,
+              "parent": 819013,
+              "type": "paragraph",
+              "presentInArchivedMarkup": false
+            },
+            {
+              "id": 354068,
+              "parent": 443474,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 486030,
+              "parent": 354068,
+              "type": "image",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 633183,
+              "parent": 354068,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 34051,
+              "parent": 633183,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 475121,
+              "parent": 633183,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 182906,
+              "parent": 633183,
+              "type": "button",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 367866,
+              "parent": 633183,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            }
+          ]
+        },
+        "FAQs_FOOTER.json": {
+          "rootId": 892764,
+          "rootType": "row",
+          "rootParent": 94352,
+          "nodeCount": 26,
+          "repeatedIds": [],
+          "nodes": [
+            {
+              "id": 892764,
+              "parent": 94352,
+              "type": "row",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 56884,
+              "parent": 892764,
+              "type": "headline",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 717221,
+              "parent": 892764,
+              "type": "spacer",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 130750,
+              "parent": 892764,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 143589,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 800751,
+              "parent": 143589,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 974824,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 368311,
+              "parent": 974824,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 417469,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 170980,
+              "parent": 417469,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 135435,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 754614,
+              "parent": 135435,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 369608,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 422284,
+              "parent": 369608,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 25460,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 754565,
+              "parent": 25460,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 752300,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 376886,
+              "parent": 752300,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 471585,
+              "parent": 130750,
+              "type": "faq",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 173758,
+              "parent": 471585,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 215454,
+              "parent": 892764,
+              "type": "spacer",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 106691,
+              "parent": 892764,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 195569,
+              "parent": 106691,
+              "type": "container",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 684735,
+              "parent": 195569,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 39340,
+              "parent": 195569,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            },
+            {
+              "id": 893442,
+              "parent": 106691,
+              "type": "paragraph",
+              "presentInArchivedMarkup": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "page": "checkout",
+      "publicUrl": "https://www.louvidian.com/Template/Checkout-1796731171238778",
+      "archiveSha256Verified": "4dd26fcdf5e36f17d34545be483d9e85ac1a2236c2d97890bbc1a0de1d7dadc6",
+      "archiveSectionIds": [
+        "422078",
+        "3473",
+        "263588"
+      ],
+      "sectionIdsPresentInArchive": {
+        "422078": true,
+        "3473": true,
+        "263588": true
+      },
+      "archiveActions": [
+        "#submit-step",
+        "#next-step"
+      ],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 74,
+      "archiveScriptCount": 9,
+      "archiveImageCount": 19,
+      "archiveLazyImageCount": 16,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "52px"
+        },
+        {
+          "order": 2,
+          "source": "https://img.funnelish.com/82460/0/1782390918-1678193741-4.8rating2-removebg-preview.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "156px",
+          "height": "32px"
+        },
+        {
+          "order": 3,
+          "source": "https://randomuser.me/api/portraits/men/32.jpg",
+          "lazy": false,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 4,
+          "source": "https://randomuser.me/api/portraits/women/44.jpg",
+          "lazy": false,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 5,
+          "source": "https://randomuser.me/api/portraits/men/46.jpg",
+          "lazy": false,
+          "inlineImage": false,
+          "width": null,
+          "height": null
+        },
+        {
+          "order": 6,
+          "source": "https://img.funnelish.com/55438/549703/1726237803-1675728653-select.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "24px",
+          "height": "17px"
+        },
+        {
+          "order": 7,
+          "source": "https://img.funnelish.com/55438/549703/1726237900-1653085442-svgviewer-output%20%2824%29.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "24px",
+          "height": "17px"
+        },
+        {
+          "order": 8,
+          "source": "https://img.funnelish.com/55438/549703/1726237978-1675728664-billing-information.svg",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "24px",
+          "height": "17px"
+        },
+        {
+          "order": 9,
+          "source": "https://img.funnelish.com/82460/0/1782398511-hf_20260625_143751_e6a95279-2eeb-4f16-b54a-90a735209dda-removebg-preview.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 10,
+          "source": "https://img.funnelish.com/default/default-image.svg?auto=webp&clip=bounds&width=345&height=313",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "345px",
+          "height": "313px"
+        },
+        {
+          "order": 11,
+          "source": "https://img.funnelish.com/113091/0/1796726118-1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "37px",
+          "height": "24px"
+        },
+        {
+          "order": 12,
+          "source": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 13,
+          "source": "https://img.funnelish.com/default/default-image.svg?auto=webp&clip=bounds&width=345&height=313",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "345px",
+          "height": "313px"
+        },
+        {
+          "order": 14,
+          "source": "https://img.funnelish.com/113091/0/1796726118-1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "37px",
+          "height": "24px"
+        },
+        {
+          "order": 15,
+          "source": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 16,
+          "source": "https://img.funnelish.com/default/default-image.svg?auto=webp&clip=bounds&width=345&height=313",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "345px",
+          "height": "313px"
+        },
+        {
+          "order": 17,
+          "source": "https://img.funnelish.com/113091/0/1796726118-1725580533-1703439710-circle-flag-of-netherlands-free-png.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "37px",
+          "height": "24px"
+        },
+        {
+          "order": 18,
+          "source": "https://img.funnelish.com/113091/0/1796396856-trustpilot.webp",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "auto"
+        },
+        {
+          "order": 19,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "100%",
+          "height": "80px"
+        }
+      ],
+      "editorExports": {}
+    },
+    {
+      "page": "upsell-thank-you",
+      "publicUrl": "https://www.louvidian.com/Template/upsell-thankyou-1796731171293857",
+      "archiveSha256Verified": "405ea00a6fbaf1fc1f61187b1446ed8299f9279f0673162cc22e7a59f393dccb",
+      "archiveSectionIds": [
+        "188278"
+      ],
+      "sectionIdsPresentInArchive": {
+        "188278": true
+      },
+      "archiveActions": [
+        "#next-step"
+      ],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 14,
+      "archiveScriptCount": 8,
+      "archiveImageCount": 1,
+      "archiveLazyImageCount": 1,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "200px",
+          "height": "auto"
+        }
+      ],
+      "editorExports": {}
+    },
+    {
+      "page": "upsell-purchase",
+      "publicUrl": "https://www.louvidian.com/Template/Upsell-Checkout-1-1796731171272969",
+      "archiveSha256Verified": "89f59969f7178f055354af4a311306719bb6beed50acd2f5389e8fabd8b9cf00",
+      "archiveSectionIds": [
+        "383733"
+      ],
+      "sectionIdsPresentInArchive": {
+        "383733": true
+      },
+      "archiveActions": [
+        "#yes-link-4615146",
+        "#no-link"
+      ],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 14,
+      "archiveScriptCount": 8,
+      "archiveImageCount": 1,
+      "archiveLazyImageCount": 1,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "120px",
+          "height": "auto"
+        }
+      ],
+      "editorExports": {}
+    },
+    {
+      "page": "thank-you",
+      "publicUrl": "https://www.louvidian.com/Template/thank-you-page1-1782411752924892-1796731171286737",
+      "archiveSha256Verified": "4d5a5e1c20691cce71cd928485d08cbfdf1c53ee610f7b725b69c4e4e7d81c1d",
+      "archiveSectionIds": [
+        "237053"
+      ],
+      "sectionIdsPresentInArchive": {
+        "237053": true
+      },
+      "archiveActions": [],
+      "archiveStylesheets": [
+        "https://www.louvidian.com/core.min.css"
+      ],
+      "archiveInlineStyleCount": 14,
+      "archiveScriptCount": 8,
+      "archiveImageCount": 3,
+      "archiveLazyImageCount": 2,
+      "archiveImages": [
+        {
+          "order": 1,
+          "source": "https://img.funnelish.com/82460/1167011/1782346120-underpin-pan-european-data-space-for-holistic-asset-management-in-critical-manufacturing-industries-3.png",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "120px",
+          "height": "auto"
+        },
+        {
+          "order": 2,
+          "source": "https://img.funnelish.com/6019/29489/1656928766-Green-Check-Mark-PNG-Image.png?auto=compress,format&fit=scale&w=100%&h=auto?auto=compress,format&fit=scale&w=178&h=171?auto=compress,format&fit=scale&w=73&h=73?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64?auto=compress,format&fit=scale&w=66&h=64",
+          "lazy": false,
+          "inlineImage": false,
+          "width": "53",
+          "height": "51.393939393939405"
+        },
+        {
+          "order": 3,
+          "source": "https://img.funnelish.com/6019/29489/1656929831-giphy.gif",
+          "lazy": true,
+          "inlineImage": false,
+          "width": "350px",
+          "height": "auto"
+        }
+      ],
+      "editorExports": {}
+    }
+  ]
+}

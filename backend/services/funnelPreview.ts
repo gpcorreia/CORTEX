@@ -5,7 +5,7 @@ import type { TextBlock } from "./funnelCapture.js";
 
 function blockElement(document: Document, block: TextBlock) {
   return document.querySelector(
-    `[${block.kind === "html" ? "data-funnel-block" : "data-funnel-" + block.attribute}="${block.id}"]`,
+    block.textNode!==undefined?`[data-funnel-text~="${block.id}"]`:`[${block.kind === "html" ? "data-funnel-block" : "data-funnel-" + block.attribute}="${block.id}"]`,
   );
 }
 
@@ -13,9 +13,15 @@ export function applyBlock(
   document: Document,
   block: TextBlock,
   translated: string,
+  elementOverride?: Element,
 ) {
-  const element = blockElement(document, block);
+  const element = elementOverride ?? blockElement(document, block);
   if (!element) throw Error("Bloco de texto em falta: " + block.id);
+  if(block.textNode!==undefined){
+    if(/<[^>]+>/.test(translated))throw Error('HTML inesperado num nó de texto.');
+    const node=element.childNodes[Number(element.getAttribute('data-funnel-text-'+block.id)??block.textNode)];if(!node||node.nodeType!==3)throw Error('Nó de texto em falta: '+block.id);
+    node.nodeValue=parseHTML('<html><body>'+translated+'</body></html>').document.body.textContent;return;
+  }
   if (block.kind === "attribute") {
     element.setAttribute(block.attribute!, translated);
     return;
@@ -49,6 +55,7 @@ export function applyBlock(
 }
 
 export function validateBlock(block: TextBlock, translated: string) {
+  if(block.textNode!==undefined){if(/<[^>]+>/.test(translated))throw Error('HTML inesperado num nó de texto.');return;}
   if (block.kind === "attribute") {
     if (/<[^>]+>/.test(translated))
       throw Error("HTML inesperado num atributo.");

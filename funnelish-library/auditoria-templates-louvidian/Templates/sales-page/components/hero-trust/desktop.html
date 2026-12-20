@@ -1,0 +1,284 @@
+<div data-library-component="hero-trust" class="element-wrapper" data-eid="744586"><div class="custom" is-popup="false" has-link="false"><style>.el-744586  { display:inherit;margin:10px 5px 0px 5px;text-align:left; }@media only screen and (min-width: 768px) and (max-width: 1023.98px) { .el-744586  { display:inherit; } }@media only screen and (min-width: 0px) and (max-width: 767.98px) { .el-744586  { display:inherit; } }</style><div class="custom-inner el-744586"><style>
+
+/* ========================================
+   01. CONFIGURATION
+======================================== */
+
+.tp-review {
+    --background: #FAF7EB;
+    --border-color: #D8D5CC;
+    --star-color: #00B67A;
+    --text-color: #252525;
+    --text-size: 13px;
+    --border-radius: 10px;
+
+    width: 100%;
+    container-type: inline-size;
+    background: var(--background);
+    border: 1px dashed #E5E0D5;
+    border-radius: var(--border-radius);
+    overflow: hidden;
+    color: var(--text-color);
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.tp-review * {
+    box-sizing: border-box;
+}
+
+
+/* ========================================
+   02. HEADER
+======================================== */
+
+.tp-review .tp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 18px 10px 12px;
+    border-bottom: 1px solid var(--border-color);
+    white-space: nowrap;
+}
+
+.tp-review .tp-customer {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.tp-review .tp-flag {
+    width: 30px;
+    height: 20px;
+    flex-shrink: 0;
+    background: linear-gradient(
+        to bottom,
+        #AE1C28 33.33%,
+        #FFFFFF 33.33%,
+        #FFFFFF 66.66%,
+        #21468B 66.66%
+    );
+}
+
+.tp-review .tp-name {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.tp-review .tp-posted {
+    font-size: 9px;
+    color: #888888;
+    white-space: nowrap;
+}
+
+
+/* ========================================
+   03. TRUSTPILOT LOGO
+======================================== */
+
+.tp-review .tp-logo {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: #191919;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.tp-review .tp-logo svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    fill: var(--star-color);
+}
+
+
+/* ========================================
+   04. STARS
+======================================== */
+
+.tp-review .tp-stars {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.tp-review .tp-stars span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    background: var(--star-color);
+    color: #FFFFFF;
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    line-height: 1;
+}
+
+
+/* ========================================
+   05. REVIEW TEXT
+======================================== */
+
+.tp-review .tp-text {
+    padding: 10px;
+    margin: 0 !important;
+    font-size: var(--text-size);
+    font-weight: 400;
+    line-height: 1.45;
+}
+
+
+/* ========================================
+   06. FOOTER
+======================================== */
+
+.tp-review .tp-footer {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    border-top: 1px solid var(--border-color);
+}
+
+.tp-review .tp-score {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 68%;
+    padding: 10px;
+    min-height: 38px;
+    white-space: nowrap;
+    font-size: 10px;
+}
+
+.tp-review .tp-score .tp-stars span {
+    width: 16px;
+    height: 16px;
+    font-size: 13px;
+}
+
+.tp-review .tp-count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    gap: 3px;
+    padding: 10px 6px;
+    border-left: 1px solid var(--border-color);
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+
+/* ========================================
+   07. RESPONSIVE CONTAINER
+======================================== */
+
+@container (max-width: 380px) {
+
+    .tp-review .tp-header {
+        gap: 5px;
+        padding: 16px 9px 10px;
+    }
+
+    .tp-review .tp-flag {
+        width: 26px;
+        height: 18px;
+    }
+
+    .tp-review .tp-name {
+        font-size: 10px;
+    }
+
+    .tp-review .tp-posted {
+        font-size: 8px;
+    }
+
+    .tp-review .tp-logo {
+        font-size: 12px;
+    }
+
+    .tp-review .tp-logo svg {
+        width: 17px;
+        height: 17px;
+    }
+
+    .tp-review .tp-header .tp-stars {
+        gap: 1px;
+    }
+
+    .tp-review .tp-header .tp-stars span {
+        width: 12px;
+        height: 12px;
+        font-size: 10px;
+    }
+
+    .tp-review .tp-text {
+        font-size: 12px;
+        line-height: 1.45;
+    }
+
+    .tp-review .tp-score {
+        padding: 10px 9px;
+        font-size: 9px;
+    }
+
+    .tp-review .tp-count {
+        font-size: 9px;
+    }
+}
+
+@container (max-width: 310px) {
+
+    .tp-review .tp-header {
+        gap: 3px;
+        padding-inline: 6px;
+    }
+
+    .tp-review .tp-flag {
+        width: 22px;
+        height: 15px;
+    }
+
+    .tp-review .tp-logo {
+        font-size: 10px;
+    }
+
+    .tp-review .tp-header .tp-stars span {
+        width: 10px;
+        height: 10px;
+        font-size: 9px;
+    }
+
+    .tp-review .tp-score .tp-stars span {
+        width: 13px;
+        height: 13px;
+        font-size: 11px;
+    }
+}
+
+</style><div class="tp-review"><div class="tp-header"><div class="tp-customer"><span class="tp-flag"></span><span data-component-field="name" class="tp-name">{{name}}</span></div><span class="tp-posted">Geplaatst op:</span><div class="tp-logo"><svg viewBox="0 0 24 24">
+                <path d="M12 0.8L14.9 9.2H23.8L16.6 14.5L19.4 23L12 17.7L4.6 23L7.4 14.5L0.2 9.2H9.1Z" />
+            </svg><span>Trustpilot</span></div><div class="tp-stars"><span>★</span>
+<span>★</span>
+<span>★</span>
+<span>★</span>
+<span>★</span></div></div><p data-component-field="review" class="tp-text">{{review}}</p><div class="tp-footer"><div class="tp-score"><div class="tp-stars"><span>★</span>
+<span>★</span>
+<span>★</span>
+<span>★</span>
+<span>★</span></div><span>Uitstekend <strong data-component-field="rating">{{rating}}</strong></span></div><div class="tp-count"><strong data-component-field="count">{{count}}</strong>
+<span>Reviews</span></div></div></div></div></div></div>

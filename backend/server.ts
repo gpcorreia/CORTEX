@@ -1,7 +1,11 @@
 ﻿import { createApp } from "./app.js";
 import { config } from "./config.js";
+import { enableWorkflowAutomation } from "./services/workflowAutomation.js";
 let isShuttingDown = false;
 
+
+// Parameters → download → generator selection → names; edits → translation (no retries).
+enableWorkflowAutomation();
 
 const server = createApp().listen(config.port, config.host, () => {
   console.log(`Ecomm: http://${config.host}:${config.port}`);

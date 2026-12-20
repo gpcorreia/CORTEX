@@ -138,7 +138,8 @@ function header() {
         ? "Campanhas"
         : "Despesas";
   const createActions = page === "campaigns"
-    ? `${button("import-orders", "Importar orders Shopify", "header-action-secondary")}${button("new-product", "+ Novo Produto", "header-action-secondary")}${button("new-campaign", "+ Nova Campanha", "accent")}`
+    // Products and campaigns are created by the workflow (parameters, Brand & Media, Ads); only the orders import stays here.
+    ? `${button("import-orders", "Importar orders Shopify", "header-action-secondary")}`
     : page === "expenses"
       ? button("new-expense", "+ Nova Despesa", "accent")
       : page === "goals"

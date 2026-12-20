@@ -1,0 +1,200 @@
+<style>
+  #christmas-banner {
+    --brand-color: #0f2a5c;
+    --text-color: #FFFFFF;
+    --accent-color: #FFD27B;
+
+    width: 100%;
+    padding: 8px 14px;
+    background: var(--brand-color);
+    color: var(--text-color);
+    font-family: inherit;
+    box-sizing: border-box;
+  }
+
+  #christmas-banner * {
+    box-sizing: border-box;
+  }
+
+  #christmas-banner .cb-inner {
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+  }
+
+  #christmas-banner .cb-message {
+    text-align: center;
+  }
+
+  #christmas-banner .cb-title {
+    color: var(--accent-color);
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  #christmas-banner .cb-title span {
+    margin-right: 4px;
+  }
+
+  #christmas-banner .cb-subtitle {
+    margin-top: 3px;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #E4EDF7;
+  }
+
+  #christmas-banner .cb-countdown {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  #christmas-banner .cb-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+
+  #christmas-banner .cb-unit span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 35px;
+    height: 35px;
+    padding: 0 5px;
+
+    border-radius: 3px;
+    background: #FFFFFF;
+    color: var(--brand-color);
+
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #christmas-banner .cb-unit small {
+    color: #FFFFFF;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  @media (max-width: 480px) {
+
+    #christmas-banner {
+      padding: 11px 12px;
+    }
+
+    #christmas-banner .cb-inner {
+      gap: 12px;
+    }
+
+    #christmas-banner .cb-title {
+      font-size: 12px;
+      white-space: normal;
+    }
+
+    #christmas-banner .cb-subtitle {
+      margin-top: 4px;
+      font-size: 10px;
+    }
+
+    #christmas-banner .cb-countdown {
+      gap: 6px;
+    }
+
+    #christmas-banner .cb-unit {
+      gap: 4px;
+    }
+
+    #christmas-banner .cb-unit span {
+      min-width: 34px;
+      height: 36px;
+      font-size: 15px;
+    }
+  }
+
+  @media (max-width: 360px) {
+
+    #christmas-banner .cb-inner {
+      gap: 8px;
+    }
+
+    #christmas-banner .cb-title {
+      font-size: 11px;
+    }
+
+    #christmas-banner .cb-unit span {
+      min-width: 30px;
+      height: 32px;
+    }
+  }
+</style><div id="christmas-banner"><div class="cb-inner"><div class="cb-message"><div class="cb-title"><span aria-hidden="true">✦</span>
+EXCLUSIEVE KERSTAANBIEDING</div><div class="cb-subtitle">Dagelijkse aanbieding</div></div><div class="cb-countdown" aria-label="Resterende tijd van de dag"><div class="cb-unit"><span id="christmas-hours">22</span>
+<small>UUR</small></div><div class="cb-unit"><span id="christmas-minutes">10</span>
+<small>MIN</small></div><div class="cb-unit"><span id="christmas-seconds">12</span>
+<small>SEC</small></div></div></div></div><script>
+(function () {
+
+  const banner = document.getElementById("christmas-banner");
+
+  if (!banner) return;
+
+  const hoursElement =
+    banner.querySelector("#christmas-hours");
+
+  const minutesElement =
+    banner.querySelector("#christmas-minutes");
+
+  const secondsElement =
+    banner.querySelector("#christmas-seconds");
+
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Amsterdam",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  });
+
+  function updateCountdown() {
+
+    const time = {};
+
+    formatter.formatToParts(new Date()).forEach(part => {
+      if (part.type !== "literal") {
+        time[part.type] = Number(part.value);
+      }
+    });
+
+    const remaining = Math.max(
+      0,
+      86399 -
+      (time.hour * 3600 + time.minute * 60 + time.second)
+    );
+
+    hoursElement.textContent =
+      String(Math.floor(remaining / 3600)).padStart(2, "0");
+
+    minutesElement.textContent =
+      String(Math.floor((remaining % 3600) / 60)).padStart(2, "0");
+
+    secondsElement.textContent =
+      String(remaining % 60).padStart(2, "0");
+  }
+
+  updateCountdown();
+  setInterval(updateCountdown, 1000);
+
+})();
+</script>

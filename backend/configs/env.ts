@@ -26,6 +26,8 @@ export const env = {
   get adsAccountTimeZone() { return setting("ADS_ACCOUNT_TIMEZONE") || "Europe/Amsterdam"; },
   get adsModelCacheVersion() { return setting("ADS_MODEL_CACHE_VERSION") || "configured-codex-v1"; },
   get productResearchApiKey() { return setting("PRODUCT_RESEARCH_API_KEY"); },
+  /** Where "Terminar e arquivar" moves a product folder (Mac: the mounted SMB share). */
+  get cortexArchiveDir() { return setting("CORTEX_ARCHIVE_DIR"); },
   get supabaseUrl() {
     return setting("SUPABASE_URL");
   },

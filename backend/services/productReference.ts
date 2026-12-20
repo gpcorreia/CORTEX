@@ -17,7 +17,20 @@ export async function prepareProductReference(
   } else {
     if (!inputs.sameProduct) throw Error("Falta a fotografia do produto.");
     const approved = selection.map((asset) => ({ role: "selected", original: asset.source, animated: asset.animated }));
+    // Download roles are coarse (badges and logos are also tagged "product"), so the
+    // human selection comes first, ranked by a plain backdrop: packshots on a uniform
+    // background are a safer master reference than lifestyle scenes or ad creatives.
+    const ranked: typeof approved = [];
+    for (const asset of approved) {
+      if (asset.animated) continue;
+      const full = path.resolve(project, asset.original);
+      if (!full.startsWith(path.resolve(project) + path.sep)) continue;
+      try { ranked.push({ ...asset, score: await plainBackdropScore(await readFile(full)) } as any); }
+      catch { /* unreadable or animated: ignored, the ordered fallback below still applies */ }
+    }
+    ranked.sort((a: any, b: any) => b.score - a.score);
     const candidates = [
+      ...ranked,
       ...assets.filter((asset) => asset.role === "product"),
       ...approved.filter((asset) => asset.original.startsWith("content/")),
       ...assets.filter((asset) => asset.original.startsWith("content/")),
@@ -47,6 +60,20 @@ export async function prepareProductReference(
   const reference = `brand/reference-r${revision}.webp`;
   await writeFile(path.join(project, reference), await sharp(bytes).webp({ lossless: true }).toBuffer(), { flag: "wx" });
   return reference;
+}
+
+/** Share of border pixels close to the border's median colour (0–1), weighted by size. */
+export async function plainBackdropScore(bytes: Buffer) {
+  const info = await sharp(bytes).metadata();
+  if ((info.pages ?? 1) !== 1 || !info.width || !info.height) return -1;
+  const size = 64;
+  const { data } = await sharp(bytes).flatten({ background: "#ffffff" }).resize(size, size, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const border: number[][] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++)
+    if (x < 3 || y < 3 || x >= size - 3 || y >= size - 3) { const i = (y * size + x) * 3; border.push([data[i], data[i + 1], data[i + 2]]); }
+  const median = [0, 1, 2].map((c) => border.map((p) => p[c]).sort((a, b) => a - b)[border.length >> 1]);
+  const plain = border.filter((p) => p.every((v, c) => Math.abs(v - median[c]) < 18)).length / border.length;
+  return plain * Math.min(1, Math.min(info.width, info.height) / 400);
 }
 
 export function productEditPolicy(inputs: Inputs) {

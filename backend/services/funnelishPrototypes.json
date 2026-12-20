@@ -1,0 +1,1193 @@
+{
+ "section": {
+  "type": "section",
+  "id": 0,
+  "children": [],
+  "selected": false,
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {},
+      "style": {
+       "responsive": {},
+       "mobile": {},
+       "tablet": {},
+       "desktop": {
+        "width": "full"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "row": {
+  "id": 0,
+  "type": "row",
+  "labelTitle": "My Row",
+  "labelColor": "#449CF4",
+  "parent": 0,
+  "selected": false,
+  "children": [],
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": "",
+       "title": "My Row"
+      },
+      "style": {
+       "responsive": {
+        "font": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "cols": "five",
+        "shadows": [],
+        "backgroundImage": "",
+        "backgroundColor": "",
+        "padding": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0,
+         "undefined": 0
+        },
+        "margin": {
+         "top": 15,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "font": {
+         "fontFamily": "",
+         "fontSize": 14,
+         "color": "#303030",
+         "fontStyling": {
+          "bold": false,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "initial"
+        },
+        "border": {
+         "width": 0,
+         "color": "transparent",
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "analytics": 0,
+          "topRight": 0,
+          "bottomRight": 0,
+          "bottomLeft": 0
+         }
+        },
+        "visible": true
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "image": {
+  "id": 0,
+  "type": "image",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": ""
+      },
+      "interaction": {},
+      "style": {
+       "responsive": {
+        "align": true,
+        "maxWidth": true
+       },
+       "mobile": {},
+       "tablet": {},
+       "desktop": {
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "align": "center",
+        "margin": {
+         "top": 0,
+         "right": 100,
+         "bottom": 0,
+         "left": 20
+        },
+        "image": "",
+        "previewProductImage": false,
+        "alt": "",
+        "fitImage": "scale-down",
+        "size": {
+         "width": null,
+         "height": null
+        },
+        "lazyload": {
+         "booleanValue": true
+        },
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "container": {
+  "id": 0,
+  "type": "container",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "children": [],
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": "",
+       "title": ""
+      },
+      "style": {
+       "responsive": {
+        "align": true,
+        "font": true,
+        "orientation": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "padding": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "orientation": "row",
+        "align": "start",
+        "font": {
+         "fontFamily": "",
+         "fontSize": 18,
+         "color": null,
+         "fontStyling": {
+          "bold": false,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "center"
+        },
+        "backgroundColor": "",
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": [],
+        "textShadows": [],
+        "children": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "paragraph": {
+  "id": 0,
+  "type": "paragraph",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": ""
+      },
+      "style": {
+       "responsive": {
+        "font": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "padding": {
+         "top": 10,
+         "left": 0,
+         "right": 10,
+         "bottom": 10
+        },
+        "textShadows": {
+         "angle": 0,
+         "distance": 0,
+         "blur": 0,
+         "spread": 0,
+         "color": "transparent",
+         "type": ""
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "backgroundColor": null,
+        "font": {
+         "fontFamily": "Outfit",
+         "fontSize": 18,
+         "color": null,
+         "fontStyling": {
+          "bold": false,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "left"
+        },
+        "lineHeight": {
+         "append": "x",
+         "placeholder": "normal",
+         "number": 1,
+         "min": 0
+        },
+        "letterSpacing": {
+         "append": "px",
+         "placeholder": "normal",
+         "number": null
+        },
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "buttonV2": {
+  "id": 0,
+  "type": "buttonV2",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": "",
+       "title": ""
+      },
+      "interaction": {
+       "onClick": [
+        {
+         "url": "",
+         "target": "_blank",
+         "action": "next-step"
+        }
+       ]
+      },
+      "style": {
+       "responsive": {
+        "align": true,
+        "font": true,
+        "maxWidth": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "padding": {
+         "top": 15,
+         "left": 10,
+         "right": 10,
+         "bottom": 15
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "align": "center",
+        "margin": {
+         "top": 10,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "font": {
+         "fontFamily": "Outfit",
+         "fontSize": 19,
+         "color": null,
+         "fontStyling": {},
+         "textAlign": "center"
+        },
+        "backgroundColor": "#353535",
+        "lineHeight": {
+         "append": "x",
+         "placeholder": "normal",
+         "number": 1,
+         "min": 0
+        },
+        "letterSpacing": {
+         "append": "px",
+         "placeholder": "normal",
+         "number": null
+        },
+        "maxWidth": {
+         "append": "px",
+         "placeholder": "none",
+         "number": null
+        },
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": [
+         {
+          "angle": 63,
+          "distance": 1,
+          "blur": 5,
+          "spread": 1,
+          "color": "#00000021",
+          "type": ""
+         }
+        ],
+        "textShadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "button": {
+  "id": 0,
+  "type": "button",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": "",
+       "title": ""
+      },
+      "interaction": {
+       "onClick": [
+        {
+         "url": "",
+         "target": "_blank",
+         "action": "next-step"
+        }
+       ]
+      },
+      "style": {
+       "responsive": {
+        "align": true,
+        "font": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "padding": {
+         "top": 13,
+         "left": 60,
+         "right": 60,
+         "bottom": 13
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "bottom",
+         "distance": 0,
+         "after": "300"
+        },
+        "align": "center",
+        "margin": {
+         "top": 12,
+         "left": 0,
+         "right": 0,
+         "bottom": 12
+        },
+        "content": "",
+        "subHeadline": "",
+        "font": {
+         "fontFamily": "Poppins",
+         "fontSize": 18,
+         "color": "#2C2C2C",
+         "fontStyling": {
+          "bold": true,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "center"
+        },
+        "font2": {
+         "fontFamily": "",
+         "fontSize": 14,
+         "color": "#F6F9FE",
+         "fontStyling": {
+          "bold": false,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "center"
+        },
+        "lineSpacing": {
+         "number": 10,
+         "append": "px"
+        },
+        "backgroundColor": "#FFFFFF",
+        "border": {
+         "width": null,
+         "color": null,
+         "style": null,
+         "sides": null,
+         "radius": null
+        },
+        "shadows": [
+         {
+          "angle": 36,
+          "distance": 1,
+          "blur": 5,
+          "spread": 1,
+          "color": "#00000014",
+          "type": ""
+         }
+        ],
+        "textShadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "imageSlider": {
+  "id": 0,
+  "type": "imageSlider",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": {
+   "slides": []
+  },
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": ""
+      },
+      "style": {
+       "responsive": {
+        "margin": true,
+        "size": true
+       },
+       "mobile": {},
+       "tablet": {},
+       "desktop": {
+        "backgroundColor": null,
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": [],
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 0,
+         "left": 5,
+         "right": 5,
+         "bottom": 0
+        },
+        "previewProductImage": false,
+        "fitImage": "scale-down",
+        "size": {
+         "width": null,
+         "height": null
+        },
+        "thumbSize": {
+         "width": 60,
+         "height": 60
+        },
+        "imageBorder": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": 15,
+          "topRight": 15,
+          "bottomRight": 15,
+          "bottomLeft": 15
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "headline": {
+  "id": 0,
+  "type": "headline",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": ""
+      },
+      "style": {
+       "responsive": {
+        "font": true
+       },
+       "mobile": {
+        "font": {
+         "fontSize": 26
+        }
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "padding": {
+         "top": 5,
+         "left": 5,
+         "right": 5,
+         "bottom": 5
+        },
+        "textShadows": {
+         "angle": 0,
+         "distance": 0,
+         "blur": 0,
+         "spread": 0,
+         "color": "transparent",
+         "type": ""
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 10,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "backgroundColor": null,
+        "font": {
+         "fontFamily": "Poppins",
+         "fontSize": "28",
+         "color": "#141414",
+         "fontStyling": {
+          "bold": false,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "left"
+        },
+        "lineHeight": {
+         "append": "x",
+         "placeholder": "normal",
+         "number": 1.2,
+         "min": 0
+        },
+        "letterSpacing": {
+         "append": "px",
+         "placeholder": "normal",
+         "number": null
+        },
+        "border": {
+         "width": null,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "shadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "custom": {
+  "id": 0,
+  "type": "custom",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "style": {
+       "responsive": {
+        "visible": true
+       },
+       "desktop": {
+        "visible": true,
+        "textAlign": "left",
+        "margin": {
+         "top": 10,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "html": "",
+        "textInfo": {
+         "text": "Click the button above to use your own custom HTML code, make sure it's correct and meets the HTML5 standard requirements."
+        }
+       },
+       "tablet": {
+        "visible": true
+       },
+       "mobile": {
+        "visible": true
+       },
+       "visibility": null
+      },
+      "data": {
+       "cssId": ""
+      },
+      "interaction": {},
+      "name": ""
+     }
+    }
+   }
+  },
+  "content": "",
+  "selected": false
+ },
+ "spacer": {
+  "id": 0,
+  "type": "spacer",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": ""
+      },
+      "style": {
+       "responsive": {},
+       "mobile": {},
+       "tablet": {},
+       "desktop": {
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 5,
+         "left": 20,
+         "right": 20,
+         "bottom": 0
+        },
+        "widthNumber": {
+         "number": 2
+        },
+        "color": "#7E7E7E",
+        "style": "solid",
+        "padding": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "shadows": []
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "faq": {
+  "id": 0,
+  "type": "faq",
+  "parent": 0,
+  "labelTitle": "My Block",
+  "labelColor": "#449CF4",
+  "content": "",
+  "selected": false,
+  "children": [
+   {
+    "id": 0,
+    "type": "paragraph",
+    "parent": 0,
+    "labelTitle": "My Block",
+    "labelColor": "#449CF4",
+    "content": "",
+    "selected": false,
+    "cssClasses": [],
+    "parent_states": {
+     "default": {
+      "states": {
+       "default": {
+        "data": {
+         "cssId": ""
+        },
+        "style": {
+         "responsive": {
+          "font": true
+         },
+         "mobile": {
+          "font": {}
+         },
+         "tablet": {
+          "font": {}
+         },
+         "desktop": {
+          "padding": {
+           "top": 0,
+           "left": 0,
+           "right": 0,
+           "bottom": 0,
+           "undefined": 0
+          },
+          "textShadows": {
+           "angle": 0,
+           "distance": 0,
+           "blur": 0,
+           "spread": 0,
+           "color": "transparent",
+           "type": ""
+          },
+          "sticky": {
+           "enabled": false,
+           "position": "top",
+           "distance": 0
+          },
+          "margin": {
+           "top": 0,
+           "left": 10,
+           "right": 10,
+           "bottom": 0
+          },
+          "backgroundColor": null,
+          "font": {
+           "fontFamily": "",
+           "fontSize": "16",
+           "color": null,
+           "fontStyling": {
+            "bold": false,
+            "italic": false,
+            "line-through": false,
+            "underline": false
+           },
+           "textAlign": "left"
+          },
+          "lineHeight": {
+           "append": "x",
+           "placeholder": "normal",
+           "number": 1.3,
+           "min": 0
+          },
+          "letterSpacing": {
+           "append": "px",
+           "placeholder": "normal",
+           "number": null
+          },
+          "border": {
+           "width": null,
+           "color": null,
+           "style": "solid",
+           "sides": {
+            "top": true,
+            "left": true,
+            "right": true,
+            "bottom": true
+           },
+           "radius": {
+            "topLeft": null,
+            "topRight": null,
+            "bottomRight": null,
+            "bottomLeft": null
+           }
+          },
+          "shadows": []
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ],
+  "cssClasses": [],
+  "parent_states": {
+   "default": {
+    "states": {
+     "default": {
+      "data": {
+       "cssId": "",
+       "title": ""
+      },
+      "style": {
+       "responsive": {
+        "align": true,
+        "font": true
+       },
+       "mobile": {
+        "font": {}
+       },
+       "tablet": {
+        "font": {}
+       },
+       "desktop": {
+        "headerPadding": {
+         "top": 10,
+         "left": 20,
+         "right": 20,
+         "bottom": 10
+        },
+        "padding": {
+         "top": 20,
+         "left": 10,
+         "right": 10,
+         "bottom": 20
+        },
+        "sticky": {
+         "enabled": false,
+         "position": "top",
+         "distance": 0
+        },
+        "margin": {
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "bottom": 0
+        },
+        "align": "start",
+        "isActive": {
+         "booleanValue": true
+        },
+        "title": "",
+        "font": {
+         "fontFamily": "Poppins",
+         "fontSize": 18,
+         "color": "#000000",
+         "fontStyling": {
+          "bold": true,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": "left"
+        },
+        "backgroundColor": "#00000000",
+        "headerBackgroundColor": "#00000000",
+        "headerBorder": {
+         "width": 0,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "border": {
+         "width": 0,
+         "color": null,
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": null,
+          "topRight": null,
+          "bottomRight": null,
+          "bottomLeft": null
+         }
+        },
+        "headerShadows": [],
+        "shadows": [],
+        "textShadows": []
+       }
+      }
+     },
+     "hover": {
+      "style": {
+       "responsive": {
+        "align": true,
+        "font": true
+       },
+       "desktop": {
+        "font": {
+         "fontFamily": "",
+         "fontSize": 18,
+         "color": null,
+         "fontStyling": {
+          "bold": true,
+          "italic": false,
+          "line-through": false,
+          "underline": false
+         },
+         "textAlign": null
+        },
+        "headerBackgroundColor": "#edf4ff",
+        "headerBorder": {
+         "width": 0,
+         "color": "#00000000",
+         "style": "solid",
+         "sides": {
+          "top": true,
+          "left": true,
+          "right": true,
+          "bottom": true
+         },
+         "radius": {
+          "topLeft": 0,
+          "topRight": 0,
+          "bottomRight": 0,
+          "bottomLeft": 0
+         }
+        },
+        "backgroundColor": ""
+       },
+       "tablet": {},
+       "mobile": {}
+      }
+     },
+     "active": {
+      "style": {
+       "headerBorder": {
+        "width": 0,
+        "color": "#00000000",
+        "style": "solid",
+        "sides": {
+         "top": true,
+         "left": true,
+         "right": true,
+         "bottom": true
+        },
+        "radius": {
+         "topLeft": 0,
+         "topRight": 0,
+         "bottomRight": 0,
+         "bottomLeft": 0
+        }
+       },
+       "headerBackgroundColor": "#CB8F7E1C",
+       "font": {
+        "fontFamily": "",
+        "fontSize": 18,
+        "color": null,
+        "fontStyling": {
+         "bold": true,
+         "italic": false,
+         "line-through": false,
+         "underline": false
+        },
+        "textAlign": null
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

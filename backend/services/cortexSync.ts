@@ -1,0 +1,149 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { atomicWrite } from "./atomicWrite.js";
+import { readInputs } from "./inputs.js";
+import { jobPaths, type JobPaths } from "./mediaJobs.js";
+
+/**
+ * The workflow is where products and campaigns are born in Cortex (user, 2026-12-20):
+ * saving the parameters creates the product (ec_products) with what is known then
+ * (Shopify id, unit cost, default shipping, status, product photo); choosing the brand in
+ * Brand & Media renames it (no ™, no market); the Ads session, once the funnel exists and the
+ * Meta file is generated, creates the campaign (ec_campaigns, active, "NL - Brand", funnel URL,
+ * start date, daily budget). Each step only creates once and updates afterwards.
+ * Workflows saved before this keep working without a product row. Failures never stop the
+ * workflow: they are kept in data/cortex/<id>.json and the next save tries again.
+ */
+
+export interface CortexRepository {
+  insertProduct(fields: ProductRow & { name: string }): Promise<string>;
+  updateProduct(id: string, fields: ProductRow): Promise<void>;
+  uploadImage(objectPath: string, bytes: Buffer, contentType: string): Promise<string>;
+  insertCampaign(fields: CampaignRow & { productId: string }): Promise<string>;
+  updateCampaign(id: string, fields: CampaignRow): Promise<void>;
+}
+export interface ProductRow {
+  name?: string;
+  shopify_product_id?: string | null;
+  unit_cost_eur?: number;
+  default_shipping_eur?: number;
+  status?: "active" | "inactive" | "archived";
+  image_url?: string | null;
+}
+export interface CampaignRow {
+  name: string;
+  funnel_url: string;
+  started_on: string;
+  daily_budget_eur: number;
+  status: "active";
+}
+export interface CortexLink {
+  productId: string | null;
+  productName: string | null;
+  /** Hash of the image already uploaded (the photo or the master). */
+  image: string | null;
+  campaigns: Record<string, { id: string; name: string; updatedAt: string }>;
+  error: string | null;
+  updatedAt: string;
+}
+
+const linkFile = (id: string, paths: JobPaths) => path.join(paths.root, "data", "cortex", id + ".json");
+export async function readCortexLink(id: string, paths: JobPaths = jobPaths): Promise<CortexLink | null> {
+  return readFile(linkFile(id, paths), "utf8").then((t) => JSON.parse(t), () => null);
+}
+async function saveLink(id: string, paths: JobPaths, link: CortexLink) {
+  link.updatedAt = new Date().toISOString();
+  await mkdir(path.dirname(linkFile(id, paths)), { recursive: true });
+  await atomicWrite(linkFile(id, paths), JSON.stringify(link, null, 2) + "\n");
+}
+const emptyLink = (): CortexLink => ({ productId: null, productName: null, image: null, campaigns: {}, error: null, updatedAt: "" });
+
+/** "Signalora™" → "Signalora": Cortex keeps the plain name, without symbol or market. */
+export const plainProductName = (name: string) => name.replace(/[™®©]/g, "").replace(/\s+/g, " ").trim();
+
+async function brandFile(id: string, paths: JobPaths): Promise<{ brandName?: string; master?: string } | null> {
+  return readFile(path.join(paths.root, "data", "branding", id + ".json"), "utf8").then((t) => JSON.parse(t), () => null);
+}
+
+/** The product photo of the parameters (data URL), else the brand master once it exists. */
+async function productImage(id: string, paths: JobPaths, photo: string | null, projectPath?: string) {
+  const data = photo?.match(/^data:(image\/(png|jpe?g|webp));base64,(.+)$/);
+  if (data) return { bytes: Buffer.from(data[3], "base64"), contentType: data[1], ext: data[2].replace("jpeg", "jpg") };
+  const master = (await brandFile(id, paths))?.master;
+  if (!master || !projectPath) return null;
+  const bytes = await readFile(path.join(projectPath, master)).catch(() => null);
+  if (!bytes) return null;
+  const ext = path.extname(master).slice(1).toLowerCase() || "png";
+  return { bytes, contentType: ext === "webp" ? "image/webp" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png", ext };
+}
+
+/** Create or update the workflow's product from the parameters (and the brand, when chosen).
+ *  Only new workflows get a row: `create` is set when the parameters are saved before any
+ *  download; later steps only update a workflow that already has its link. */
+export async function syncCortexProduct(id: string, repo: CortexRepository, paths: JobPaths = jobPaths, opts: { create?: boolean } = {}) {
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
+  if (!record) return null;
+  const known = await readCortexLink(id, paths);
+  if (!known && !opts.create) return null;
+  const link = known ?? emptyLink();
+  try {
+    const brand = await brandFile(id, paths);
+    const name = plainProductName(brand?.brandName || record.productName || "") || "Produto sem nome";
+    const p = record.inputs.product;
+    const fields: ProductRow = {
+      name,
+      shopify_product_id: p?.shopifyProductId ?? null,
+      unit_cost_eur: p?.unitCostEur ?? 0,
+      default_shipping_eur: p?.defaultShippingEur ?? 0,
+      status: p?.status ?? "active",
+    };
+    const image = await productImage(id, paths, record.inputs.productImage, record.projectPath);
+    const imageHash = image ? createHash("sha256").update(image.bytes).digest("hex").slice(0, 16) : null;
+    if (!link.productId) link.productId = await repo.insertProduct({ ...fields, name });
+    if (image && imageHash !== link.image) {
+      fields.image_url = await repo.uploadImage(`products/${link.productId}-${imageHash}.${image.ext}`, image.bytes, image.contentType);
+      link.image = imageHash;
+    }
+    await repo.updateProduct(link.productId, fields);
+    link.productName = name;
+    link.error = null;
+  } catch (error) {
+    link.error = "Produto no Cortex: " + (error as Error).message;
+    console.warn(link.error);
+  }
+  await saveLink(id, paths, link);
+  return link;
+}
+
+export interface CampaignInput {
+  /** Market code shown first in the name ("NL"). */
+  market: string;
+  funnelUrl: string;
+  startDate: string;
+  dailyBudget: number;
+}
+
+/** Create (or update) the market's campaign; needs the product row (created with the parameters). */
+export async function syncCortexCampaign(id: string, input: CampaignInput, repo: CortexRepository, paths: JobPaths = jobPaths) {
+  let link = await readCortexLink(id, paths);
+  if (!link) return null; // workflow from before this feature: no product, no campaign
+  // A row that failed before, or a name not taken yet: bring the product up to date first.
+  if (!link.productId || link.error) link = await syncCortexProduct(id, repo, paths);
+  if (!link?.productId) return link;
+  try {
+    const name = `${input.market.toUpperCase()} - ${link.productName}`;
+    const fields: CampaignRow = { name, funnel_url: input.funnelUrl, started_on: input.startDate, daily_budget_eur: input.dailyBudget, status: "active" };
+    const known = link.campaigns[input.market];
+    if (known) await repo.updateCampaign(known.id, fields);
+    else link.campaigns[input.market] = { id: await repo.insertCampaign({ ...fields, productId: link.productId }), name, updatedAt: "" };
+    link.campaigns[input.market].name = name;
+    link.campaigns[input.market].updatedAt = new Date().toISOString();
+    link.error = null;
+  } catch (error) {
+    link.error = "Campanha no Cortex: " + (error as Error).message;
+    console.warn(link.error);
+  }
+  await saveLink(id, paths, link);
+  return link;
+}

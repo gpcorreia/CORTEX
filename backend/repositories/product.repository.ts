@@ -1,5 +1,27 @@
 import { supabase } from "../configs/supabase.js";
 import type { CandidateInput, CandidatePayload } from "../services/productResearchCandidates.js";
+import { downloadImage, PRODUCT_RESEARCH_BUCKET, type ImageStore } from "../services/productResearchImages.js";
+
+let bucketReady: Promise<void> | undefined;
+function ensureImageBucket() {
+  bucketReady ??= (async () => {
+    const found = await supabase.storage.getBucket(PRODUCT_RESEARCH_BUCKET);
+    if (found.data) return;
+    const created = await supabase.storage.createBucket(PRODUCT_RESEARCH_BUCKET, { public: true });
+    if (created.error && !/exist/i.test(created.error.message)) throw new Error(`Erro ao criar o armazenamento de imagens: ${created.error.message}`);
+  })().catch((error) => { bucketReady = undefined; throw error; });
+  return bucketReady;
+}
+
+export const productResearchImageStore: ImageStore = {
+  fetchImage: downloadImage,
+  async upload(path, bytes, contentType) {
+    await ensureImageBucket();
+    const { error } = await supabase.storage.from(PRODUCT_RESEARCH_BUCKET).upload(path, bytes, { contentType, upsert: true, cacheControl: "31536000" });
+    if (error) throw new Error(`Erro ao guardar a imagem: ${error.message}`);
+    return supabase.storage.from(PRODUCT_RESEARCH_BUCKET).getPublicUrl(path).data.publicUrl;
+  },
+};
 
 type Product = {
   id: string;
@@ -167,20 +189,31 @@ export async function ingestProductResearchCandidates(payload: CandidatePayload,
     return { runId: payload.runId, receivedCount: payload.products.length, createdCount: previous.data?.length ?? 0, skippedCount: 0, created: previous.data ?? [], skipped: [] };
   }
   const normalized = payload.products.map(item => normalizeUrlForDb(item.competitorUrl));
-  const duplicateRows = normalized.length ? await supabase.from("product_research").select("normalized_competitor_url").in("normalized_competitor_url", normalized) : { data: [], error: null };
+  const duplicateRows = normalized.length ? await supabase.from("product_research").select("id,normalized_competitor_url,image_url").in("normalized_competitor_url", normalized) : { data: [], error: null };
   if (duplicateRows.error) throw new Error(`Erro ao verificar duplicados: ${duplicateRows.error.message}`);
   const duplicateSet = new Set((duplicateRows.data ?? []).map(row => row.normalized_competitor_url));
   const skipped = payload.products.filter((_, index) => duplicateSet.has(normalized[index])).map(item => ({ url: item.competitorUrl, reason: "duplicate_competitor_url" }));
-  const rows = payload.products.filter((_, index) => !duplicateSet.has(normalized[index])).map((item: CandidateInput, index) => ({
+  // A repeated product is not created again, but if it was saved without an
+  // image and now comes with one, only its image is filled in.
+  let imagesFilledCount = 0;
+  for (const [index, item] of payload.products.entries()) {
+    if (!item.imageUrl || !duplicateSet.has(normalized[index])) continue;
+    const missing = (duplicateRows.data ?? []).filter(row => row.normalized_competitor_url === normalized[index] && !row.image_url).map(row => row.id);
+    if (!missing.length) continue;
+    const updated = await supabase.from("product_research").update({ image_url: item.imageUrl }).in("id", missing).is("image_url", null).select("id");
+    if (updated.error) throw new Error(`Erro ao preencher a imagem: ${updated.error.message}`);
+    imagesFilledCount += updated.data?.length ?? 0;
+  }
+  const rows = payload.products.map((item: CandidateInput, index) => ({ item, index })).filter(({ index }) => !duplicateSet.has(normalized[index])).map(({ item, index }) => ({
     run_id: payload.runId, payload_hash: hash, researched_at: payload.researchedAt, ad_started_on: item.adStartedOn ? `${item.adStartedOn}T00:00:00.000Z` : null, origin: "agent", status: "pending_review", name: item.name, brand: item.brand, category: item.category,
     product_name: item.name, canonical_product_url: item.competitorUrl, landing_page_url: item.salesPageUrl ?? item.competitorUrl, ad_url: item.metaAdsLibraryUrl ?? item.competitorUrl, ad_active: true, creative_format: "unknown", competitor_url: item.competitorUrl, normalized_competitor_url: normalized[index], advertorial_url: item.advertorialUrl, sales_page_url: item.salesPageUrl, meta_ads_library_url: item.metaAdsLibraryUrl, image_url: item.imageUrl, market: item.market, language: item.language,
     price_amount: item.price?.amount ?? null, price_currency: item.price?.currency ?? null, ad_id: item.reach?.adId ?? "unknown", reach_value: item.reach?.value ?? null, reach_source_url: item.reach?.sourceUrl ?? null, reach_observed_at: item.reach?.observedAt ?? null, reach_period_start: item.reach?.periodStart ?? null, reach_period_end: item.reach?.periodEnd ?? null, reach_scope: item.reach?.scope ?? null, reach_ad_id: item.reach?.adId ?? null,
     summary: item.summary, selection_reason: item.selectionReason, angles: item.angles, evidence: item.evidence,
   }));
-  if (!rows.length) return { runId: payload.runId, receivedCount: payload.products.length, createdCount: 0, skippedCount: skipped.length, created: [], skipped };
+  if (!rows.length) return { runId: payload.runId, receivedCount: payload.products.length, createdCount: 0, skippedCount: skipped.length, imagesFilledCount, created: [], skipped };
   const inserted = await supabase.from("product_research").insert(rows).select("id,name,competitor_url");
   if (inserted.error) throw new Error(`Erro ao guardar candidatos: ${inserted.error.message}`);
-  return { runId: payload.runId, receivedCount: payload.products.length, createdCount: inserted.data?.length ?? 0, skippedCount: skipped.length, created: inserted.data ?? [], skipped };
+  return { runId: payload.runId, receivedCount: payload.products.length, createdCount: inserted.data?.length ?? 0, skippedCount: skipped.length, imagesFilledCount, created: inserted.data ?? [], skipped };
 }
 
 export async function getProductResearchCandidates(sort: "recent" | "reach_asc" | "reach_desc" = "recent", date?: string) {
@@ -207,3 +240,20 @@ function normalizeUrlForDb(value: string) {
   return parsed.href;
 }
     
+
+/** Fields the workflow keeps in step with its parameters and brand (ec_products). */
+export type WorkflowProductFields = Partial<Pick<Product, "name" | "unit_cost_eur" | "default_shipping_eur" | "image_url">> & { shopify_product_id?: string | null; status?: "active" | "inactive" | "archived" };
+
+/** Insert a product for a workflow into the active store; returns its id. */
+export async function insertWorkflowProduct(fields: WorkflowProductFields & { name: string }): Promise<string> {
+  const { data: store, error: storeError } = await supabase.from("ec_stores").select("id").eq("status", "active").limit(1).maybeSingle();
+  if (storeError || !store) throw new Error(`Erro ao obter a loja ativa: ${storeError?.message ?? "nenhuma loja ativa encontrada"}`);
+  const { data, error } = await supabase.from("ec_products").insert({ ...fields, store_id: store.id }).select("id").single();
+  if (error || !data) throw new Error(`Erro ao criar o produto: ${error?.message ?? "resposta vazia"}`);
+  return data.id as string;
+}
+
+export async function updateWorkflowProduct(id: string, fields: WorkflowProductFields): Promise<void> {
+  const { error } = await supabase.from("ec_products").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(`Erro ao atualizar o produto: ${error.message}`);
+}

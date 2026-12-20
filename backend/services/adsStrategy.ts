@@ -23,6 +23,9 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
   const fail = (message: string): never => {
     throw new Error(`Creative Strategy, linha ${index + 1}: ${message}`);
   };
+  const skipBlankLines = () => {
+    while (index < lines.length && !lines[index].trim()) index++;
+  };
   while (index < lines.length) {
     if (!lines[index].trim()) {
       index++;
@@ -38,25 +41,31 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
       seen.add(id);
     }
     index++;
+    skipBlankLines();
     const ctaLine = /^CTA:\s*(.*?)\s*$/.exec(lines[index] ?? "");
     if (!ctaLine || !Object.hasOwn(adsCtas, ctaLine[1]))
       fail("CTA em falta ou não suportado. Usa Learn More ou Shop Now.");
     const cta = ctaLine![1] as AdsCta;
     index++;
+    skipBlankLines();
     const headlineLine = /^H:\s*(.*?)\s*$/.exec(lines[index] ?? "");
-    if (!headlineLine?.[1]) fail("Headline H em falta ou vazia.");
+    // H: may be empty like PT: (the competitor ad has no headline; Meta leaves Title blank).
+    if (!headlineLine) fail("marcador H: em falta.");
     const headline = headlineLine![1];
     index++;
-    if (!/^PT:\s*$/.test(lines[index] ?? "")) fail("marcador PT: em falta.");
+    skipBlankLines();
+    const primaryLine = /^PT:[ \t]*(.*)$/.exec(lines[index] ?? "");
+    if (!primaryLine) fail("marcador PT: em falta.");
     index++;
-    const text: string[] = [];
+    const text: string[] = primaryLine![1] ? [primaryLine![1]] : [];
     while (index < lines.length && lines[index].trim() !== "END_AD") {
       // Hashtags and numeric headings are text. A full new ad header before
       // END_AD is a structural error, not permission to truncate Primary Text.
+      let nextField = index + 1;
+      while (nextField < lines.length && !lines[nextField].trim()) nextField++;
       if (
         /^#\s+\d+(?:\s*,\s*\d+)*\s*$/.test(lines[index]) &&
-        /^CTA:/.test(lines[index + 1] ?? "") &&
-        /^H:/.test(lines[index + 2] ?? "")
+        /^CTA:/.test(lines[nextField] ?? "")
       )
         fail(`END_AD em falta antes do próximo bloco (${ids.join(", ")}).`);
       text.push(lines[index]);
@@ -64,9 +73,7 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
     }
     if (index >= lines.length)
       fail(`END_AD em falta para anúncio ${ids.join(", ")}.`);
-    const primaryText = text.join("\n");
-    if (!primaryText.trim())
-      fail(`Primary Text vazio para anúncio ${ids.join(", ")}.`);
+    const primaryText = text.some((line) => line.trim()) ? text.join("\n") : "";
     blocks.push({ ids, cta, headline, primaryText });
     index++;
   }

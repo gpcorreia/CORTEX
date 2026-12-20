@@ -1,5 +1,8 @@
 import { atomicWrite } from "./atomicWrite.js";
-import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
+import { loadTemplates } from "./templateComposition.js";
+import { plannerEnabled, ensureVisualAdaptationPlan, recordApprovedAdaptation } from "./visualPlanner.js";
+import { stampRunner, ownedByOtherLiveProcess, type RunnerLease } from "./runnerLease.js";
+import { readFile, writeFile, mkdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { codexTask, type TokenUsage } from "./codexTask.js";
@@ -7,6 +10,8 @@ import { readInputs, validateInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { discoverMedia, originalImageUrl } from "./mediaCollector.js";
 import { enqueueAiWork, isAiWorkQueued } from "./branding.js";
+import { fireHook } from "./workflowHooks.js";
+import { expiredDeadlines, translationQaNotes, type QaPage } from "./funnelQa.js";
 import {
   readPageCaptures,
   savePageCapture,
@@ -18,13 +23,13 @@ import {
   localProjectFile,
   validateBlock,
 } from "./funnelPreview.js";
-import { renderComposedPage } from "./templateComposition.js";
+import { renderComposedPage, renderFixedPage } from "./templateComposition.js";
 import type { FinalPage } from "./templateComposition.js";
 import { buildTranslationContext } from "./translationContext.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { compositionPrompt, validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
 
-export interface TranslationState {
+export interface TranslationState extends RunnerLease {
   productId: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
   fingerprint: string;
@@ -123,6 +128,7 @@ async function ensureCompositionPlans(
   paths: JobPaths,
   task: typeof codexTask,
 ) {
+  if(ctx.visualComposition)return; // The validated DOM already defines the grouping/order; no paid planner is needed.
   const directory = path.join(ctx.project, "funil", "composition");
   await mkdir(directory, { recursive: true });
   for (const competitor of [...new Set(ctx.captured.map(page => page.competitor))]) {
@@ -163,10 +169,13 @@ export async function translateAdsCopy(
   const prompt = template.replace(/\{\{([A-Z_]+)\}\}/g, (_m,k)=>values[k]??"") +
     "\nOperation context (current user requirements): " + context;
   const response = await task(prompt, cwd, path.join(root,"agents/references/site-translation.schema.json"), false);
+  await atomicWrite(path.join(cwd, `ads-translation-result-${createHash("sha256").update(prompt).digest("hex")}.json`), JSON.stringify(response.result ?? null, null, 2));
   const result: unknown = response.result;
   if (!result || typeof result!=="object") throw Error("Resposta de tradução inválida.");
   const output=result as {translations?:{id:string;text:string}[];issues?:{blocking:boolean;message:string}[]};
-  if(!Array.isArray(output.translations)||!Array.isArray(output.issues)||output.issues.some(i=>i.blocking))
+  if(Array.isArray(output.issues)&&output.issues.some(i=>i.blocking))
+    throw Error("A tradução foi bloqueada: " + output.issues.filter(i=>i.blocking).map(i=>i.message).join("; "));
+  if(!Array.isArray(output.translations)||!Array.isArray(output.issues))
     throw Error("A tradução contém problemas de aplicabilidade ou resposta incompleta.");
   const translated = new Map<string,string>();
   for(const entry of output.translations) {
@@ -182,6 +191,7 @@ const statePath = (id: string, paths: JobPaths) => {
 };
 async function save(state: TranslationState, paths: JobPaths) {
   state.updatedAt = new Date().toISOString();
+  stampRunner(state);
   const file = statePath(state.productId, paths);
   await mkdir(path.dirname(file), { recursive: true });
   const content = JSON.stringify(state, null, 2);
@@ -209,7 +219,8 @@ export async function getTranslationState(
     if (
       ["running", "queued"].includes(state.status) &&
       !starting.has(id) &&
-      !isAiWorkQueued(key(id))
+      !isAiWorkQueued(key(id)) &&
+      !ownedByOtherLiveProcess(state)
     ) {
       state.status = "failed";
       state.message =
@@ -229,7 +240,7 @@ export async function collectMissingFunnel(
 ) {
   if (starting.has(id) || isAiWorkQueued(key(id)))
     throw Error("Este workflow está ocupado.");
-  const record = await readInputs(paths.inputsDir, id),
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir),
     inputs = validateInputs(record?.inputs),
     media = await getMediaJob(id, paths);
   if (!media?.projectPath || media.status === "running")
@@ -267,20 +278,58 @@ export async function collectMissingFunnel(
   }
 }
 
-export async function translationInfo(id: string, paths = jobPaths) {
+/**
+ * Whether the translation is out of date needs the fingerprint of the composed site, and
+ * composing it costs ~1–4 s per product. The monitor list asked for it for every product
+ * every 5 s (26 products: ~38 s a list, 2026-12-20), so the fingerprint is kept in memory
+ * and recomputed only when a file it depends on changes (parameters, download, brand,
+ * translation state, profile, hero offer, captures, composition plans, templates, prompts).
+ * Code changes need a server restart, which clears it.
+ */
+const fingerprints = new Map<string, { signature: string; fingerprint: string; inputError: string }>();
+async function contextSignature(id: string, paths: JobPaths, project?: string) {
+  const data = path.dirname(paths.stateDir), templates = path.join(paths.root, "funnelish-library/auditoria-templates-louvidian/Templates");
+  const files = [
+    path.join(paths.inputsDir, id + ".json"), path.join(paths.stateDir, id + ".json"),
+    path.join(data, "branding", id + ".json"), path.join(data, "translations", id + ".json"),
+    path.join(templates, "visual-components.json"), path.join(templates, "manifest.json"),
+    path.join(paths.root, "agents/references/translation-prompt.md"), path.join(paths.root, "agents/prompts/03-translation-execution.md"),
+  ];
+  if (project)
+    for (const rel of ["run/product-profile.json", "funil/hero-offer.json", "funil/composition", "funil/copy", "funil/visual-adaptation.json", "funil/visual-adaptation.planner.json", "brand"])
+      files.push(path.join(project, rel));
+  if (project)
+    for (const c of [1, 2, 3]) for (const page of ["advertorial", "content"]) files.push(path.join(project, "funil/copy", "competitor-" + c, page, "page.json"));
+  const times = await Promise.all(files.map((file) => stat(file).then((s) => s.mtimeMs + ":" + s.size, () => "-")));
+  return times.join("|");
+}
+
+export async function translationInfo(id: string, paths = jobPaths, opts: { light?: boolean } = {}) {
   const state = await getTranslationState(id, paths),
     media = await getMediaJob(id, paths);
+  // The list only needs the state: no captures read, no site composed, no previews hashed.
+  if (opts.light) {
+    const known = fingerprints.get(id);
+    const stale = Boolean(state && known?.fingerprint && known.signature === (await contextSignature(id, paths, media?.projectPath ?? undefined)) && state.fingerprint !== known.fingerprint);
+    return { state, capturedPages: 0, textBlocks: 0, characters: 0, inputError: known?.inputError ?? "", previewsChanged: false, stale };
+  }
   const pages = media?.projectPath
     ? await readPageCaptures(media.projectPath)
     : [];
   let inputError = "",
     fingerprint = "";
-  try {
-    fingerprint = (
-      await buildTranslationContext(id, paths, state?.competitors)
-    ).fingerprint;
-  } catch (e) {
-    inputError = (e as Error).message;
+  const signature = await contextSignature(id, paths, media?.projectPath ?? undefined);
+  const memo = fingerprints.get(id);
+  if (memo && memo.signature === signature) ({ fingerprint, inputError } = memo);
+  else {
+    try {
+      fingerprint = (
+        await buildTranslationContext(id, paths, state?.competitors)
+      ).fingerprint;
+    } catch (e) {
+      inputError = (e as Error).message;
+    }
+    fingerprints.set(id, { signature, fingerprint, inputError });
   }
   let previewsChanged = false;
   if (state?.status === "completed" && media?.projectPath)
@@ -323,6 +372,12 @@ export async function startTranslation(
     let ctx = await buildTranslationContext(id, paths, competitors),
       previous = await getTranslationState(id, paths);
     await ensureCompositionPlans(id, ctx, paths, task);
+    // On by default (VISUAL_PLANNER=0 turns it off): adapt competitor sections into Library
+    // components. Never replaces an existing plan; rejected plans are kept aside.
+    if (plannerEnabled())
+      await ensureVisualAdaptationPlan(paths.root, id, ctx as any, await loadTemplates(paths.root), task, () =>
+        buildTranslationContext(id, paths, competitors),
+      );
     ctx = await buildTranslationContext(id, paths, competitors);
     const rules = await readFile(
       path.join(paths.root, "agents/references/translation-prompt.md"),
@@ -357,6 +412,13 @@ export async function startTranslation(
     );
     const blockKey = (block: TextBlock) =>
       sha(cachePrefix + block.kind + (block.role ?? "body") + block.source);
+    // Classification can improve with the new visual archive without changing
+    // the text. Reuse an existing compatible body translation in that case.
+    for(const page of ctx.pages)for(const block of page.capture.blocks){const next=blockKey(block),previousKey=sha(cachePrefix+block.kind+'body'+block.source);if(cache[next]===undefined&&cache[previousKey]!==undefined){validateBlock(block,cache[previousKey]);cache[next]=cache[previousKey];}}
+    // Local review files may contain corrections newer than the shared cache.
+    // Seed only exact source matches in the same target locale, and validate
+    // their markup before reuse. No paid request is needed for these blocks.
+    for(const page of ctx.pages)if(!page.fixed){try{const old=JSON.parse(await readFile(path.join(ctx.project,'funil/traducao',`competitor-${page.competitor}`,page.page+'.json'),'utf8'));if(old.locale===ctx.inputs.locale&&Array.isArray(old.blocks)){const bySource=new Map<string,string>(old.blocks.filter((b:any)=>typeof b.translation==='string').map((b:any)=>[b.source,b.translation]));for(const block of page.capture.blocks){const value=bySource.get(block.source);if(value!==undefined){validateBlock(block,value);cache[blockKey(block)]=value;}}}}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}
     const unique = new Map<string, TextBlock>();
     for (const p of ctx.pages)
       for (const b of p.capture.blocks) unique.set(blockKey(b), b);
@@ -382,6 +444,7 @@ export async function startTranslation(
           ? [...new Set(competitors)].sort((a, b) => a - b)
           : undefined,
     };
+    state.notes=[...new Set([...state.notes,...ctx.unmappedBrandMedia.map(s=>`Brand & Media · ${s.path}: ${s.reason}`)])];
     await save(state, paths);
     enqueueAiWork(key(id), async () => {
       try {
@@ -501,6 +564,7 @@ export async function startTranslation(
         state.message = (e as Error).message;
       } finally {
         await save(state, paths);
+        if (state.status === "failed") fireHook("translationFailed", id, paths);
       }
     });
     return state;
@@ -516,7 +580,9 @@ async function makePreviews(
   cache: Record<string, string>,
   blockKey: (block: TextBlock) => string,
 ) {
+  const qaPages: QaPage[] = [];
   for (const p of ctx.pages) {
+    Object.assign(state.assets,p.capture.localAssets??{});
     const translations = Object.fromEntries(
       p.capture.blocks.map((b) => [b.id, cache[blockKey(b)]]),
     );
@@ -577,10 +643,11 @@ async function makePreviews(
         .split(path.sep)
         .join("/");
     await mkdir(path.join(ctx.project, dir), { recursive: true });
-    await writeFile(
-      path.join(ctx.project, output),
-      p.fixed?p.capture.html:renderComposedPage(p.capture, translations, ctx.inputs.locale, media),
-    );
+    const html = p.fixed?renderFixedPage(p.capture, media):renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
+    await writeFile(path.join(ctx.project, output), html);
+    for (const d of expiredDeadlines(html))
+      state.notes.push(`⚠ Verificação do funil · ${p.page}: contador com data fixa já terminada (${d}).`);
+    if (!p.fixed) qaPages.push({ page: p.page, blocks: p.capture.blocks.map((b) => ({ id: b.id, source: b.source, translation: translations[b.id] })) });
     const translatedDir = path.join(
       ctx.project,
       "funil/traducao",
@@ -604,6 +671,7 @@ async function makePreviews(
     );
     state.pages.push({ competitor: p.competitor, page: p.page, output });
   }
+  state.notes.push(...translationQaNotes({ locale: ctx.inputs.locale, pages: qaPages, keep: [ctx.compositionProduct.productName, ctx.brand?.brandName ?? ""].filter(Boolean), sourceBrand: ctx.compositionProduct.sourceBrand }).map((n) => "⚠ Verificação do funil · " + n));
   state.notes = [...new Set(state.notes)];
 }
 
@@ -637,6 +705,10 @@ export async function approveTranslation(id: string, paths = jobPaths) {
       pages: state.pages,
       previewHashes: state.previewHashes,
     } satisfies ApprovedTranslationVersion, null, 2) + "\n",
+  );
+  // Learning never blocks an approval.
+  await recordApprovedAdaptation(paths.root, media.projectPath).catch((error) =>
+    logWorkflowEvent(media.projectPath!, "translation", "progress", "Aprendizagem do plano visual não guardada: " + String(error?.message || error)).catch(() => undefined),
   );
   return state;
 }

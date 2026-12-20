@@ -1,0 +1,1 @@
+﻿import fs from'node:fs';let root='tmp/section4-visual-integration/comparisons/faq-states-v4-1200/desktop/faq-1/';for(let name of['reference','local']){let s=JSON.parse(fs.readFileSync(root+name+'-snapshot.json','utf8'));console.log(name,s.nodes.filter(n=>n.text.startsWith('Wanneer ontvang')&&n.text.length<70&&n.rect.width>0).map(n=>({tag:n.tag,rect:n.rect})));}

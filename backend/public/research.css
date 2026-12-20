@@ -10,6 +10,20 @@
 .research-page #agent-send svg { width:23px; height:23px; margin-right:5px; }
 .research-page #agent-send span { color:inherit; font-size:inherit; }
 .research-page #agent-send:disabled { opacity:.5; cursor:not-allowed; }
+.research-page #agent-import { min-height:47px; white-space:nowrap; border-color:#694187; background:#23152f; color:#e4c9ff; }
+.research-page #agent-import:hover { background:#38204b; border-color:#a66bda; }
+.research-import-dialog { width:min(720px,94vw); max-width:720px; padding:0; border:1px solid #694187; border-radius:14px; color:#f7efff; background:#170d22; box-shadow:0 20px 70px #000b; }
+.research-import-dialog::backdrop { background:#07040bcc; }
+.research-import-dialog form { display:grid; gap:12px; padding:24px; }
+.research-import-dialog header { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; }
+.research-import-dialog h2 { margin:0; font-size:22px; }
+.research-import-dialog header p { margin:5px 0 0; color:#c6a0ee; font-size:13px; }
+.research-import-dialog header button { border:0; background:transparent; color:#d5b9ef; font-size:25px; cursor:pointer; }
+.research-import-dialog label { color:#e9ddf3; font-size:13px; font-weight:650; }
+.research-import-dialog textarea { width:100%; min-height:280px; resize:vertical; border:1px solid #694187; border-radius:9px; padding:12px; color:#f7efff; background:#0e091a; font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.research-import-dialog textarea:focus { outline:2px solid #b446ff; outline-offset:2px; }
+.research-import-dialog #research-import-error { min-height:20px; margin:0; color:#ffb4b4; font-size:13px; }
+.research-import-dialog footer { display:flex; justify-content:flex-end; gap:10px; }
 .research-page #agent-notice:empty { display:none; }
 .research-page .discovery-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
 .research-page .discovery-card { padding:28px 16px 13px; border:1px solid #634179; border-radius:14px; background:linear-gradient(120deg,#24162f,#160e20); box-shadow:0 8px 26px #05010925; }

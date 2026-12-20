@@ -45,6 +45,9 @@ function doPost(e) {
     if (headerRow < 0) throw new Error('Cabeçalhos não encontrados.');
     var indexes = COACH_COLUMNS.map(function(column) {
       var index = rows[headerRow].indexOf(column);
+      // Older copies of the coach template name column G "Kolom 7".
+      if (index < 0 && column === 'Country' &&
+          String(rows[headerRow][6] || '').trim().toLowerCase() === 'kolom 7') index = 6;
       if (index < 0) throw new Error('Coluna em falta: ' + column);
       return index;
     });

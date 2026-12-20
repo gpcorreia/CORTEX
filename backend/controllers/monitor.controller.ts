@@ -18,7 +18,9 @@ import {
   safeFile,
 } from "../services/branding.js";
 import type { Product } from "../services/research.js";
-import { saveFunnelInputs } from "../services/funnelInputs.js";
+import { startFunnelSetup, loginFunnelish } from "../services/funnelSetup.js";
+import {readPipeline,syncPipeline,lifecycleFor,setWorkflowLifecycle} from '../services/workflowPipeline.js';
+import {archiveProject,restoreProject} from '../services/projectArchive.js';
 
 type Handler = (id: string) => Promise<unknown>;
 
@@ -45,12 +47,37 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
     };
 
   return {
+    sync: (async (_req,res,next)=>{try{res.json(await syncPipeline(provider));}catch(error){next(error);}}) as RequestHandler<any>,
+    lifecycle: (async(req,res,next)=>{try{
+      if(typeof req.body?.active!=='boolean'){res.status(400).json({error:'Indica se o workflow deve ficar ativo.'});return;}
+      const state=await readPipeline();
+      if(!state.products.some(p=>p.id===req.params.id)&&!state.projects[req.params.id]&&!await workflowView(req.params.id)){res.status(404).json({error:'Workflow não encontrado.'});return;}
+      const view=await workflowView(req.params.id);
+      if(!req.body.active&&['running','queued'].includes(view?.executionStatus??'')){res.status(409).json({error:'Aguarda pelo fim da operação em execução ou na fila antes de concluir.'});return;}
+      // Finishing moves the product's folder to the archive (D:\CORTEX_ARCHIVE);
+      // reactivating brings it back first. Either move fails before the state changes.
+      if(!req.body.active){const archived=await archiveProject(req.params.id);res.json({...await setWorkflowLifecycle(req.params.id,false,undefined,archived?.archivedPath),warning:archived?.warning||''});return;}
+      const restored=await restoreProject(req.params.id);
+      res.json({...await setWorkflowLifecycle(req.params.id,true),warning:restored?.warning||''});
+    }catch(error){next(error);}}) as RequestHandler<any>,
     list: (async (_req, res, next) => {
       try {
         const workflows = await listWorkflows();
-        const approved = (await provider()).filter(p => p.approved);
-        for (const p of approved) if (!workflows.some(w => w.id === p.id)) workflows.push({ id: p.id, productName: p.name, status: "ready", progress: 0, currentStep: "1 · Parâmetros", locale: "", updatedAt: new Date().toISOString() } as typeof workflows[number]);
-        res.json({ workflows });
+        let state=await readPipeline();
+        let syncError:string|undefined;
+        if(!state.syncedAt)try{await syncPipeline(provider);state=await readPipeline();}catch(error){syncError=(error as Error).message;}
+        const approved = state.products.filter(p => p.approved);
+        const names=new Set(workflows.map(w=>w.productName.trim().toLowerCase()));
+        for (const p of approved) if (!workflows.some(w => w.id === p.id)&&!names.has(p.name.trim().toLowerCase())) {
+          const lifecycle=lifecycleFor(state,p.id,p);
+          workflows.push({ id: p.id, productName: p.name, status: lifecycle?.active===false?'completed':"ready",active:lifecycle?.active!==false,lifecycle,progress: 0, currentStep: "Parâmetros",description:'Aprovado pelo coach. Preenche os parâmetros para começar.',stages:[],locale: "",createBrand:false,executionStatus:'ready',projectPath:null, updatedAt: state.syncedAt??'' });
+          names.add(p.name.trim().toLowerCase());
+        }
+        for(const [id,p] of Object.entries(state.projects))if(!workflows.some(w=>w.id===id)){
+          const lifecycle=lifecycleFor(state,id);
+          workflows.push({id,productName:p.name,status:lifecycle?.active===false?'completed':'needs_attention',active:lifecycle?.active!==false,lifecycle,progress:0,currentStep:'Recuperar parâmetros',description:'Projeto existente preservado. Faltam os parâmetros originais no monitor.',stages:[],locale:p.locale,createBrand:false,executionStatus:'needs_attention',projectPath:p.projectPath,updatedAt:lifecycle?.updatedAt??''});
+        }
+        res.json({ workflows, syncedAt:state.syncedAt,syncError });
       } catch (error) {
         next(error);
       }
@@ -59,8 +86,10 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
       try {
         const view = await workflowView(req.params.id);
         if (!view) {
-          const product = (await provider()).find(p => p.id === req.params.id && p.approved);
-          if (product) { res.json({ id: product.id, productName: product.name, parametersPending: true }); return; }
+          const state=await readPipeline();
+          const project=state.projects[req.params.id];
+          const product = state.products.find(p => p.id === req.params.id && p.approved)??(!project?(await provider()).find(p=>p.id===req.params.id&&p.approved):undefined);
+          if (product||project) { res.json({ id: req.params.id, productName: product?.name??project!.name,projectPath:project?.projectPath,projectOnly:!!project&&!product,parametersPending: true,active:lifecycleFor(state,req.params.id,product)?.active!==false }); return; }
           res.status(404).json({ error: "Workflow não encontrado." });
           return;
         }
@@ -159,14 +188,8 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
         res.status(409).json({ error: (error as Error).message });
       }
     }) as RequestHandler<any>,
-    saveFunnelInputs: (async (req, res) => {
-      try {
-        await saveFunnelInputs(req.params.id, req.body);
-        res.json(await workflowView(req.params.id));
-      } catch (error) {
-        res.status(409).json({ error: (error as Error).message });
-      }
-    }) as RequestHandler<any>,
+    startFunnel: refresh((id) => startFunnelSetup(id)),
+    loginFunnelish: refresh((id) => loginFunnelish(id)),
     artifact: (async (req, res) => {
       try {
         const view = await workflowView(req.params.id);
