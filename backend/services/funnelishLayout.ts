@@ -106,14 +106,31 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
     return { x, y, blur, spread, color: hex(color), inset: /inset/.test(first) };
   };
   // Approved look of code blocks without their stylesheet: computed styles pinned inline.
-  const PINNED = ["display", "flex-direction", "flex-wrap", "align-items", "justify-content", "gap", "font-family", "font-size", "font-weight", "font-style", "line-height", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat", "padding", "margin", "border-top", "border-right", "border-bottom", "border-left", "border-radius", "text-align", "text-decoration", "letter-spacing", "box-shadow", "max-width", "object-fit", "object-position"];
+  const PINNED = ["display", "flex-direction", "flex-wrap", "align-items", "justify-content", "gap", "font-family", "font-size", "font-weight", "font-style", "line-height", "color", "background-color", "background-image", "background-size", "background-position", "background-repeat", "padding", "margin", "border-top", "border-right", "border-bottom", "border-left", "border-radius", "text-align", "text-decoration", "letter-spacing", "box-shadow", "max-width", "object-fit", "object-position", "overflow-x", "white-space"];
+  // Logo marquees (Liftique, 2026-12-20): without overflow:hidden the doubled
+  // strip of press logos was 1212px wide and the whole phone page scrolled sideways.
+  const keyframesText = (names) => {
+    let out = "";
+    // Composed pages wrap the competitor CSS in @scope/@media: look inside them too.
+    const walk = (rules) => { for (const r of [...(rules || [])]) { if (r.type === 7 && names.has(r.name)) { out += r.cssText; names.delete(r.name); } else if (r.cssRules) walk(r.cssRules); } };
+    for (const sheet of [...document.styleSheets]) { let rules; try { rules = sheet.cssRules; } catch { continue; } walk(rules); }
+    return out;
+  };
   const pinStyles = (el) => {
+    const keyframes = new Set();
     const c = el.cloneNode(true);
     const originals = [el, ...el.querySelectorAll("*")], copies = [c, ...c.querySelectorAll("*")];
     copies.forEach((e, i) => {
       const o = originals[i]; if (!o || i === 0) return;
       const cs = getComputedStyle(o);
-      const parts = PINNED.map((p) => { let v = cs.getPropertyValue(p); if (p === "font-family") v = family(v); if (p === "background-image") v = v.replace(location.origin, ""); return v && v !== "none" && v !== "normal" && v !== "0px" && v !== "rgba(0, 0, 0, 0)" ? p + ":" + v : ""; }).filter(Boolean);
+      const parts = PINNED.map((p) => { let v = cs.getPropertyValue(p); if (p === "font-family") v = family(v); if (p === "background-image") v = v.replace(location.origin, ""); return v && v !== "none" && v !== "normal" && v !== "visible" && v !== "0px" && v !== "rgba(0, 0, 0, 0)" ? p + ":" + v : ""; }).filter(Boolean);
+      // overflow-y computes to auto beside a hidden x: only a real clip is kept (no inner scrollbars).
+      if (/^(hidden|clip)$/.test(cs.overflowY)) parts.push("overflow-y:" + cs.overflowY);
+      // Endless animations (marquees, pulses) keep running: their @keyframes go along.
+      if (cs.animationName && cs.animationName !== "none" && !/,/.test(cs.animationName) && cs.animationIterationCount === "infinite") {
+        parts.push("animation:" + [cs.animationName, cs.animationDuration, cs.animationTimingFunction, cs.animationDelay, "infinite", cs.animationDirection].join(" "));
+        keyframes.add(cs.animationName);
+      }
       if (!o.children.length && !(o.textContent || "").trim() || o.tagName === "IMG" || o.tagName === "SVG") parts.push("width:" + cs.width, "height:" + cs.height);
       if (cs.display === "none") parts.push("display:none");
       // Grid tracks were lost (only "display:grid" was pinned), so side-by-side
@@ -133,7 +150,8 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       if (parentCs && /grid/.test(parentCs.display)) for (const g of ["grid-row", "grid-column"]) { const v = cs.getPropertyValue(g); if (v && !/^auto( \/ auto)?$/.test(v)) parts.push(g + ":" + v); }
       e.setAttribute("style", parts.join(";"));
     });
-    const out = clean(c);
+    const frames = keyframes.size ? keyframesText(keyframes) : "";
+    const out = (frames ? "<style>" + frames + "</style>" : "") + clean(c);
     return /fl-stack/.test(out) ? "<style>@media (max-width: 767px){.fl-stack{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:none!important}.fl-stack>*{grid-row:auto!important;grid-column:auto!important}}</style>" + out : out;
   };
   const style = (el, text) => {

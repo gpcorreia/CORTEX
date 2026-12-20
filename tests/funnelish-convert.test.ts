@@ -48,6 +48,8 @@ function layout(): LayoutNode {
         L("buttonV2", { scope, eid: "906", html: '<div class="btn-headline"><p>Shop now</p></div>', text: "Shop now", originalHref: "https://example.com/x", style: style({ width: 800, slotWidth: 800 }) }),
         L("paragraph", { scope, eid: "907", sample: true, html: "<p>hidden sample</p>", text: "hidden sample" }),
         L("image", { scope, eid: "908", img: { src: ASSET + "e".repeat(24), alt: "", width: 400, height: 300 } }),
+        // The competitor's checkout button: section 4 sent it to our next page.
+        L("buttonV2", { scope, eid: "909", html: '<div class="btn-headline"><p>Bestel nu</p></div>', text: "Bestel nu", href: "/api/workflows/0123/translation/preview/1/checkout", originalHref: "https://competitor.example/checkout-page-1", style: style({ width: 800, slotWidth: 800 }) }),
       ] }),
     ],
   });
@@ -112,6 +114,9 @@ test("approved competitor content becomes native, editable components", () => {
   // The editor pairs phone widths with these slots by index (without it phones kept 48%).
   assert.deepEqual(rowC.children.map((s: any) => s.index), [0, 1]);
   assert.equal(st(rowC).style.mobile.orientation, "column");
+  // The editor only reads the phone widths when the style marks children as responsive.
+  assert.deepEqual(st(rowC).style.mobile.children.map((s: any) => s.width), [100, 100]);
+  assert.equal(st(rowC).style.responsive?.children, true);
   assert.notEqual(String(rowC.id), "11", "colliding competitor ids get fresh ids");
   const [left, right] = rowC.children.map((s: any) => s.children);
   assert.equal(left[0].type, "image");
@@ -135,6 +140,7 @@ test("approved competitor content becomes native, editable components", () => {
   assert.equal(st(placeholder).style.desktop.image, "", "unreachable image: empty component");
   assert.equal(st(placeholder).style.desktop.size.height, 300, "with the approved geometry");
   assert.equal(report.placeholders.length, 1);
+  assert.deepEqual(st(right[4]).interaction.onClick, [{ url: "", target: "_blank", action: "next-step" }], "never the competitor's checkout URL");
   assert.ok(report.created >= 8);
 });
 

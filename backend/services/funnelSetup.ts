@@ -9,6 +9,7 @@ import { loadLibrary } from "./funnelishLibrary.js";
 import { buildTranslationContext } from "./translationContext.js";
 import { conversionFingerprint, readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
+import { applyStepProducts, offersFingerprint, readProductsRecord, type ApplyInput, type ProductsRecord } from "./funnelishProducts.js";
 import { openFunnelish, closeFunnelish, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
 import {
   funnelName, funnelPath, duplicateAndConfigure, cleanStepPaths,
@@ -31,7 +32,7 @@ export interface FunnelSetupState {
   target: { name: string; path: string } | null;
   funnel: FunnelRecord | null;
   /** Pages saved into Funnelish (funil/funnelish-save.json). */
-  saved?: { completedAt: string | null; approvedAt?: string; pages: { name: string; revision: string | null; ok: boolean; editorUrl: string; previewUrl: string | null }[] } | null;
+  saved?: { completedAt: string | null; approvedAt?: string; pages: { name: string; revision: string | null; ok: boolean; skipped?: string; editorUrl: string; previewUrl: string | null }[] } | null;
   logDir: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -54,6 +55,10 @@ export interface FunnelSetupDeps {
   savePages: (session: FunnelishSession, input: { productId: string; projectPath: string; funnelId: number; paths: JobPaths; logDir: string; log: (m: string) => void }) => Promise<SaveRecord>;
   /** Project folder and funnel name/path for the product (section 4 must be approved). */
   target: (id: string, paths: JobPaths) => Promise<{ projectPath: string; target: { name: string; path: string } }>;
+  /** Offers of the parameters sheet for the Checkout/Upsell-Purchase step products (null = none). */
+  offers?: (id: string, paths: JobPaths, projectPath: string, funnelId: number) => Promise<ApplyInput | null>;
+  /** Set the step products (after the pages are saved). */
+  setProducts?: (session: FunnelishSession, input: ApplyInput, log: (m: string) => void) => Promise<ProductsRecord>;
   /** Fingerprint of the conversion the pages would be saved with now (see conversionFingerprint). */
   converter?: (id: string, paths: JobPaths) => Promise<string>;
 }
@@ -81,6 +86,8 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
   target: (id, paths) => productTarget(id, paths),
   approved: (id, paths) => readApprovedTranslation(id, paths),
   converter: async (id, paths) => conversionFingerprint(loadLibrary(paths.root), await themeColour(id, paths)),
+  offers: (id, paths, projectPath, funnelId) => offersInput(id, paths, projectPath, funnelId),
+  setProducts: async (session, input, log) => applyStepProducts(funnelishApi(await captureToken(session)), input, log),
   savePages: async (session, { productId, projectPath, funnelId, paths, logDir, log }) => {
     const approved = await readApprovedTranslation(productId, paths);
     const translation = await getTranslationState(productId, paths);
@@ -96,7 +103,7 @@ const savedSummary = (record: SaveRecord | null): FunnelSetupState["saved"] =>
   record && {
     completedAt: record.completedAt,
     approvedAt: record.approved?.approvedAt,
-    pages: Object.values(record.pages).map((p) => ({ name: p.name, revision: p.revision, ok: !!p.verification?.ok, editorUrl: p.editorUrl, previewUrl: p.previewUrl })),
+    pages: Object.values(record.pages).map((p) => ({ name: p.name, revision: p.revision, ok: !!p.verification?.ok, skipped: p.skipped, editorUrl: p.editorUrl, previewUrl: p.previewUrl })),
   };
 
 const stateFile = (id: string, paths: JobPaths) => path.join(paths.root, "data/funnels", id + ".json");
@@ -132,6 +139,32 @@ async function themeColour(id: string, paths: JobPaths): Promise<string | undefi
   const context: any = await buildTranslationContext(id, paths).catch(() => null);
   const colour = context?.compositionProduct?.colour;
   return typeof colour === "string" && /^#[0-9a-f]{3,8}$/i.test(colour) ? colour : undefined;
+}
+
+/** Bundles and upsell of the parameters sheet, with the bundle photos created in Brand & Media. */
+async function offersInput(id: string, paths: JobPaths, projectPath: string, funnelId: number): Promise<ApplyInput | null> {
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
+  const inputs = record?.inputs;
+  if (!inputs?.bundles?.length && !inputs?.upsell) return null;
+  const brand: any = await readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8").then((t) => JSON.parse(t), () => ({}));
+  const media = await getMediaJob(id, paths);
+  const name = brand.brandName || (media?.productName as string) || "";
+  const bundleImages: Record<number, string> = {};
+  for (const b of brand.bundles ?? []) if (b?.quantity && b?.path) bundleImages[b.quantity] = b.path;
+  return {
+    funnelId, projectPath, brand: name, locale: inputs.locale, currency: inputs.currency,
+    colour: await themeColour(id, paths), bundles: inputs.bundles, upsell: inputs.upsell,
+    bundleImages, master: brand.master || undefined,
+  };
+}
+
+/** Step products already set for these offers (or nothing to set). */
+async function productsCurrent(id: string, paths: JobPaths, projectPath: string, funnelId: number, deps: FunnelSetupDeps) {
+  if (!deps.offers || !deps.setProducts) return true;
+  const offers = await deps.offers(id, paths, projectPath, funnelId).catch(() => null);
+  if (!offers) return true;
+  const done = await readProductsRecord(projectPath);
+  return Boolean(done?.completedAt && done.funnelId === funnelId && done.offers === offersFingerprint(offers));
 }
 
 async function productTarget(id: string, paths: JobPaths) {
@@ -174,7 +207,8 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
   const converter = deps.converter ? await deps.converter(id, paths).catch(() => null) : undefined;
   const sameConversion = converter === undefined || Boolean(saved && Object.values(saved.pages).every((p) => p.skipped || p.converter === converter));
   const current = Boolean(approved && saved?.approved.fingerprint === approved.fingerprint && saved.approved.approvedAt === approved.approvedAt) && sameConversion;
-  if (previous?.status === "completed" && current) return previous;
+  const productsDone = record ? await productsCurrent(id, paths, projectPath, +record.funnelId, deps) : true;
+  if (previous?.status === "completed" && current && productsDone) return previous;
   const state: FunnelSetupState = {
     productId: id,
     status: "queued",
@@ -186,7 +220,7 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
     finishedAt: null,
     updatedAt: "",
   };
-  if (current && record?.configuredAt && record.stepsCleanedAt && saved?.completedAt && saved.funnelId === +record.funnelId) {
+  if (current && productsDone && record?.configuredAt && record.stepsCleanedAt && saved?.completedAt && saved.funnelId === +record.funnelId) {
     // Already done: nothing to open in Funnelish.
     Object.assign(state, { status: "completed", finishedAt: state.startedAt, saved: savedSummary(saved), message: doneMessage(record) });
     await save(state, paths);
@@ -252,15 +286,33 @@ async function runFunnelSetup(state: FunnelSetupState, projectPath: string, path
     state.saved = savedSummary(record);
     state.finishedAt = new Date().toISOString();
     if (!record.completedAt) {
-      const bad = Object.values(record.pages).filter((p) => !p.verification?.ok).map((p) => p.name);
+      const bad = Object.values(record.pages).filter((p) => !p.skipped && !p.verification?.ok).map((p) => p.name);
       state.status = "failed";
       state.message = `Páginas gravadas, mas a verificação encontrou diferenças em: ${bad.join(", ")}. Vê funil/funnelish-save.json e as capturas; usa Retomar depois de rever.`;
       await save(state, paths);
       await event("failed", state.message);
       return;
     }
+    const offers = deps.offers && deps.setProducts ? await deps.offers(state.productId, paths, projectPath, +funnel.funnelId) : null;
+    let productsNote = "";
+    if (offers && deps.setProducts) {
+      state.message = "Páginas verificadas; a preencher os produtos dos steps Checkout e Upsell-Purchase…";
+      await save(state, paths);
+      await event("progress", state.message);
+      const products = await deps.setProducts(session, offers, (m) => void event("progress", m));
+      const steps = Object.values(products.steps);
+      if (!products.completedAt) {
+        state.status = "failed";
+        state.message = "Páginas gravadas, mas os produtos dos steps falharam: " + steps.filter((s) => s.status === "failed").map((s) => s.message).join(" ") + " Usa Retomar.";
+        await save(state, paths);
+        await event("failed", state.message);
+        return;
+      }
+      const skipped = steps.filter((s) => s.status === "skipped");
+      productsNote = skipped.length ? " " + skipped.map((s) => s.message).join(" ") : " Produtos do Checkout e do Upsell-Purchase preenchidos.";
+    }
     state.status = "completed";
-    state.message = doneMessage(funnel);
+    state.message = doneMessage(funnel) + productsNote;
     await save(state, paths);
     await event("completed", state.message);
   } catch (error) {

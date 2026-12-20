@@ -15,7 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 
-const MAX_GIF_BYTES = 5 * 1024 * 1024;
+// The user's limit for a converted competitor video (2026-12-18): 7 MB.
+const MAX_GIF_BYTES = 7 * 1024 * 1024;
 const require = createRequire(import.meta.url);
 
 // Video conversion must not prevent unrelated HTTP endpoints from starting.
@@ -36,6 +37,8 @@ const profiles = [
   { width: 520, fps: 10, colours: 128, dither: 4 },
   { width: 440, fps: 8, colours: 96, dither: 4 },
   { width: 360, fps: 6, colours: 64, dither: 5 },
+  { width: 300, fps: 5, colours: 48, dither: 5 },
+  { width: 240, fps: 4, colours: 32, dither: 5 },
 ];
 
 export interface VideoGifConversion {
@@ -105,7 +108,7 @@ export async function convertVideoToGif(
       }
     }
     if (!selected)
-      throw Error("Não foi possível comprimir o vídeo completo para menos de 5 MB.");
+      throw Error("Não foi possível comprimir a animação completa para menos de 7 MB.");
     await mkdir(path.dirname(destination), { recursive: true });
     await rename(selected, destination);
     const bytes = await readFile(destination);
@@ -126,15 +129,18 @@ export async function convertVideoToGif(
   }
 }
 
-/** Converts only downloaded working videos; originals are archived byte-for-byte. */
+/** Converts downloaded videos to GIF and recompresses GIFs above 7 MB; originals are archived byte-for-byte. */
 export async function convertProjectVideosToGifs(
   project: string,
   videos: { original: string; format: string }[],
 ): Promise<VideoGifReport> {
   const report: VideoGifReport = { converted: [], failures: [] };
   for (const video of videos) {
-    if (!["mp4", "webm"].includes(video.format)) continue;
     const relativeSource = video.original.replaceAll("\\", "/");
+    const bigGif =
+      video.format === "gif" &&
+      (await stat(path.resolve(project, relativeSource)).then((s) => s.size > MAX_GIF_BYTES, () => false));
+    if (!["mp4", "webm"].includes(video.format) && !bigGif) continue;
     try {
       if (!/^(?:advertorial|content)\/copy\/[a-z0-9_.()-]+$/i.test(relativeSource))
         throw Error("Caminho de vídeo inválido.");
@@ -144,7 +150,9 @@ export async function convertProjectVideosToGifs(
       const sourceBytes = await readFile(source);
       const parsed = path.parse(source);
       const destination = path.join(parsed.dir, parsed.name + ".gif");
-      const result = await convertVideoToGif(source, destination);
+      // A GIF is recompressed beside itself and replaces the source only after archiving.
+      const working = bigGif ? path.join(parsed.dir, "." + parsed.name + ".compressing.gif") : destination;
+      const result = await convertVideoToGif(source, working);
       const archive = path.join(
         project,
         "content/originals",
@@ -159,7 +167,8 @@ export async function convertProjectVideosToGifs(
       });
       if (!(await readFile(source)).equals(sourceBytes))
         throw Error("O vídeo mudou durante a conversão.");
-      await unlink(source);
+      if (bigGif) await rename(working, destination);
+      else await unlink(source);
       const relativeOutput = path
         .relative(project, destination)
         .split(path.sep)
@@ -180,6 +189,10 @@ export async function convertProjectVideosToGifs(
         size: result.bytes.length,
       });
     } catch (error) {
+      if (bigGif) {
+        const parsed = path.parse(path.resolve(project, relativeSource));
+        await rm(path.join(parsed.dir, "." + parsed.name + ".compressing.gif"), { force: true });
+      }
       report.failures.push(`${relativeSource}: ${(error as Error).message}`);
     }
   }

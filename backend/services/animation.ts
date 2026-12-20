@@ -11,6 +11,20 @@ export type FrameEditor = (
   total: number,
 ) => Promise<boolean>;
 export const MAX_ANIMATION_PIXELS = 160_000_000;
+
+/**
+ * A long, large animation (e.g. 1080×1080×158 frames, Signals Remover 2026-12-19) is
+ * scaled down just enough to fit the local processing budget instead of failing the whole
+ * batch. Deterministic: the batch frame and the later rebuild get the same dimensions.
+ */
+export async function fitAnimationBudget(bytes: Buffer): Promise<Buffer> {
+  const meta = await sharp(bytes, { animated: true, limitInputPixels: false }).metadata();
+  const count = meta.pages ?? 1, width = meta.width!, height = meta.pageHeight ?? meta.height!;
+  if (count < 2 || width * height * count <= MAX_ANIMATION_PIXELS) return bytes;
+  const scale = Math.sqrt((MAX_ANIMATION_PIXELS * 0.95) / (width * height * count));
+  const resized = sharp(bytes, { animated: true, limitInputPixels: false }).resize({ width: Math.max(16, Math.floor(width * scale)) });
+  return meta.format === "webp" ? resized.webp({ lossless: true }).toBuffer() : resized.gif().toBuffer();
+}
 export interface StaticRegion {
   left: number;
   top: number;
@@ -37,7 +51,7 @@ export async function adaptAnimation(
   useAllEdits = false,
   allowLocalizedOverlay = false,
 ) {
-  const original = await readFile(source);
+  const original = await fitAnimationBudget(await readFile(source));
   const meta = await sharp(original, { animated: true }).metadata();
   const count = meta.pages ?? 1,
     width = meta.width!,
@@ -346,7 +360,7 @@ export interface TransferReport { regions: number; area: number; moving: number 
  * their pixels change). Otherwise it throws and the caller keeps the still image.
  */
 export async function transferEditToAnimation(source: string, edited: string, target: string, maxMoving = 0.03): Promise<TransferReport> {
-  const original = await readFile(source);
+  const original = await fitAnimationBudget(await readFile(source));
   const meta = await sharp(original, { animated: true }).metadata();
   const count = meta.pages ?? 1, width = meta.width!, height = meta.pageHeight ?? meta.height!;
   if (count < 2 || !["gif", "webp"].includes(meta.format!)) throw Error("Animação GIF/WebP válida em falta.");

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { adaptAnimation, transferEditToAnimation, MAX_ANIMATION_PIXELS } from "./animation.js";
+import { adaptAnimation, transferEditToAnimation, fitAnimationBudget, MAX_ANIMATION_PIXELS } from "./animation.js";
 import { importGeneratedImage } from "../tools/images.js";
 import type { SelectedAsset } from "./branding.js";
 
@@ -26,7 +26,8 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
   await mkdir(agentWork, { recursive: true });
   for (const asset of selection) {
     const source = path.resolve(project, asset.source);
-    const bytes = await readFile(source);
+    // Animations above the budget are processed at the size adaptAnimation will use.
+    const bytes = asset.animated ? await fitAnimationBudget(await readFile(source)) : await readFile(source);
     const meta = await sharp(bytes, { animated: true }).metadata();
     const outputTarget = path.join(
       agentWork,

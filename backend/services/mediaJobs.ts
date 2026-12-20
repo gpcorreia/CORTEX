@@ -8,6 +8,8 @@ import { readInputs, saveInputs, validateInputs, type Inputs } from "./inputs.js
 import { convertProjectImagesToWebp } from "../tools/images.js";
 import { convertProjectVideosToGifs } from "../tools/videos.js";
 import { savePageCapture } from "./funnelCapture.js";
+import { fireHook } from "./workflowHooks.js";
+import { triageActive } from "./mediaTriage.js";
 import {
   discoverMedia,
   downloadMedia,
@@ -42,6 +44,19 @@ export interface MediaJob {
   updatedAt: string;
   usage: null;
   inputsChanged?: boolean;
+  /** Automatic generator selection after the download (one AI call, no retries). */
+  triage?: MediaTriageState;
+}
+export interface MediaTriageState {
+  status: "queued" | "running" | "completed" | "failed";
+  message: string;
+  reviewVersion: number;
+  moved: { path: string; product: boolean; foreignText: boolean }[];
+  usage?: { inputTokens: number; cachedInputTokens: number; outputTokens: number } | null;
+  cached?: boolean;
+  /** Automatic attempts made for this download (the first run counts as 1). */
+  attempts?: number;
+  updatedAt: string;
 }
 export interface JobPaths {
   root: string;
@@ -55,6 +70,18 @@ export const jobPaths: JobPaths = {
   stateDir: path.join(workspaceRoot, "data/workflows"),
   projectsDir: path.join(workspaceRoot, "projects"),
 };
+/** One page normally takes 1–4 minutes; past this it is stuck, never "slow". */
+export const DISCOVER_TIMEOUT_MINUTES = 15;
+export class StuckPageError extends Error {}
+function withinMinutes<T>(work: Promise<T>, minutes: number, message: string) {
+  let timer: NodeJS.Timeout;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new StuckPageError(message)), minutes * 60_000);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 const active = new Set<string>(),
   writes = new Map<string, Promise<void>>();
 const validateId = (id: string) => {
@@ -108,6 +135,11 @@ export async function getMediaJob(
     if (job.status === "running" && !active.has(id)) {
       job.status = "failed";
       job.summary = "Recolha interrompida. Podes tentar novamente.";
+      await persistJob(job, paths);
+    }
+    if (["queued", "running"].includes(job.triage?.status ?? "") && !triageActive.has(id)) {
+      job.triage!.status = "failed";
+      job.triage!.message = "Seleção automática interrompida (o servidor reiniciou). Coloca as imagens no generator e valida a seleção.";
       await persistJob(job, paths);
     }
     const saved = await readInputs(paths.inputsDir, id, paths.projectsDir);
@@ -222,7 +254,11 @@ export async function startDownload(
                   "-" +
                   randomUUID().slice(0, 8),
               );
-              const page = await deps.discover(url, { archiveDirectory });
+              const page = await withinMinutes(
+                deps.discover(url, { archiveDirectory }),
+                DISCOVER_TIMEOUT_MINUTES,
+                `A análise da ${role === "content" ? "sales page" : "advertorial"} do concorrente ${index + 1} excedeu ${DISCOVER_TIMEOUT_MINUTES} minutos e foi parada. Inicia o download de novo; se repetir, a página tem algo que encrava a captura.`,
+              );
               if (page.visual) {
                 job.visualCaptures!.push({
                   competitor: index + 1,
@@ -312,6 +348,9 @@ export async function startDownload(
                 ...result.failures.map((f) => `Concorrente ${index + 1}: ${f}`),
               );
             } catch (e) {
+              // A stuck page fails the whole download: continuing would hand the AI an
+              // incomplete selection without anyone noticing.
+              if (e instanceof StuckPageError) throw e;
               job.limitations.push(
                 `Concorrente ${index + 1}, ${role}: ${(e as Error).message}`,
               );
@@ -376,7 +415,7 @@ export async function startDownload(
         job.phase = "review";
         job.status = "awaiting_review";
         job.reviewVersion = (previous?.reviewVersion ?? 0) + 1;
-        job.summary = `${job.assets.length} ficheiros de media guardados; ${conversion.converted.length} imagens convertidas localmente para WebP; ${videoConversion.converted.length} vídeos convertidos localmente para GIF até 5 MB; ${job.assets.filter((a) => a.animated).length} animações preservadas.${job.limitations.length ? " " + job.limitations.length + " limitações; consulta os detalhes." : ""} Revê as pastas copy, apaga o que não queres e confirma o OK.`;
+        job.summary = `${job.assets.length} ficheiros de media guardados; ${conversion.converted.length} imagens convertidas localmente para WebP; ${videoConversion.converted.length} vídeos convertidos localmente para GIF até 7 MB; ${job.assets.filter((a) => a.animated).length} animações preservadas.${job.limitations.length ? " " + job.limitations.length + " limitações; consulta os detalhes." : ""} Revê as pastas copy, apaga o que não queres e confirma o OK.`;
       } catch (e) {
         job.status = "failed";
         job.summary = (e as Error).message;
@@ -393,6 +432,8 @@ export async function startDownload(
         } finally {
           active.delete(id);
         }
+        if (job.status === "awaiting_review") fireHook("afterDownload", id, paths);
+        if (job.status === "failed") fireHook("downloadFailed", id, paths);
       }
     })();
     return job;

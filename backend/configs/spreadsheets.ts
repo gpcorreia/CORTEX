@@ -20,7 +20,11 @@ export async function postCoachScript(
  let result:unknown;
  try {result=await response.json();} catch {throw Error('O Apps Script não devolveu JSON. Confirma o URL /exec e as permissões da implementação.');}
  const data=result as {ok?:boolean;error?:string;sentCount?:number;skippedCount?:number}|null;
- if(!data || data.ok!==true)throw Error(data?.error==='Não autorizado.' ? 'O token do servidor não corresponde ao SECRET_TOKEN do Apps Script.' : 'O Apps Script não confirmou o envio. Confirma as propriedades do script, o separador e os cabeçalhos.');
+ if(!data || data.ok!==true) {
+  if(data?.error==='Não autorizado.')throw Error('O token do servidor não corresponde ao SECRET_TOKEN do Apps Script.');
+  if(typeof data?.error==='string' && data.error.trim())throw Error('Apps Script: '+data.error.replaceAll(settings.token,'[oculto]').slice(0,500));
+  throw Error('O Apps Script não confirmou o envio. Confirma as propriedades do script, o separador e os cabeçalhos.');
+ }
  const sentCount=data.sentCount, skippedCount=data.skippedCount;
  if(typeof sentCount!=='number' || typeof skippedCount!=='number' || !Number.isInteger(sentCount) || !Number.isInteger(skippedCount) || sentCount<0 || skippedCount<0 || sentCount+skippedCount!==products.length)throw Error('A confirmação do Apps Script está incompleta. Atualiza antes de voltar a enviar.');
  return {sentCount,skippedCount};

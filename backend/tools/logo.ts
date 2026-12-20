@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import sharp from "sharp";
+import { chromium, type Page } from "playwright";
 
 interface Bounds {
   left: number;
@@ -8,30 +8,52 @@ interface Bounds {
   bottom: number;
 }
 
-async function alphaBounds(svg: string): Promise<{ bounds: Bounds; width: number; height: number }> {
-  const { data, info } = await sharp(Buffer.from(svg))
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  let left = info.width,
-    top = info.height,
-    right = -1,
-    bottom = -1;
-  for (let y = 0; y < info.height; y++)
-    for (let x = 0; x < info.width; x++)
-      if (data[(y * info.width + x) * 4 + 3] > 8) {
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x);
-        bottom = Math.max(bottom, y);
-      }
-  if (right < 0) throw Error("O logo SVG está vazio.");
-  return { bounds: { left, top, right, bottom }, width: info.width, height: info.height };
+async function artworkBounds(page: Page, svg: string): Promise<Bounds> {
+  // Measure vector geometry in the same renderer as the preview. Raster alpha
+  // bounds clip anything outside the current viewBox, and librsvg ignores SVG
+  // textLength/lengthAdjust, which used to truncate Liftiva's final letter.
+  return page.evaluate(async (source) => {
+    const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
+    if (parsed.querySelector("parsererror") || parsed.documentElement.localName !== "svg")
+      throw Error("O logo SVG é inválido.");
+    document.body.replaceChildren(document.importNode(parsed.documentElement, true));
+    await document.fonts.ready;
+    const root = document.body.firstElementChild as unknown as SVGSVGElement;
+    const box = root.getBBox();
+    if (!box.width || !box.height) throw Error("O logo SVG está vazio.");
+    const stroke = Math.max(0, ...[root, ...root.querySelectorAll("*")].map((node) => {
+      const style = getComputedStyle(node);
+      return style.stroke === "none" ? 0 : parseFloat(style.strokeWidth) || 0;
+    })) / 2;
+    return { left: box.x - stroke, top: box.y - stroke,
+      right: box.x + box.width + stroke, bottom: box.y + box.height + stroke };
+  }, svg);
 }
 
 /** Enforces a visually attached trademark and removes unused SVG canvas. */
 export async function normalizeTrademarkLogo(file: string) {
-  const original = await readFile(file, "utf8");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    // Imported SVG scripts cannot execute; external assets never leave the host.
+    const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block" });
+    await context.route("**/*", (route) => route.abort());
+    const page = await context.newPage();
+    await normalizeLogo(file, page);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function normalizeLogo(file: string, page: Page) {
+  let original = await readFile(file, "utf8");
+  // On Windows the AI's file write can turn ™ into "?" (or U+FFFD) through a legacy
+  // code page (Enery Saver, 2026-12-19). A lone "?" text beside the wordmark, in a logo
+  // without any ™, is that trademark: restore it instead of failing the whole brand.
+  if (!/™|&#8482;|&#x2122;/i.test(original))
+    original = original.replace(
+      /(<text\b[^>]*>)\s*(?:\?|\uFFFD|&#63;)\s*(<\/text>)/i,
+      "$1™$2",
+    );
   const viewBox = original.match(
     /\bviewBox\s*=\s*["']\s*(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i,
   );
@@ -42,22 +64,18 @@ export async function normalizeTrademarkLogo(file: string) {
   // viewer's installed fonts. Accept it when the ™ is declared accessibly and
   // only tighten its canvas; the ™ position is then part of the drawn artwork.
   const outlinedTrademark = !trademark && /<path\b/i.test(original) &&
-    /(?:aria-label\s*=\s*["'][^"']*™|<title>[^<]*™)/i.test(original);
+    /(?:aria-label\s*=\s*["'][^"']*(?:™|&#0*8482;|&#x0*2122;)|<title>[^<]*(?:™|&#0*8482;|&#x0*2122;))/i.test(original);
   if (viewBox && outlinedTrademark) {
-    const box = await alphaBounds(original), [minX, minY, w, h] = viewBox.slice(1).map(Number);
-    const sx = w / box.width, sy = h / box.height, pad = Math.max(1, h * 0.025);
-    await writeFile(file, original.replace(viewBox[0], `viewBox="${(minX + box.bounds.left * sx - pad).toFixed(2)} ${(minY + box.bounds.top * sy - pad).toFixed(2)} ${((box.bounds.right - box.bounds.left + 1) * sx + pad * 2).toFixed(2)} ${((box.bounds.bottom - box.bounds.top + 1) * sy + pad * 2).toFixed(2)}"`));
+    const box = await artworkBounds(page, original);
+    const pad = Math.max(1, (box.bottom - box.top) * 0.025);
+    await writeFile(file, original.replace(viewBox[0], `viewBox="${(box.left - pad).toFixed(2)} ${(box.top - pad).toFixed(2)} ${(box.right - box.left + pad * 2).toFixed(2)} ${(box.bottom - box.top + pad * 2).toFixed(2)}"`));
     return;
   }
   if (!viewBox || !trademark)
     throw Error("O logo tem de conter viewBox e o símbolo ™ como texto SVG (ou em contornos, declarado no aria-label/title).");
-  const minX = Number(viewBox[1]),
-    minY = Number(viewBox[2]),
-    boxWidth = Number(viewBox[3]),
-    boxHeight = Number(viewBox[4]);
   const withoutTrademark = original.replace(trademark[0], "");
-  const base = await alphaBounds(withoutTrademark);
-  const baseRight = minX + ((base.bounds.right + 1) / base.width) * boxWidth;
+  const base = await artworkBounds(page, withoutTrademark);
+  const baseRight = base.right;
   const fontSize = Number(
     trademark[1].match(/\bfont-size\s*=\s*["']([\d.]+)/i)?.[1] ?? 12,
   );
@@ -71,13 +89,11 @@ export async function normalizeTrademarkLogo(file: string) {
       )
     : `${trademark[1]} x="${x.toFixed(2)}"`;
   let normalized = original.replace(trademark[0], `<text${attributes}>™</text>`);
-  const complete = await alphaBounds(normalized);
-  const scaleX = boxWidth / complete.width,
-    scaleY = boxHeight / complete.height,
-    padding = Math.max(1, boxHeight * 0.025);
+  const complete = await artworkBounds(page, normalized);
+  const padding = Math.max(1, (complete.bottom - complete.top) * 0.025);
   normalized = normalized.replace(
     viewBox[0],
-    `viewBox="${(minX + complete.bounds.left * scaleX - padding).toFixed(2)} ${(minY + complete.bounds.top * scaleY - padding).toFixed(2)} ${((complete.bounds.right - complete.bounds.left + 1) * scaleX + padding * 2).toFixed(2)} ${((complete.bounds.bottom - complete.bounds.top + 1) * scaleY + padding * 2).toFixed(2)}"`,
+    `viewBox="${(complete.left - padding).toFixed(2)} ${(complete.top - padding).toFixed(2)} ${(complete.right - complete.left + padding * 2).toFixed(2)} ${(complete.bottom - complete.top + padding * 2).toFixed(2)}"`,
   );
   await writeFile(file, normalized);
 }

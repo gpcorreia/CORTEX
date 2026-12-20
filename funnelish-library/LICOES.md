@@ -362,9 +362,9 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
 
 23. **Página real certa, editor errado no mobile (Zenvia, 2026-12-18).**
     - **O erro:** um contentor de 2 colunas a 48% empilhava no telemóvel na página real, mas no editor (vista mobile) ficava numa coluna de 165px.
-    - **A causa:** o editor liga as larguras de mobile (`mobile.children[].index`) às colunas do desktop pelo `index`, e as nossas colunas de desktop não o tinham.
-    - **A correção** (`slotsFor` em `funnelishConvert.ts`, com teste): cada coluna leva `index`, como nos contentores que o editor grava.
-    - **Regra:** verificar o mobile também no editor, não só na pré-visualização.
+    - **A causa** (lida no código do editor, `blockProps`): em tablet e mobile o editor **apaga** `children` do estilo desse dispositivo, a menos que o estilo tenha `responsive.children: true`, e usa as larguras de desktop. É essa a marca que o próprio editor grava quando se muda a largura de uma coluna em mobile. Nós gravávamos `mobile.children` sem a marca. O `index` nas colunas também é preciso (é por ele que as larguras de mobile se ligam às colunas), mas sozinho não resolveu.
+    - **A correção** (`phoneWidths` e `slotsFor` em `funnelishConvert.ts`, com teste): as colunas levam `index`, e quem define larguras de mobile marca `style.responsive.children = true`. As páginas do Device já gravadas e editadas à mão foram corrigidas só nesses campos, sem tocar no resto.
+    - **Regra:** verificar o mobile também no editor, não só na pré-visualização. Qualquer campo por dispositivo (`children`, `previewItems`, etc.) só conta no editor com a marca `responsive.<campo>`.
 
 24. **Checkout, upsells e thank-you sem logo nem cor do funil (Zenvia, 2026-12-18).**
     - **O erro:** só o advertorial e a Sales Page levavam o logo e a cor. As outras 4 páginas ficavam com o círculo "LOGO" do template e botões laranja.
@@ -372,6 +372,49 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       - Em `visual-components.json`, as 4 páginas passam a ter `logos` e `brandAccents`, e `brandFixedPage` em `visualComposition.ts` aplica-os (com teste). Os botões "Nee, bedankt" ficam neutros.
       - As páginas fixas não eram ligadas às imagens nossas, e o logo saía em branco. Agora são ligadas com `renderFixedPage` em `templateComposition.ts`.
     - **Regra:** depois da secção 5, ver as 6 páginas, não só o advertorial e a Sales Page.
+
+25. **Template Louvidian atualizado pelo utilizador (2026-12-19).**
+    - **Como atualizar:** o template local é a captura das páginas **publicadas** em louvidian.com/Template/… (funil 1300866). Passos:
+      1. Confirmar no Funnelish que as páginas estão publicadas (revisão gravada = publicada).
+      2. Comparar a página pública com `reference.html` (textos e `data-eid`).
+      3. Capturar de novo com `captureOriginalSite` e instalar com `scripts/install-visual-templates.mts`.
+      4. Atualizar `reference.html` e `manifest.json`. O `hydrated.html` do checkout é o `rendered.html` da captura sem scripts.
+      5. Verificar se os seletores de `visual-components.json` ainda existem.
+      6. Compor um produto com `scripts/check-composition.mts`; não escreve no estado.
+      - Os componentes (reviews, FAQ, hero-trust, etc.) vêm das páginas manuais da Liviara, não do template.
+    - **O que mudou desta vez:** logo do checkout (`780164`/`620248` → `280844`), contagem decrescente no checkout, barra "Veilig betalen / Discrete verzending / 90 dagen garantie" no hero da Sales Page, email support@louvidian.com na thank-you, e uma secção de reviews nova (`224139`) dentro da coluna principal.
+    - **O erro que apanhámos:** o compositor refazia a coluna principal só com a hero e as 4 features (`row.replaceChildren`), e qualquer bloco novo do template perdia-se.
+    - **A correção** (`fillTopReviews` em `visualComposition.ts`, com teste; `topReviews` em `visual-components.json`): o bloco fica depois das features e, depois do plano da IA, recebe as 3 primeiras reviews do concorrente (dos nossos componentes "reviews" ou "testimonials": nome, texto, foto) com as bandeiras do mercado de destino. Essas reviews saem do componente de baixo, sem duplicados. A nota e a contagem vêm do perfil, senão do concorrente, senão fica a frase do template. Sem reviews, o bloco esconde-se.
+    - **Regras do utilizador:** 90 dias sempre; email sempre support@louvidian.com.
+    - **Regra:** depois de atualizar o template, procurar blocos novos e confirmar que o compositor não os deita fora.
+26. **Estrutura das páginas: uma row, um container por contexto (utilizador, 2026-12-19).**
+    - **O que estava mal:** no advertorial do Zenvia, um único container leva tudo. Noutras sales pages criámos sections e rows à toa.
+    - **Regra:** a página inteira é **uma row**. No máximo duas: a primeira é a sales page em si; a segunda, quando faz sentido, leva a FAQ e o footer.
+    - Dentro da row há um **container por contexto**: o container da hero, o de cada secção, o da FAQ, etc.
+    - Dentro de cada container ficam as colunas/secções desse contexto (imagem à esquerda, texto à direita, como no template).
+    - Nunca um container que leva tudo, nem sections/rows novas para cada bloco.
+27. **Alinhamento a 10 px (utilizador, 2026-12-19; Pawclara ficou quase certo, mas teve de acertar à mão).**
+    - **Regra:** todas as caixas ficam a **10 px dos limites** no mobile.
+    - Imagem e texto alinham pela mesma linha: nunca uma imagem mais perto do limite do que o texto, nem texto mais para dentro do que a imagem.
+    - Antes de gravar, comparar a margem esquerda e a direita de imagens, títulos, parágrafos e botões; têm de bater certo.
+28. **Revisão de texto do Zenvia e do Pawclara já no Funnelish (2026-12-19).**
+    - **Médico com nome húngaro:** o advertorial dizia "Dr. Halász Mihály" no autor, na apresentação e na assinatura. Nas citações, a tradução já tinha mudado para "Michiel". A paciente era "Marjan" no início e "Margreet" no resto.
+      - **Causa:** a regra 6 da prompt de tradução manda trocar nomes. Mas `03-translation-execution.md` proíbe localizar "factual identities" e só diz explicitamente que os nomes de reviewers são localização comercial. O modelo tratou o médico do advertorial como pessoa real.
+      - **Agravante:** cada bloco é traduzido em separado, por isso o mesmo nome saiu diferente em blocos diferentes.
+      - **Correção:** "Dr. Michiel Visser" (Halász = pescador = Visser) e "Margreet" em todo o texto.
+      - **Regra:** autores, médicos e pacientes de um advertorial são personagens comerciais e localizam-se como os reviewers. Na revisão, procurar cada nome próprio e confirmar que é o mesmo em toda a página.
+    - **Preços do advertorial diferentes do checkout:** o advertorial dizia € 69,95, normal € 139,90 e € 139,95 no P.S.; o checkout tem 1x € 49,95, com preço normal € 100.
+      - **Regra:** o checkout manda. Depois de definir os preços, todos os preços escritos no advertorial e na sales page têm de bater com ele.
+    - **"Sehtropfen" não são "oogdruppels":** o produto do Pawclara são gotas no comer para a visão. O advertorial diz "Geen oogdruppels", mas a sales page chamava-lhe "oogdruppels" (Augentropfen).
+      - **Correção:** "zichtdruppels".
+      - **Regra:** termos do produto traduzem-se pelo sentido e têm de bater com o advertorial.
+    - **Outros erros de texto:**
+      - "All rights reserved." ficou em inglês no rodapé dos advertorials.
+      - O upsell dizia "€24.95" (com ponto). No Zenvia era também o preço errado: o produto do upsell está a € 44,95.
+      - O reviewer "Gisela T." (nome alemão) aparecia no cabeçalho de uma review assinada "Greet T.".
+      - Os textos do template misturavam "je" e "u" na mesma frase.
+    - **Como foi feito:** cada string foi trocada só nos elementos indicados, na última revisão do utilizador; o script recusa gravar se a página mudou entretanto. Depois de gravar, comparou-se elemento a elemento com o backup: só mudaram os elementos indicados, mais as normalizações do editor (`selected`).
+      - Script: `tmp/cmp/review-fix.mts`; backups em `tmp/cmp/review/backup`.
 
 **Ainda por decidir ou por fazer:**
 - Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de

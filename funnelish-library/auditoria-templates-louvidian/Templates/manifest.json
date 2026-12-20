@@ -3,42 +3,42 @@
     "page": "advertorial",
     "reference_url": "https://www.louvidian.com/Template/advertorial",
     "title": "DESCRIBE_ADV_ARTICLE",
-    "bytes": 127784,
-    "sha256": "b8d8e461319545d2f3fcbaba1ec6b47115f85b32008f1d23c4e6edf5ab667088"
+    "bytes": 127785,
+    "sha256": "6b3c42af4cc8bf43747cd3438b452a35dd2b919fb54576b1968e96f186657971"
   },
   {
     "page": "sales-page",
     "reference_url": "https://www.louvidian.com/Template/SalesPage",
     "title": "ProductName™ Product | Function/Promise + Pain-point solution - Realistic Time Frame!",
-    "bytes": 251701,
-    "sha256": "fa435b82db118e53b9163df1590273aa6013011d6e778f9446ca5594990f831c"
+    "bytes": 249542,
+    "sha256": "ae5b3b42016aa162d819196d2a4c37573c1f130017b2ecb961f60aafbeb6fc2c"
   },
   {
     "page": "checkout",
     "reference_url": "https://www.louvidian.com/Template/Checkout-1796731171238778",
     "title": "Checkout",
-    "bytes": 133410,
-    "sha256": "4dd26fcdf5e36f17d34545be483d9e85ac1a2236c2d97890bbc1a0de1d7dadc6"
+    "bytes": 138633,
+    "sha256": "7fba3dae931b062db85ce9e0772eb4fb8f31b4fa0916fe3f9250940ecd10b3e5"
   },
   {
     "page": "upsell-thank-you",
     "reference_url": "https://www.louvidian.com/Template/upsell-thankyou-1796731171293857",
     "title": "Thank you page 1",
-    "bytes": 27572,
-    "sha256": "405ea00a6fbaf1fc1f61187b1446ed8299f9279f0673162cc22e7a59f393dccb"
+    "bytes": 27697,
+    "sha256": "0621ac3cf69ed798ee64327d5c8eb1a2cbf3624e828a97759b8fecba10d92642"
   },
   {
     "page": "upsell-purchase",
     "reference_url": "https://www.louvidian.com/Template/Upsell-Checkout-1-1796731171272969",
     "title": "Upsell-Purchase",
-    "bytes": 30761,
-    "sha256": "89f59969f7178f055354af4a311306719bb6beed50acd2f5389e8fabd8b9cf00"
+    "bytes": 30870,
+    "sha256": "08319965d0e80547341b93ab18c23a109dd4527f1ee0d1642758d5f9a4de8a17"
   },
   {
     "page": "thank-you",
     "reference_url": "https://www.louvidian.com/Template/thank-you-page1-1782411752924892-1796731171286737",
     "title": "Thank you page",
-    "bytes": 26561,
-    "sha256": "4d5a5e1c20691cce71cd928485d08cbfdf1c53ee610f7b725b69c4e4e7d81c1d"
+    "bytes": 26674,
+    "sha256": "c7530aabd62e3e31b4d552243fae0571981419f1b984744d43e058f17f1a9874"
   }
 ]

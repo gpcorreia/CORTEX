@@ -20,6 +20,7 @@ import {
 import type { Product } from "../services/research.js";
 import { startFunnelSetup, loginFunnelish } from "../services/funnelSetup.js";
 import {readPipeline,syncPipeline,lifecycleFor,setWorkflowLifecycle} from '../services/workflowPipeline.js';
+import {archiveProject,restoreProject} from '../services/projectArchive.js';
 
 type Handler = (id: string) => Promise<unknown>;
 
@@ -53,7 +54,11 @@ export function createMonitorController(provider: () => Promise<Product[]>) {
       if(!state.products.some(p=>p.id===req.params.id)&&!state.projects[req.params.id]&&!await workflowView(req.params.id)){res.status(404).json({error:'Workflow não encontrado.'});return;}
       const view=await workflowView(req.params.id);
       if(!req.body.active&&['running','queued'].includes(view?.executionStatus??'')){res.status(409).json({error:'Aguarda pelo fim da operação em execução ou na fila antes de concluir.'});return;}
-      res.json(await setWorkflowLifecycle(req.params.id,req.body.active));
+      // Finishing moves the product's folder to the archive (D:\CORTEX_ARCHIVE);
+      // reactivating brings it back first. Either move fails before the state changes.
+      if(!req.body.active){const archived=await archiveProject(req.params.id);res.json({...await setWorkflowLifecycle(req.params.id,false,undefined,archived?.archivedPath),warning:archived?.warning||''});return;}
+      const restored=await restoreProject(req.params.id);
+      res.json({...await setWorkflowLifecycle(req.params.id,true),warning:restored?.warning||''});
     }catch(error){next(error);}}) as RequestHandler<any>,
     list: (async (_req, res, next) => {
       try {

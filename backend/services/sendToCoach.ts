@@ -39,6 +39,9 @@ async function send(candidates:CoachCandidate[],sheet:CoachSheet) {
  if(headerRow<0)throw Error('Não foi encontrado o cabeçalho Product name na spreadsheet.');
  const headers=snapshot.rows[headerRow];
  const indices=columns.map(name=>headers.findIndex(h=>key(h)===key(name)));
+ // The existing coach template still labels its country column G as "Kolom 7".
+ // Accept only this known legacy column; never guess an arbitrary empty column.
+ if(indices[5]<0 && key(headers[6])==='kolom7')indices[5]=6;
  const missing=columns.filter((_,i)=>indices[i]<0);
  if(missing.length)throw Error(`Faltam colunas na spreadsheet: ${missing.join(', ')}.`);
  const existing=new Set(snapshot.rows.slice(headerRow+1).map(row=>urlKey(row[indices[1]])).filter(Boolean));

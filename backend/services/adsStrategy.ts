@@ -49,7 +49,8 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
     index++;
     skipBlankLines();
     const headlineLine = /^H:\s*(.*?)\s*$/.exec(lines[index] ?? "");
-    if (!headlineLine?.[1]) fail("Headline H em falta ou vazia.");
+    // H: may be empty like PT: (the competitor ad has no headline; Meta leaves Title blank).
+    if (!headlineLine) fail("marcador H: em falta.");
     const headline = headlineLine![1];
     index++;
     skipBlankLines();
@@ -72,9 +73,7 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
     }
     if (index >= lines.length)
       fail(`END_AD em falta para anúncio ${ids.join(", ")}.`);
-    const primaryText = text.join("\n");
-    if (!primaryText.trim())
-      fail(`Primary Text vazio para anúncio ${ids.join(", ")}.`);
+    const primaryText = text.some((line) => line.trim()) ? text.join("\n") : "";
     blocks.push({ ids, cta, headline, primaryText });
     index++;
   }

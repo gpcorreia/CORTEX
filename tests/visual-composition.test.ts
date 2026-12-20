@@ -568,3 +568,43 @@ test("checkout, upsell and thank-you pages get our logo and the funnel colour on
   assert.match(yes.getAttribute("style"), /#a14d2a/);
   assert.match(no.getAttribute("style"), /#b0b3ba/, "the secondary button stays neutral");
 });
+
+test("the template's reviews block takes the competitor's first reviews, the market flags and no duplicates", async () => {
+  const { fillTopReviews } = await import("../backend/services/visualComposition.js");
+  const { parseHTML } = await import("linkedom");
+  const card = (eid: string, name: string) => `<div class="element-wrapper" data-eid="${eid}">
+    <div><img src="//img.funnelish.com/x/MAIN%20IMAGE.png"></div><div><img src="//img.funnelish.com/x/flag-nl.png"></div>
+    <h2>${name}</h2><div><img src="//img.funnelish.com/x/trustpilot.webp"></div><p>"TEXT"</p></div>`;
+  const { document: d } = parseHTML(`<html><body><div class="row-column">
+    <div class="element-wrapper container_224139">
+      <div data-eid="819570"><h2>Beoordeeld met een <strong>4,8/5</strong> door meer <strong>dan 12.220 tevreden klanten</strong></h2></div>
+      ${card("248924", "Peter van Dijk")}${card("463837", "Daan de Jong")}${card("819013", "Emma Bakker")}
+    </div></div></body></html>`);
+  // Two competitor reviews in the testimonials component (AI plan): name f5/f7, text f6/f8, photo i0/i4, flag i1/i5.
+  const { document: body } = parseHTML(`<html><body><main><div data-library-component="testimonials" id="t">
+    <h3 data-component-field="f2" data-funnel-block="b72">Echte gebruikers.</h3>
+    <div class="cbox"><img data-component-image="i0" data-funnel-media="vp9" src="data:image/gif;base64,R0"><img data-component-image="i1" src="x" data-hidden-template-sample="true">
+      <p data-component-field="f5" data-funnel-block="b74">Ilona M.</p><p data-component-field="f6" data-funnel-block="b77">"Ik sliep weer door."</p></div>
+    <div class="cbox"><img data-component-image="i4" src="data:image/gif;base64,R0"><img data-component-image="i5" src="x">
+      <p data-component-field="f7" data-funnel-block="b78">Erzsébet H.</p><p data-component-field="f8" data-funnel-block="b81">"Eindelijk vrij."</p></div>
+  </div></main></body></html>`);
+  const source: any = { blocks: [{ id: "b90", kind: "html", source: "<p>Beoordeeld met 4.9/5 door 3.400 klanten</p>" }] };
+  const result: any = fillTopReviews(d as any, body.querySelector("main")!, { block: ".container_224139", summary: '[data-eid="819570"] h2', cards: ['[data-eid="248924"]', '[data-eid="463837"]', '[data-eid="819013"]'] }, {}, source, ["funil/market-flags/nl.png", "funil/market-flags/be.png"]);
+  assert.equal(result.cards, 2);
+  const [first, second, third] = ["248924", "463837", "819013"].map((id) => d.querySelector(`[data-eid="${id}"]`)!);
+  assert.equal(first.querySelector("h2")!.textContent, "Ilona M.");
+  assert.equal(first.querySelector("h2")!.getAttribute("data-funnel-block"), "b74", "bound to the competitor text for the translation");
+  assert.equal(first.querySelector("p")!.getAttribute("data-funnel-block"), "b77");
+  const [photo, flag] = [...first.querySelectorAll("img")];
+  assert.equal(photo.getAttribute("data-funnel-media"), "vp9", "the competitor photo (a page media)");
+  assert.equal(flag.getAttribute("src"), "project:funil/market-flags/nl.png");
+  assert.equal([...second.querySelectorAll("img")][1].getAttribute("src"), "project:funil/market-flags/be.png");
+  assert.ok(second.querySelector("img")!.closest("[data-hidden-template-sample]"), "no photo: the frame is hidden, not the sample");
+  assert.equal(third.getAttribute("data-hidden-template-sample"), "true", "no third review: no sample TEXT card");
+  assert.equal(body.querySelector("#t"), null, "the reviews moved up: the emptied component goes, nothing shows twice");
+  assert.match(d.querySelector('[data-eid="819570"] h2')!.textContent!, /4\.9\/5.*3\.400 tevreden klanten/);
+  // No competitor reviews at all: the block is hidden.
+  const { document: d2 } = parseHTML(`<html><body><div class="container_224139"><h2>x</h2></div></body></html>`);
+  fillTopReviews(d2 as any, parseHTML("<html><body><main></main></body></html>").document.querySelector("main")!, { block: ".container_224139", cards: [] }, {}, { blocks: [] } as any);
+  assert.equal(d2.querySelector(".container_224139")!.getAttribute("data-hidden-template-sample"), "true");
+});

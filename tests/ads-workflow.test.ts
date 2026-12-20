@@ -82,6 +82,31 @@ test("translation failure preserves images; malformed strategy never calls trans
     await startAdsWorkflow(f.id,inputs,f.paths,f.deps);const last=await f.done();assert.equal(last!.xlsx,true);assert.equal(last!.images.status,"completed");assert.equal(last!.images.skipped,true);
   }finally{await f.cleanup();}
 });
+test("headline-only ads translate no empty text and export an empty Body", async () => {
+  const f = await fixture();
+  try {
+    await writeFile(path.join(f.project, "ads/creative_strategy.md"), "# 2,8\nCTA: Learn More\nH: Fresh\nPT:\n\nEND_AD");
+    let calls = 0;
+    f.deps.task = async (prompt) => {
+      calls++;
+      assert.match(prompt, /"id":"h"/);
+      assert.doesNotMatch(prompt, /"id":"pt"/);
+      return { result: { translations: [{ id: "h", text: "Fris" }], issues: [] }, usage: null };
+    };
+    await startAdsWorkflow(f.id, inputs, f.paths, f.deps);
+    const state = await f.done();
+    assert.equal(state!.translation.status, "completed", JSON.stringify(state));
+    assert.equal(state!.xlsx, true);
+    const translated = parseAdsStrategy(await readFile(path.join(f.project, "ads/creative_strategy_translated.md"), "utf8"));
+    assert.equal(translated[0].primaryText, "");
+    const headers = await inspectMetaTemplates(templates);
+    assert.equal(metaRows(headers, translated, validateAdsInputs(inputs), "Veloma", ["NL"])[0][headers.indexOf("Body")], "");
+    await startAdsWorkflow(f.id, { ...inputs, dailyBudget: "150" }, f.paths, f.deps);
+    await f.done();
+    assert.equal(calls, 1);
+  } finally { await f.cleanup(); }
+});
+
 test("deterministic campaign input validation",()=>{
   assert.equal(validateAdsInputs(inputs).dailyBudget,"100.00");
   for(const changes of [{startDate:"2027-02-31"},{startTime:"25:00"},{dailyBudget:"0"},{dailyBudget:"1.333"},{websiteUrl:"javascript:alert(1)"},{websiteUrl:"https://u:p@example.com"}])assert.throws(()=>validateAdsInputs({...inputs,...changes}));

@@ -17,6 +17,15 @@ interface Inputs {
   productImage: string | null;
   locale: string;
   currency: string;
+  bundles?: Bundle[];
+  upsell?: { price: number; compareAtPrice: number };
+  product?: { shopifyProductId?: string; unitCostEur?: number; defaultShippingEur?: number; status?: string };
+}
+interface Bundle {
+  quantity: number | string;
+  price: number | string;
+  compareAtPrice: number | string;
+  tag?: string;
 }
 interface CompetitorInput {
   advertorialUrl: string | null;
@@ -92,6 +101,66 @@ function renderCompetitors(values: CompetitorInput[]) {
   });
   el<HTMLButtonElement>("add-competitor").disabled = values.length >= 3;
 }
+// Bundles of the checkout step (parameters sheet since 2026-12-20).
+const moneyText = (v: number | string | undefined) => (v === undefined || v === "" ? "" : String(v).replace(".", ","));
+function renderBundles(values: Bundle[]) {
+  const rows = el("bundle-rows");
+  rows.replaceChildren();
+  values.forEach((value, i) => {
+    const row = document.createElement("div");
+    row.dataset.bundle = "";
+    row.className = "grid grid-cols-[4.5rem_1fr_1fr_1.3fr_auto] gap-2 items-end";
+    const cell = (key: keyof Bundle, label: string, placeholder: string, mode = "decimal") => {
+      const wrap = document.createElement("div");
+      const input = document.createElement("input");
+      input.id = `bundle-${key}-${i}`;
+      input.dataset.key = key;
+      input.className = "field w-full";
+      input.inputMode = mode;
+      input.placeholder = placeholder;
+      input.value = key === "price" || key === "compareAtPrice" ? moneyText(value[key]) : String(value[key] ?? "");
+      const title = document.createElement("label");
+      title.htmlFor = input.id;
+      title.className = "label text-xs";
+      title.textContent = label;
+      wrap.append(title, input);
+      return wrap;
+    };
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "✕";
+    remove.title = "Remover bundle";
+    remove.className = "text-rose-700 px-2 pb-2";
+    remove.onclick = () => {
+      const current = bundleValues();
+      current.splice(i, 1);
+      renderBundles(current);
+      markDirty();
+    };
+    row.append(
+      cell("quantity", "Qtd.", "3", "numeric"),
+      cell("price", "Preço de venda", "49,95"),
+      cell("compareAtPrice", "Preço riscado", "180"),
+      cell("tag", "Tag (opcional)", "2+1 GRATIS", "text"),
+      remove,
+    );
+    rows.append(row);
+  });
+  el<HTMLButtonElement>("add-bundle").disabled = values.length >= 6;
+}
+function bundleValues(): Bundle[] {
+  return [...el("bundle-rows").querySelectorAll<HTMLElement>("[data-bundle]")].map((row) => {
+    const get = (key: string) => row.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value.trim();
+    return { quantity: get("quantity"), price: get("price"), compareAtPrice: get("compareAtPrice"), tag: get("tag") };
+  });
+}
+el("add-bundle").onclick = () => {
+  const values = bundleValues();
+  if (values.length >= 6) return;
+  values.push({ quantity: "", price: "", compareAtPrice: "", tag: "" });
+  renderBundles(values);
+  markDirty();
+};
 el("add-competitor").onclick = () => {
   const values = competitorValues();
   if (values.length >= 3) return;
@@ -154,6 +223,13 @@ async function openProduct(p: Product) {
   selected = p;
   form.reset();
   renderCompetitors([{ advertorialUrl: "", salesPageUrl: "" }]);
+  renderBundles([1, 2, 3].map((quantity) => ({ quantity, price: "", compareAtPrice: "", tag: "" })));
+  el<HTMLInputElement>("upsell-price").value = "";
+  el<HTMLInputElement>("upsell-compare").value = "";
+  el<HTMLInputElement>("product-shopify-id").value = "";
+  el<HTMLInputElement>("product-unit-cost").value = "";
+  el<HTMLInputElement>("product-shipping").value = "";
+  el<HTMLSelectElement>("product-status").value = "active";
   inputsDirty = false;
   if (pollTimer) clearTimeout(pollTimer);
   el("workflow").hidden = true;
@@ -165,7 +241,7 @@ async function openProduct(p: Product) {
   dialog.hidden = false;
   try {
     const status = await api("/api/status");
-    if (status.inputSchema !== 6)
+    if (status.inputSchema !== 8)
       throw new Error(
         "O servidor está desatualizado. Não foram guardados inputs.",
       );
@@ -186,6 +262,13 @@ async function openProduct(p: Product) {
       el<HTMLInputElement>("same-product").checked = v.sameProduct === true;
       el<HTMLSelectElement>("locale").value = v.locale;
       el<HTMLSelectElement>("currency").value = v.currency ?? "";
+      if (v.bundles?.length) renderBundles(v.bundles);
+      el<HTMLInputElement>("upsell-price").value = moneyText(v.upsell?.price);
+      el<HTMLInputElement>("upsell-compare").value = moneyText(v.upsell?.compareAtPrice);
+      el<HTMLInputElement>("product-shopify-id").value = v.product?.shopifyProductId ?? "";
+      el<HTMLInputElement>("product-unit-cost").value = moneyText(v.product?.unitCostEur);
+      el<HTMLInputElement>("product-shipping").value = moneyText(v.product?.defaultShippingEur);
+      el<HTMLSelectElement>("product-status").value = v.product?.status ?? "active";
       productImage = v.productImage;
       showImage();
       await loadWorkflow(p.id);
@@ -256,6 +339,10 @@ form.addEventListener("submit", async (e) => {
   button.disabled = true;
   message("form-status", "A validar aprovação e guardar…");
   try {
+    const bundles = bundleValues().filter((b) => b.quantity || b.price || b.compareAtPrice);
+    if (!bundles.length) throw new Error("Indica pelo menos uma bundle (quantidade, preço de venda e preço riscado).");
+    const upsellPrice = el<HTMLInputElement>("upsell-price").value.trim(),
+      upsellCompare = el<HTMLInputElement>("upsell-compare").value.trim();
     await api(`/api/inputs/${selected.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -267,11 +354,19 @@ form.addEventListener("submit", async (e) => {
         productImage,
         locale: el<HTMLSelectElement>("locale").value,
         currency: el<HTMLSelectElement>("currency").value,
+        bundles,
+        upsell: upsellPrice || upsellCompare ? { price: upsellPrice, compareAtPrice: upsellCompare } : null,
+        product: {
+          shopifyProductId: el<HTMLInputElement>("product-shopify-id").value.trim(),
+          unitCostEur: el<HTMLInputElement>("product-unit-cost").value.trim(),
+          defaultShippingEur: el<HTMLInputElement>("product-shipping").value.trim(),
+          status: el<HTMLSelectElement>("product-status").value,
+        },
       }),
     });
     message(
       "form-status",
-      "Pasta do produto preparada e inputs.json guardado. Sessão 1 concluída; nenhuma etapa de IA foi iniciada.",
+      "Parâmetros guardados. O download começa sozinho; depois a IA escolhe as imagens para o generator numa única chamada e propõe as marcas.",
     );
     inputsDirty = false;
     await loadWorkflow(selected.id);

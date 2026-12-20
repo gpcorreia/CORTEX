@@ -22,8 +22,16 @@ test("shared blocks and unordered IDs retain their grouping without duplicate tr
 
 test("reject duplicate IDs, missing fields, unsupported CTAs and missing END_AD", () => {
   assert.throws(() => parseAdsStrategy(block().replace("END_AD", "") + "\n" + block("2")), /END_AD/);
-  for (const source of [block("1,1"), block()+"\n"+block(),block().replace("H: Heading", "H: "),block().replace("CTA: Learn More", "CTA: Unknown"),block().replace("PT:\n", ""),block().replace("END_AD", ""),block("0"),block("9007199254740992"),block("1", " "),""]) {
+  for (const source of [block("1,1"), block()+"\n"+block(),block().replace("H: Heading", "H: "),block().replace("CTA: Learn More", "CTA: Unknown"),block().replace("PT:\n", ""),block().replace("END_AD", ""),block("0"),block("9007199254740992"),""]) {
     assert.throws(() => parseAdsStrategy(source));
+  }
+});
+
+test("empty Primary Text is optional and round trips without invented copy", () => {
+  for (const text of ["", " ", "\n\n"]) {
+    const parsed = parseAdsStrategy(block("1", text));
+    assert.equal(parsed[0].primaryText, "");
+    assert.deepEqual(parseAdsStrategy(serializeAdsStrategy(parsed)), parsed);
   }
 });
 

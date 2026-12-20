@@ -14,7 +14,7 @@ import type {
 } from "./templateComposition.js";
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
-import { ensureMarketFlags, ensureReviewStars } from "./marketFlags.js";
+import { ensureMarketFlags, ensureReviewStars, ensureThemeCheck } from "./marketFlags.js";
 import { adaptLibraryComponents, withoutConsumed, type LibraryMemory } from "./libraryAdaptation.js";
 import { themeComparison } from "./funnelishLibrary.js";
 import {
@@ -77,6 +77,18 @@ export async function materializeVisualArchive(
       /(?:\.\.\/)*(?:resources\/)?([a-f0-9]{64}\.[a-z0-9]+)/g,
       (all, name) => urls.get(name) || all,
     );
+  // Template images already live in Funnelish: section 5 reuses their own links
+  // instead of uploading copies (user, 2026-12-20: navbar, banks, Bancontact,
+  // rating are template images; only the logo changes). Library archives only:
+  // a competitor's images are never linked.
+  if (path.resolve(archive).split(path.sep).includes("funnelish-library")) {
+    const manifest = JSON.parse(await readFile(path.join(archive, "manifest.json"), "utf8").catch(() => "{}"));
+    const origins: Record<string, string> = {};
+    for (const r of manifest.resources || [])
+      if (/^https:\/\/(img|images)\.funnelish\.com\//.test(r.url || ""))
+        for (const f of [r.file, r.replayFile]) if (f) origins[path.basename(f)] = r.url;
+    await writeFile(path.join(directory, "origins.json"), JSON.stringify(origins));
+  }
   for (const name of files) {
     const target = path.join(directory, name);
     try {
@@ -446,7 +458,7 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
   };
   const sections = [...root.children].filter((e) => e.tagName !== "STYLE");
   // Locate editorial start through actual headings/geometry, never competitor IDs.
-  const largeHeading = bundle.snapshot.nodes
+  const bigText = bundle.snapshot.nodes
     .filter(
       (n) =>
         ["H1", "H2", "H3", "P", "STRONG"].includes(n.tag) &&
@@ -454,9 +466,22 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
         n.rect.width > 0 &&
         parseFloat(n.style["font-size"]) >= 24,
     )
-    .sort((a, b) => a.rect.y - b.rect.y)[0];
+    .sort((a, b) => a.rect.y - b.rect.y);
+  // In the first screen the title is the LARGEST text, not the first: a promo
+  // bar ("Limited Time Offer – Act Fast!", 25px) sits above the 32px title.
+  const largeHeading = bigText
+    .filter((n) => n.rect.y < (bigText[0]?.rect.y ?? 0) + 900)
+    .sort((a, b) => parseFloat(b.style["font-size"]) - parseFloat(a.style["font-size"]) || a.rect.y - b.rect.y)[0];
+  // The hero title is the first BIG heading (>=24px). A small <h1> in a
+  // countdown/promo bar above it ("Limited Time Offer") is not the hero
+  // (Enery Saver, 2026-12-20: the bar was dropped as "hero", the real hero
+  // became feature 1 and none of the 4 template features were filled).
+  const bigH1 = [...main.querySelectorAll("h1")].find((e) => {
+    const n = metrics.get(e.getAttribute("data-visual-node") || "");
+    return !n || (n.rect.width > 0 && parseFloat(n.style["font-size"]) >= 24);
+  });
   const heading =
-    main.querySelector("h1") ||
+    bigH1 ||
     (largeHeading
       ? main.querySelector(`[data-visual-node="${largeHeading.id}"]`)
       : undefined) ||
@@ -488,8 +513,14 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
     ...main.querySelectorAll(
       '.sticky_show_after,.sticky,[class*="site-footer" i],[class*="navbar" i]',
     ),
-  ])
+  ]) {
+    // Funnelish marks a whole row "sticky" so its sidebar follows the scroll:
+    // that row holds the article itself, not a buy bar (Liftique, 2026-12-20:
+    // the whole advertorial body was dropped and only the template shell stayed).
+    if (heading && e.contains(heading)) continue;
+    if (e.matches(".sticky,.sticky_show_after") && visibleText(e).length > 600) continue;
     exclude(e, "Navigation/footer/sticky supplied by the Library template");
+  }
   // Fixed bars of the competitor (sticky buy bar, cookie bars) carry its own
   // name/CTA; our template has its own sticky CTA (safe-scissor, 2026-12-16).
   if (page === "content")
@@ -498,9 +529,48 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
       if (position === "fixed" && visibleText(e).trim())
         exclude(e, "Competitor fixed bar replaced by the Library sticky CTA");
     }
+  // Bundles/offer cards ("5x PowerSave™ £200 £79.99 £16.00 per piece Buy now",
+  // one card per quantity) live only in the checkout (user rule): the smallest
+  // element holding 2+ priced quantity cards leaves the sales body.
+  if (page === "content") {
+    const prices = (e: Element) =>
+      (visibleText(e).match(/[£$€]\s?\d+(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?\s?(?:€|kr|zł|Kč|Ft|lei|CHF)/g) || []).length;
+    // "5x PowerSave™ … £200 £79.99" cards, or "ORDER 1 · 50% OFF · £40 £19.95"
+    // cards (2+ children that each carry an old and a new price).
+    const bundleCards = (e: Element) => {
+      const quantities = visibleText(e).match(/(?<![\d.,])\d{1,2}\s?[x×]\s?\p{L}/giu) || [];
+      return (
+        (quantities.length >= 2 && prices(e) >= 4) ||
+        [...e.children].filter((c) => prices(c) >= 2).length >= 2
+      );
+    };
+    const pickers = [...main.querySelectorAll("div,section")].filter(
+      (e) => bundleCards(e) && ![...e.children].some(bundleCards),
+    );
+    for (const e of pickers) {
+      // Its own short header ("Over 60,000 verified customers / Join thousands…")
+      // would be left orphaned above nothing.
+      const header = e.previousElementSibling;
+      if (header && !header.querySelector("img,video,picture") && visibleText(header).length < 160)
+        exclude(header, "Header of the removed bundle cards");
+      exclude(e, "Bundle/offer cards: bundles only in the checkout");
+    }
+  }
   const remaining = [...root.children].filter((e) => e.tagName !== "STYLE");
   for (const e of remaining) {
     const t = visibleText(e);
+    // The competitor's contact block (its own e-mail) and legal-link line: our
+    // template footer has support@louvidian.com and our policies.
+    if (
+      page === "content" &&
+      t.length < 1600 &&
+      (/[\w.+-]+@[\w-]+\.[\w.]+/.test(t) ||
+        /(terms (and|&) conditions|privacy policy|shipping policy|refund policy|return policy).{0,40}(privacy|policy|disclaimer|terms)/i.test(t)) &&
+      !e.querySelector('details,[class*="faq" i],[class*="accordion" i]')
+    ) {
+      exclude(e, "Competitor contact/legal block supplied by the Library footer");
+      continue;
+    }
     if (
       t.length < 1600 &&
       /copyright|all rights reserved|alle rechten voorbehouden|alla rättigheter/i.test(
@@ -570,92 +640,180 @@ function authorizedTemplateText(d: Document, p: CompositionProduct) {
       .replace(/store[ _]?name/gi, (value) => p.storeName || value);
   }
 }
+/** The hero's trust line is the template's own row (stars, "Uitstekend 4,8",
+ *  "13.591 Beoordelingen") with the competitor's score and count: on Enery Saver and
+ *  Signals Remover (2026-12-20) the user removed our Trustpilot card and put this row
+ *  back by hand, the quote going into the template's testimonial card below the CTA.
+ *  Without a score or a count of the competitor (or the product profile) it stays hidden. */
 function fillHeroTrust(
   d: Document,
   p: CompositionProduct,
   source: PageCapture,
   components: Record<string, any>,
-  view: string,
   branded: boolean,
-  sourceReview?: TextBlock,
-  reviewers?: Record<string, string>,
 ) {
-  const slot = d.querySelector(components.heroTrustSlot || "__missing_slot__"),
-    markup = components.heroTrustMarkup?.[view];
-  if (!slot || !markup) return;
-  const testimonial =
-    source.blocks.find(
-      (b) =>
-        b.kind === "html" &&
-        opensQuote(plain(b.source)) &&
-        plain(b.source).length > 70,
-    ) || sourceReview;
-  // Without a real review the template's sample rating/count must not show.
-  if (!p.heroReviewHtml && !testimonial) {
-    // The slot is a container-box: hiding its closest .element-wrapper hid the
-    // whole hero copy column (headline, USPs, price, CTA). Hide the slot only.
+  const slot = d.querySelector(components.heroTrustSlot || "__missing_slot__");
+  if (!slot) return;
+  const proof = sourceProof(source);
+  const rating = (branded && p.heroRating) || proof.rating,
+    count = (branded && p.heroReviewCount) || proof.count;
+  if (!rating && !count) {
     (slot as HTMLElement).style.display = "none";
     slot.setAttribute("data-hidden-template-sample", "true");
     return;
   }
-  const holder = d.createElement("div");
-  holder.innerHTML = markup;
-  const component = holder.firstElementChild!,
-    field = component.querySelector('[data-component-field="review"]')!;
-  if (branded && p.heroReviewHtml)
-    field.innerHTML = canonical(p.heroReviewHtml);
-  else if (testimonial) {
-    field.innerHTML = testimonial.source;
-    field.setAttribute("data-funnel-block", testimonial.id);
+  const decimal = /^en\b/i.test(p.locale || "") ? "." : ",";
+  const digits = count.replace(/\D/g, "");
+  const shownCount = digits ? new Intl.NumberFormat(p.locale || "nl-NL").format(Number(digits)) + (/\+/.test(count) ? "+" : "") : "";
+  for (const e of [...slot.querySelectorAll("p,span,strong,h1,h2,h3,h4")]) {
+    if (e.querySelector("p,span,strong")) continue;
+    const t = e.textContent || "";
+    if (/\d[.,]\d/.test(t) && !/\d{3}/.test(t)) {
+      if (rating) e.textContent = t.replace(/\d[.,]\d/, rating.replace(/[.,]/, decimal));
+      else hideOptional(e);
+    } else if (/\d[\d.,]*\d{3}/.test(t)) {
+      if (shownCount) e.textContent = t.replace(/\d[\d.,]*\d{3}\+?/, shownCount);
+      else hideOptional(e);
+    }
   }
-  // A review card's body has no leading name: a <strong> inside it is emphasis.
-  const sourceName = (testimonial && testimonial !== sourceReview
-    ? parseHTML(
-        "<html><body>" + testimonial.source + "</body></html>",
-      ).document.querySelector("strong")?.textContent || ""
-    : "") || (testimonial && reviewers?.[testimonial.id]) || "";
-  const proof = source.blocks.find((b) =>
-      /\d[.,]\d\s*\/\s*5/.test(plain(b.source)),
-    ),
+}
+
+/** The competitor's aggregate score ("4,8/5") and review count, when it states them. */
+function sourceProof(source: PageCapture) {
+  const proof = source.blocks.find((b) => /\d[.,]\d\s*\/\s*5/.test(plain(b.source))),
     proofText = proof ? plain(proof.source) : "",
-    sourceRating = proofText.match(/(\d[.,]\d)\s*\/\s*5/)?.[1] || "",
     countBlock = source.blocks.find((b) =>
       /\d[\d.,]*\d\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i.test(plain(b.source)),
-    ),
-    sourceCount =
-      proofText
-        .split(/\/\s*5/)[1]
-        ?.match(/\d[\d.,\s]*\d/)?.[0]
-        ?.trim() ||
-      (countBlock ? plain(countBlock.source).match(/\d[\d.,]*\d/)?.[0] || "" : "");
-  const values: Record<string, string> = {
-    name: branded ? p.heroReviewName || sourceName : sourceName,
-    rating: branded ? p.heroRating || sourceRating : sourceRating,
-    count: branded ? p.heroReviewCount || sourceCount : sourceCount,
+    );
+  // "Excellent ⭐ 4.8 | 13,420 reviews" (Liftique, 2026-12-20): the count is the number
+  // right before the word, never the first number of the line ("4.8" became "48"),
+  // and a lone score ≤5 in that line is the rating even without "/5".
+  const countText = countBlock ? plain(countBlock.source) : "";
+  const lineRating = countText.match(/(?<![\d.,])([0-5][.,]\d)(?![\d.,]*\d{3})(?!\d)/)?.[1] || "";
+  return {
+    rating: proofText.match(/(\d[.,]\d)\s*\/\s*5/)?.[1] || lineRating,
+    count:
+      proofText.split(/\/\s*5/)[1]?.match(/\d[\d.,\s]*\d/)?.[0]?.trim() ||
+      countText.match(/(\d[\d.,]*\d)\+?\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i)?.[1] || "",
   };
-  for (const [key, value] of Object.entries(values)) {
-    const e = component.querySelector(`[data-component-field="${key}"]`);
-    if (!e) continue;
-    e.textContent = value;
-    if (!value && key === "name") {
-      (e as HTMLElement).style.display = "none";
-      // "Geplaatst op:" has no date of its own: without a reviewer it is an empty label.
-      const posted = component.querySelector(".tp-posted") as HTMLElement | null;
-      if (posted) posted.style.display = "none";
+}
+
+/**
+ * The template's own reviews block on the Sales Page (heading, score line and three
+ * cards: photo, flag, name, Trustpilot, text), added to the template on 2026-12-18.
+ * The user's rule: it shows the competitor's reviews. Its first three reviews, already
+ * read into our reviews component in the body (names, texts, photos, market flags,
+ * bound to the competitor's blocks for the translation), move into the three cards and
+ * leave that component, so no review shows twice; the flags are the target market's.
+ * Score and count: the product
+ * profile's, else the competitor's, else the template's line stays. Without competitor
+ * reviews the block is hidden (no sample "TEXT" cards).
+ */
+export function fillTopReviews(
+  d: Document,
+  main: Element,
+  config: { block?: string; summary?: string; cards?: string[] } | undefined,
+  p: Pick<CompositionProduct, "heroRating" | "heroReviewCount">,
+  source: PageCapture,
+  flags: string[] = [],
+) {
+  const block = config?.block ? d.querySelector(config.block) : null;
+  if (!block) return null;
+  const hideSample = (e: Element) => {
+    e.setAttribute("style", (e.getAttribute("style") || "").replace(/;?\s*display\s*:[^;]*/gi, "") + ";display:none !important");
+    e.setAttribute("data-hidden-template-sample", "true");
+  };
+  // The competitor's review cards, in either of our components: the Library
+  // "reviews" cards (code) or the "testimonials" component (AI plan).
+  const found: { name: Element; text: Element | null; photo: Element | null; flag: Element | null; card: Element; group: Element }[] = [];
+  for (const root of [main, d.body]) {
+    for (const group of root.querySelectorAll('[data-library-adapted="reviews"]'))
+      for (const box of group.querySelectorAll(".el-615211 > .container-box")) {
+        const name = box.querySelector('[data-component-field^="f"]');
+        const n = Number(name?.getAttribute("data-component-field")?.slice(1));
+        if (!name || !n) continue;
+        found.push({ name, text: box.querySelector(`[data-component-field="f${n + 1}"]`), photo: box.querySelector(`img[data-component-image="i${n - 3}"]`), flag: box.querySelector(`img[data-component-image="i${n - 2}"]`), card: box, group });
+      }
+    for (const group of root.querySelectorAll('[data-library-component="testimonials"]')) {
+      const names: Element[] = [];
+      for (let k = 0; group.querySelector(`[data-component-field="f${5 + 2 * k}"]`); k++) names.push(group.querySelector(`[data-component-field="f${5 + 2 * k}"]`)!);
+      names.forEach((name, k) => {
+        if (name.closest("[data-hidden-template-sample]") || !(name.textContent || "").trim()) return;
+        // The card: the largest box around the name that holds no other card's name.
+        let card = name;
+        while (card.parentElement && card.parentElement !== group && !names.some((o) => o !== name && card.parentElement!.contains(o))) card = card.parentElement;
+        found.push({ name, text: group.querySelector(`[data-component-field="f${6 + 2 * k}"]`), photo: group.querySelector(`img[data-component-image="i${4 * k}"]`), flag: group.querySelector(`img[data-component-image="i${4 * k + 1}"]`), card, group });
+      });
     }
   }
-  // The Trustpilot mark and an aggregate rating/count are store claims: show
-  // them only when the product profile states them, never the competitor's.
-  if (!(branded && (p.heroRating || p.heroReviewCount)))
-    for (const e of [...component.querySelectorAll(".tp-logo,.tp-footer")]) {
-      (e as HTMLElement).style.display = "none";
-      e.setAttribute("data-hidden-template-sample", "true");
-    }
-  slot.replaceChildren(component);
+  for (let i = found.length - 1; i >= 0; i--) if (found.findIndex((r) => r.name === found[i].name) !== i) found.splice(i, 1);
+  if (!found.length) {
+    hideSample(block);
+    return { cards: 0 };
+  }
+  const copy = (target: Element | null, from: Element | null) => {
+    if (!target || !from) return;
+    target.innerHTML = from.innerHTML;
+    for (const a of [...from.attributes]) if (a.name.startsWith("data-funnel-")) target.setAttribute(a.name, a.value);
+  };
+  const shown = (e: Element | null) => Boolean(e && !e.closest("[data-hidden-template-sample]"));
+  const image = (target: Element | undefined, from: Element | null, cover: boolean) => {
+    if (!target) return;
+    const src = from?.getAttribute("data-src") || from?.getAttribute("src") || "";
+    // A competitor photo is either a URL or a page media (data-funnel-media, resolved later).
+    if (!shown(from) || (!from!.getAttribute("data-funnel-media") && (!src || src.startsWith("data:"))))
+      return hideSample(target.closest(".element-wrapper") || target);
+    for (const a of ["srcset", "data-src", "data-srcset"]) target.removeAttribute(a);
+    target.setAttribute("src", src);
+    for (const a of [...from!.attributes]) if (a.name.startsWith("data-funnel-")) target.setAttribute(a.name, a.value);
+    if (cover) (target as HTMLElement).style.objectFit = "cover";
+  };
+  const cards = (config?.cards || []).map((s) => block.querySelector(s));
+  const used = new Set<Element>();
+  let moved = 0;
+  cards.forEach((card, k) => {
+    if (!card) return;
+    const review = found[k];
+    if (!review) return hideSample(card);
+    copy(card.querySelector("h1,h2,h3,h4"), review.name);
+    copy(card.querySelector("p"), review.text);
+    const [photo, flag] = [...card.querySelectorAll("img")];
+    image(photo, review.photo, true);
+    // Flags of the target market (the user's rule), like our reviews cards.
+    if (flag && flags.length) {
+      for (const a of ["srcset", "data-src", "data-srcset"]) flag.removeAttribute(a);
+      flag.setAttribute("src", "project:" + flags[k % flags.length]);
+    } else image(flag, review.flag, false);
+    review.card.remove();
+    used.add(review.group);
+    moved++;
+  });
+  // A component left without cards goes (its heading named reviews that moved up).
+  let left = 0;
+  for (const group of used) {
+    const rest = found.filter((r) => r.group === group && r.card.isConnected).length;
+    left += rest;
+    if (!rest) group.remove();
+    else if (rest < 3) group.querySelector(".el-615211")?.setAttribute("data-partial-row", "");
+  }
+  // Score line: "… <strong>4,8/5</strong> … <strong>dan 12.220 tevreden klanten</strong>".
+  const proof = sourceProof(source);
+  const rating = p.heroRating || proof.rating, count = p.heroReviewCount || proof.count;
+  const strongs = config?.summary ? [...(block.querySelector(config.summary)?.querySelectorAll("strong") || [])] : [];
+  if (rating && strongs[0]) strongs[0].textContent = strongs[0].textContent!.replace(/\d[.,]\d/, rating);
+  if (count && strongs[1]) strongs[1].textContent = strongs[1].textContent!.replace(/\d[\d.,\s]*\d/, count);
+  return { cards: moved, left, rating: rating || null, count: count || null };
 }
 
 /** Quotation marks used to open testimonials across our markets (incl. „ and «). */
 const opensQuote = (s: string) => /^["“”„«‹'‘]/.test(s);
+/** A price or a saving ("Save €23.95", "Bespaar 12,00 €"): offer text, never a benefit. */
+const MONEY = /[€$£]\s?\d|\d[\d.,]*\s?(?:€|kr\b|zł|eur\b)/i;
+/** The offer's saving alone ("Bespaar € 23,95"); "Bespaar tot € 180 per maand op elektriciteit" is a benefit. */
+const offerLine = (text: string) =>
+  MONEY.test(text) && text.replace(new RegExp(MONEY.source + "[\\d.,]*", "gi"), " ").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length <= 2;
+/** First-person words of a customer comment, in the competitor languages we meet. */
+const FIRST_PERSON = /\b(?:I|I've|I'm|my|me|ik|mijn|mij|ich|mein|meine|mir|mich|j'ai|mon|mes|yo|mis|io|eu|meu|minha|jag|mitt|jeg|minä|mój|moja)\b/i;
 const priceText =
   /^\s*(?:[-–]?\s*(?:[€$£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:kr|:-|€|eur|sek|nok|dkk|zł|kč|ft|chf|lei|\$|£))\s*){1,2}$/i;
 /** Hero facts read from the competitor's own hero, in DOM order. Never invented. */
@@ -676,6 +834,8 @@ export interface SourceHero {
   /** The first offer of a bundle picker ("Buy 1 · 50% OFF · €33,99 · ~~€76,95~~"):
    *  plain price text from <div>s the text blocks never cover. Numbers only. */
   offer?: { price: string; compareAt?: string };
+  /** The competitor's other hero gallery pictures (captured URLs), first one excluded. */
+  gallery?: string[];
   /** A real customer comment from the competitor page, when none is quoted. */
   review?: TextBlock;
   /** Reviewer names printed in the competitor's review cards, by quote block id. */
@@ -804,7 +964,7 @@ export function sourceHeroFacts(region: Element, blocks: TextBlock[]): SourceHer
   const itemText = (parts: TextBlock[]) => plain(parts.map((b) => b.source).join(""));
   let usable = [...items.entries()].filter(([, parts]) => {
     const text = itemText(parts);
-    return !opensQuote(text) && text.length >= 8 && text.length <= 140;
+    return !opensQuote(text) && text.length >= 8 && text.length <= 140 && !offerLine(text);
   });
   // Benefits come as a run of sibling items (pills in one grid, bullets in one
   // list). With such a run, stock, shipping and countdown lines are not USPs.
@@ -935,6 +1095,8 @@ function hideIconOnlyRows(root: Element) {
     wrapper.setAttribute("data-hidden-template-sample", "true");
   }
 }
+/** "93% verkocht" of the template stock bar, in the market language. */
+const SOLD: Record<string, string> = { nl: "verkocht", de: "verkauft", en: "sold", fr: "vendu", es: "vendido", it: "venduto", pt: "vendido", sv: "sålt", da: "solgt", nb: "solgt", no: "solgt", fi: "myyty", pl: "sprzedane" };
 function hideOptional(e: Element | null | undefined) {
   const wrapper = (e?.closest(".element-wrapper") || e) as HTMLElement | null;
   if (wrapper) {
@@ -1009,14 +1171,15 @@ function fillHero(
     ),
   );
   // The template's own last line ("Geen resultaat? Geld terug!") is our
-  // guarantee: always shown, never taken by a competitor USP.
+  // guarantee: shown unless the competitor has a fifth hero USP of its own
+  // (Signals Remover, 2026-12-20: the user put "Recommended by dermatologists" there).
   const guarantee = (e: Element) => /^Geen resultaat\?/i.test((e.textContent || "").trim());
   let sourceSlot = 0;
   usp.forEach((e, i) => {
     if (typography.uspFontFamily)
       (e as HTMLElement).style.fontFamily = typography.uspFontFamily;
     if (p.heroUsps?.[i]) e.textContent = p.heroUsps[i];
-    else if (guarantee(e)) return;
+    else if (guarantee(e) && !(facts.uspGroups ? facts.uspGroups[sourceSlot] : facts.usps[sourceSlot])) return;
     else {
       // The competitor's own hero USPs (between headline and CTA) come first;
       // ✔-prefixed lines elsewhere (e.g. a final offer box) are only a fallback.
@@ -1053,27 +1216,12 @@ function fillHero(
       else if (facts.offer) e.textContent = facts.offer.price;
       else hideOptional(e);
     } else if (t === "50% KORTING") {
+      // The badge and the CTA keep the template's own text (user, 2026-12-20:
+      // the competitor's "86% KORTING" / "ORDER NOW – UP TO 70% OFF" were put
+      // back by hand to the template's 50%). Only product parameters change them.
       if (p.offerText) e.textContent = p.offerText;
-      else if (!p.price && facts.discountPercent) e.textContent = facts.discountPercent + "% KORTING";
-      else if (!p.price) hideOptional(e);
-    } else if (/BESTEL NU MET/.test(t)) {
+    } else if (/BESTEL NU\s+MET/.test(t)) {
       if (p.ctaText) e.textContent = p.ctaText;
-      else if (genericCta(facts.cta)) {
-        if (facts.discountPercent) e.textContent = (e.textContent || "").replace(/\d{1,2}\s?%/, facts.discountPercent + "%");
-      } else if (facts.cta) {
-        fillFromBlock(e, facts.cta);
-        // The competitor's second button line ("+ free test glass →") stays in the
-        // button, as a sibling: inside the b77 element it would change that block's
-        // structure and the translation check rejects it.
-        let last: Element = e;
-        for (const extra of facts.ctaExtra || []) {
-          const span = e.ownerDocument.createElement("span");
-          span.innerHTML = extra.source;
-          span.setAttribute("data-funnel-block", extra.id);
-          last.after(e.ownerDocument.createTextNode(" "), span);
-          last = span;
-        }
-      }
     } else if (/Actie eindigt/.test(t)) {
       if (p.heroSubheadline) e.textContent = p.heroSubheadline;
       else if (facts.caption) fillFromBlock(e, facts.caption);
@@ -1083,7 +1231,12 @@ function fillHero(
   // Sample stock level ("93% verkocht") is scarcity without a data source.
   // Shown only with an explicit stockPercent parameter in run/product-profile.json.
   for (const stock of [...hero.querySelectorAll(".stock-progress")]) {
-    if (!p.stockPercent) { hideOptional(stock); continue; }
+    const sold = SOLD[(p.locale || "nl").slice(0, 2).toLowerCase()] || "sold";
+    for (const e of [stock, ...stock.parentElement ? [stock.parentElement] : []])
+      for (const node of [...e.querySelectorAll("script")]) node.textContent = (node.textContent || "").replace(/% verkocht/g, "% " + sold);
+    const label0 = stock.querySelector(".stock-label");
+    if (label0) label0.textContent = (label0.textContent || "").replace(/verkocht/, sold);
+    if (!p.stockPercent) continue;
     const fill = stock.querySelector(".stock-fill") as HTMLElement | null,
       label = stock.querySelector(".stock-label");
     if (fill) fill.style.width = p.stockPercent + "%";
@@ -1100,10 +1253,31 @@ function fillHero(
     image.setAttribute("src", heroFile ? "project:" + heroFile : sourceHero!);
     (image as HTMLElement).style.aspectRatio = "1";
     (image as HTMLElement).style.objectFit = "contain";
-    // Optional gallery slots remain in the template. With one approved hero,
-    // sample thumbnails are not product content and must stay hidden.
+    // Slide 1 is our hero; the next slides are the competitor's other hero
+    // pictures (their Brand & Media edit when there is one). Without them the
+    // sample thumbnails are not product content and stay hidden.
     const gallery = image.closest(".image-slider");
-    if (gallery)
+    // Only Brand & Media edits: an unedited competitor picture may show its brand.
+    const extra = (facts.gallery || [])
+      .map((u) => p.assetOverrides?.[normalize(u)])
+      .filter((edited): edited is string => Boolean(edited))
+      .map((edited) => "project:" + edited);
+    const thumbs = gallery ? [...gallery.querySelectorAll(".is-thumbs-wrapper img")] : [];
+    if (gallery && extra.length && thumbs.length >= 2) {
+      const slides = [image.getAttribute("src") || "", ...extra];
+      thumbs.forEach((thumb, i) => {
+        const wrapper = (thumb.closest(".is-thumbnail") || thumb) as HTMLElement;
+        if (!slides[i]) {
+          wrapper.style.display = "none";
+          return;
+        }
+        thumb.setAttribute("src", slides[i]);
+        wrapper.setAttribute("data-img", slides[i]);
+        for (const a of ["srcset", "data-src", "data-srcset"]) thumb.removeAttribute(a);
+        thumb.removeAttribute("style");
+        (thumb as HTMLElement).style.objectFit = "contain";
+      });
+    } else if (gallery)
       for (const e of [
         ...gallery.querySelectorAll(".is-thumbs-wrapper,.prev,.next"),
       ])
@@ -1126,6 +1300,12 @@ function fillHero(
   else if (testimonial && sourceTestimonial) {
     testimonial.innerHTML = sourceTestimonial.source;
     testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
+    // The reviewer's name printed before the comment ("<strong>Charlotte Collins</strong> I've tried…")
+    // is not part of the template card: hidden, so the block keeps its structure for the translation.
+    const lead = testimonial.querySelector("strong");
+    const name = lead && (lead.textContent || "").trim();
+    if (lead && name && name.split(/\s+/).length <= 4 && !/[.!?:]/.test(name) && plain(testimonial.textContent || "").startsWith(name))
+      ((lead.parentElement && lead.parentElement !== testimonial && (lead.parentElement.textContent || "").trim() === name ? lead.parentElement : lead) as HTMLElement).style.display = "none";
   } else if (testimonial) hideOptional(testimonialCard(testimonial, hero));
 }
 
@@ -1187,7 +1367,8 @@ function fillFeatureComponents(
   selectors: string[],
 ) {
   const metrics = new Map(snapshot.nodes.map((n) => [n.id, n]));
-  let featurePrefixEnded = false;
+  let featurePrefixEnded = false,
+    foundFeature = false;
   const sections = [...body.main.children].filter((section) => {
     if (featurePrefixEnded) return false;
     if (!visibleText(section) && !section.querySelector("img")) return false;
@@ -1214,9 +1395,12 @@ function fillFeatureComponents(
           0) > 200,
     );
     if (!balanced || !images) {
-      featurePrefixEnded = true;
+      // A trust strip ("As seen in…") before the first feature is skipped;
+      // after the features have started, the first other section ends them.
+      if (foundFeature) featurePrefixEnded = true;
       return false;
     }
+    foundFeature = true;
     return true;
   });
   const filled: Element[] = [];
@@ -1259,7 +1443,8 @@ function fillFeatureComponents(
     if (largeImages.length > 1) break;
     // Unknown editorial children must not be discarded by mapping only the
     // first paragraph into a card. Fall back to the intact source section.
-    const buttons = [...section.querySelectorAll("a.btn,a.btn-v2")],
+    // Funnelish buttons are <a class=btn> or <div class=btn data-goto-element>.
+    const buttons = [...section.querySelectorAll(".btn,.btn-v2")],
       lastButton = buttons
         .map((e) => metrics.get(e.getAttribute("data-visual-node") || "")?.rect)
         .filter(Boolean)
@@ -1271,8 +1456,16 @@ function fillFeatureComponents(
         !heading.contains(e) &&
         e !== heading &&
         !originalCopy.contains(e) &&
-        !e.closest("a.btn,a.btn-v2"),
+        !e.closest(".btn,.btn-v2"),
     );
+    // A short label above the title ("Rated 4.8/5 by customers") has no slot in
+    // the template feature: it is dropped, never a reason to skip the feature.
+    const headingTop = metrics.get(heading.getAttribute("data-visual-node") || "")?.rect.y;
+    const isEyebrow = (e: Element) => {
+      const n = metrics.get(e.getAttribute("data-visual-node") || "");
+      return Boolean(n && headingTop !== undefined && n.rect.y + n.rect.height <= headingTop + 2 && visibleText(e).length < 60);
+    };
+    for (let i = extra.length - 1; i >= 0; i--) if (isEyebrow(extra[i])) extra.splice(i, 1);
     if (
       extra.some((e) => {
         const n = metrics.get(e.getAttribute("data-visual-node") || "");
@@ -1301,30 +1494,21 @@ function fillFeatureComponents(
       picture.setAttribute("src", image.getAttribute("src") || "");
       picture.setAttribute("alt", image.getAttribute("alt") || "");
     }
-    // CTA text and the caption under it come from the source section. Template
-    // sample urgency/scarcity ("eindigt vanavond 23:59", "nog maar 5 stuks")
-    // has no data source and is removed when the competitor has no equivalent.
+    // The template's button text stays as it is (user, 2026-12-20: "os botões
+    // não é para se alterar"). Only the caption under it comes from the source;
+    // template sample urgency ("eindigt vanavond 23:59") with no source
+    // equivalent is removed.
     const transplant = (to: Element, from: Element) => {
       to.innerHTML = from.innerHTML;
       for (const a of [...from.attributes])
         if (a.name.startsWith("data-funnel-")) to.setAttribute(a.name, a.value);
     };
-    const sourceButton = buttons[buttons.length - 1];
     const templateButton = target.querySelector("a.btn,a.btn-v2");
     if (templateButton) {
-      const head = templateButton.querySelector(".btn-headline"),
-        sub = templateButton.querySelector(".btn-sub-headline"),
-        sourceHead = sourceButton?.querySelector(".btn-headline") || sourceButton,
-        sourceSub = sourceButton?.querySelector(".btn-sub-headline");
-      if (head && sourceHead && visibleText(sourceHead)) transplant(head, sourceHead);
-      if (sub) {
-        if (sourceSub && visibleText(sourceSub)) transplant(sub, sourceSub);
-        else sub.remove();
-      }
       const captionWrapper = templateButton.closest(".element-wrapper")?.nextElementSibling;
       if (captionWrapper?.matches(".element-wrapper") && !captionWrapper.querySelector("img,a,button")) {
         const paragraph = captionWrapper.querySelector("p"),
-          sourceCaption = extra.find((e) => !e.closest("a.btn,a.btn-v2"));
+          sourceCaption = extra.find((e) => !e.closest(".btn,.btn-v2"));
         if (paragraph && sourceCaption) transplant(paragraph, sourceCaption);
         else hideOptional(captionWrapper);
       }
@@ -1578,6 +1762,10 @@ function fillShellFields(
  *  colour (Zenvia, 2026-12-18: only the advertorial and Sales Page were branded).
  *  The "no, thanks" buttons stay neutral. */
 export function brandFixedPage(d: Document, components: Record<string, any>, p: Pick<CompositionProduct, "logo" | "colour">) {
+  // Template sample blocks with no product data (checkout testimonials "Peter van Dijk"
+  // with an empty quote) are removed, as the user did by hand (Enery Saver, 2026-12-20).
+  for (const selector of components.removeSamples || [])
+    for (const e of [...d.querySelectorAll(selector)]) (e.closest(".element-wrapper") || e).remove();
   if (p.logo)
     for (const selector of components.logos || [])
       for (const image of [...d.querySelectorAll(selector)]) {
@@ -1907,9 +2095,22 @@ export async function composeVisualPages(
           // the visible heading highest on the page.
           const top = (e: Element) =>
             byId.get(e.getAttribute("data-visual-node") || "")?.rect.y ?? Infinity;
+          // In the first screen the LARGEST heading wins over the first one: a
+          // promo bar ("Limited Time Offer – Act Fast!", 25px) sits above the
+          // 32px product title (Enery Saver, 2026-12-20).
+          const size = (e: Element) =>
+            Math.max(
+              ...[e, ...e.querySelectorAll("strong,b,span")].map((x) =>
+                parseFloat(byId.get(x.getAttribute("data-visual-node") || "")?.style["font-size"] || "0") || 0,
+              ),
+            );
+          const firstTop = Math.min(...[...headlineElements.values()].map(top));
           const heroHeadings = [...headlineElements.entries()].sort(
             ([, a], [, b]) =>
-              Number(b.tagName === "H1") - Number(a.tagName === "H1") || top(a) - top(b),
+              Number(b.tagName === "H1") - Number(a.tagName === "H1") ||
+              Number(top(b) < firstTop + 900) - Number(top(a) < firstTop + 900) ||
+              (top(a) < firstTop + 900 ? size(b) - size(a) : 0) ||
+              top(a) - top(b),
           );
           if (heroHeadings.length) {
             // fillHero and the typography read "the first headline": make it this one.
@@ -1947,6 +2148,18 @@ export async function composeVisualPages(
             })[0];
           const heroFacts: SourceHero =
             page === "content" ? sourceHeroFacts(heroRegion, discovered) : { usps: [] };
+          // The competitor's hero gallery (after its first picture, which our hero
+          // replaces) fills the template slider's other slides, as the user did by
+          // hand on Enery Saver (2026-12-20): generated hero GIF + 2 competitor images.
+          if (page === "content") {
+            const realUrl = (img: Element) => {
+              const node = img.getAttribute("data-visual-node");
+              const found = original.snapshot.occurrences.filter((o) => o.node === node && ["image", "lazy"].includes(o.kind)).map((o) => o.url);
+              return [...found, img.getAttribute("data-src") || "", img.getAttribute("src") || ""].find((u) => u && !u.startsWith("data:")) || "";
+            };
+            const gallery = [...heroRegion.querySelectorAll(".image-slider img, [class*='gallery' i] img, [class*='carousel' i] img")].map(realUrl).filter(Boolean);
+            heroFacts.gallery = gallery.filter((u, i) => gallery.findIndex((x) => normalize(x) === normalize(u)) === i).slice(1, 4);
+          }
           // Bundle pickers (Kaching and similar apps) render outside the light
           // DOM the snapshot keeps: the archive's rendered page still has them.
           if (page === "content" && !heroFacts.price && !heroFacts.offer) {
@@ -1962,8 +2175,14 @@ export async function composeVisualPages(
             );
           // No quoted testimonial: the first real customer comment from the
           // competitor's testimonials/reviews section fills the hero comment.
+          const heroUsed = new Set([...heroFacts.usps, heroFacts.promise, heroFacts.price, heroFacts.cta, ...(heroFacts.ctaExtra ?? []), heroFacts.caption].filter(Boolean).map((b) => b!.id));
           if (page === "content")
             heroFacts.review = discovered.find((b) => {
+              const t = plain(b.source);
+              const e = metadataDoc.querySelector(`[data-funnel-block="${b.id}"]`);
+              return b.kind === "html" && !heroUsed.has(b.id) && t.length > 70 && t.length < 420 && heroRegion.contains(e) &&
+                FIRST_PERSON.test(t) && !MONEY.test(t) && !e?.closest("h1,h2,h3,table,a,button,details,[class*=faq i]");
+            }) || discovered.find((b) => {
               const t = plain(b.source);
               const e = metadataDoc.querySelector(`[data-funnel-block="${b.id}"]`);
               return b.kind === "html" && t.length > 70 && t.length < 420 && !heroRegion.contains(e) &&
@@ -2130,6 +2349,19 @@ export async function composeVisualPages(
           }
           if (stage !== "source")
             fillShellFields(d, components, p, template, page, view, sidebarGroups);
+          if (stage !== "source" && /^#[0-9a-f]{6}/i.test(p.colour || "")) {
+            // Hero USP check seals and the alternating feature backgrounds take the
+            // theme colour (user's hand edits on Enery Saver, 2026-12-20).
+            const check = (components.themeChecks || []).length ? await ensureThemeCheck(project, p.colour) : null;
+            for (const selector of check ? components.themeChecks : [])
+              for (const img of [...d.querySelectorAll(selector)]) {
+                img.setAttribute("src", "project:" + check);
+                for (const a of ["srcset", "data-src", "data-srcset"]) img.removeAttribute(a);
+              }
+            for (const selector of components.featureTints || [])
+              for (const e of [...d.querySelectorAll(selector)])
+                (e as HTMLElement).style.backgroundColor = p.colour.slice(0, 7) + "21";
+          }
           let slot: Element | undefined;
           if (page === "advertorial") {
             slot = d.querySelector(components.articleSlot) || undefined;
@@ -2144,16 +2376,7 @@ export async function composeVisualPages(
               throw Error(
                 "Sales Page: hero inexistente na biblioteca validada",
               );
-            fillHeroTrust(
-              d,
-              p,
-              workingSource,
-              components,
-              view,
-              stage !== "source",
-              heroFacts?.review,
-              heroFacts?.reviewers,
-            );
+            fillHeroTrust(d, p, workingSource, components, stage !== "source");
             if (stage !== "source") {
               fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
               hideIconOnlyRows(hero);
@@ -2194,7 +2417,14 @@ export async function composeVisualPages(
                   template: target.className,
                 };
               });
-            row.replaceChildren(heroWrapper, ...features);
+            // The template's own reviews block (after the features) stays; it is
+            // filled with the competitor's reviews once they are read (fillTopReviews).
+            let topReviews = components.topReviews?.block
+              ? row.querySelector(components.topReviews.block)
+              : null;
+            while (topReviews && topReviews.parentElement !== row)
+              topReviews = topReviews.parentElement;
+            row.replaceChildren(heroWrapper, ...features, ...(topReviews ? [topReviews] : []));
             const footer = d.querySelector(components.footer);
             const keep = new Set<Element>([
               ...(((components.navbar || []) as string[])
@@ -2241,7 +2471,9 @@ export async function composeVisualPages(
               const rel = await ensureReviewStars(project);
               for (const img of stars) img.setAttribute("src", "project:" + rel);
             }
-            if (plan && library.length)
+            // Sections already placed by code (hero, the 4 template features,
+            // reviews) are gone from the source: AI operations on them drop out.
+            if (plan)
               plan = {
                 ...plan,
                 pages: {
@@ -2278,6 +2510,16 @@ export async function composeVisualPages(
                 sourceBlocks.push(candidate);
             }
           }
+          // After the AI plan: the competitor's reviews are now in our components.
+          if (page === "content" && !["template", "source"].includes(stage))
+            (context[view] as Record<string, unknown>).topReviews = fillTopReviews(
+              d,
+              body.main,
+              components.topReviews,
+              p,
+              workingSource,
+              await ensureMarketFlags(project, plan?.locale || projectLocale(project)),
+            );
           for (const b of sourceBlocks)
             if (!blocks.some((x) => x.id === b.id)) blocks.push(b);
           for (const e of [...d.querySelectorAll("[data-funnel-block],[data-funnel-text]")]) {

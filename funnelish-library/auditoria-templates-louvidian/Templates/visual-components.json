@@ -128,12 +128,20 @@
     ],
     "heroTypography": {
       "uspFontFamily": "Poppins"
+    },
+    "topReviews": {
+      "block": ".container_224139",
+      "summary": "[data-eid=\"819570\"] h2",
+      "cards": [
+        "[data-eid=\"248924\"]",
+        "[data-eid=\"463837\"]",
+        "[data-eid=\"819013\"]"
+      ]
     }
   },
   "checkout": {
     "logos": [
-      "[data-eid=\"780164\"] img",
-      "[data-eid=\"620248\"] img"
+      "[data-eid=\"280844\"] img"
     ],
     "brandAccents": [
       "[data-eid=\"643717\"] .btn"

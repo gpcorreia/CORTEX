@@ -14,6 +14,20 @@ export interface CompetitorInput {
   advertorialUrl: string | null;
   salesPageUrl: string;
 }
+/** One offer of the checkout step (user, 2026-12-20: filled in the parameters, not in
+ *  Brand & Media). price = what the customer pays; compareAtPrice = the struck-through
+ *  price; tag = the site tag ("2+1 GRATIS"), computed from the quantity when empty. */
+export interface BundleInput {
+  quantity: number;
+  price: number;
+  compareAtPrice: number;
+  tag?: string;
+}
+/** The single product (1 unit) of the Upsell-Purchase step. */
+export interface UpsellInput {
+  price: number;
+  compareAtPrice: number;
+}
 export interface Inputs {
   competitors: CompetitorInput[];
   createBrand: boolean;
@@ -22,6 +36,89 @@ export interface Inputs {
   productImage: string | null;
   locale: string;
   currency: string;
+  bundles?: BundleInput[];
+  upsell?: UpsellInput;
+  /** The product row in Cortex (ec_products), created when the parameters are saved. All optional. */
+  product?: ProductRecordInput;
+}
+export type ProductStatus = "active" | "inactive" | "archived";
+export interface ProductRecordInput {
+  shopifyProductId?: string;
+  unitCostEur?: number;
+  defaultShippingEur?: number;
+  status: ProductStatus;
+}
+/** Shopify product: the numeric id, also when pasted as a gid:// or admin link. */
+export function shopifyId(value: unknown) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const text = String(value).trim();
+  if (!text) return undefined;
+  const id = text.split(/[/?#]/).filter(Boolean).find((part, i, all) => /^\d{5,20}$/.test(part) && (i === all.length - 1 || /^\d+$/.test(part)));
+  if (!id) throw new Error("Shopify Product ID inválido: usa o número do produto (ou o link do admin).");
+  return id;
+}
+export function validateProduct(v: Record<string, unknown>): { product?: ProductRecordInput } {
+  const p = v.product as Record<string, unknown> | undefined | null;
+  if (p === undefined || p === null) return {};
+  if (typeof p !== "object") throw new Error("Dados do produto inválidos.");
+  const cost = (value: unknown, label: string) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    const n = typeof value === "string" ? Number(value.trim().replace(",", ".")) : value;
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 100000) throw new Error(`${label}: indica um valor em euros (0 ou mais).`);
+    return Math.round(n * 10000) / 10000;
+  };
+  const status = p.status === undefined || p.status === "" ? "active" : p.status;
+  if (!["active", "inactive", "archived"].includes(status as string)) throw new Error("Estado do produto inválido.");
+  const out: ProductRecordInput = { status: status as ProductStatus };
+  const id = shopifyId(p.shopifyProductId), unit = cost(p.unitCostEur, "Custo unitário"), ship = cost(p.defaultShippingEur, "Shipping por defeito");
+  if (id) out.shopifyProductId = id;
+  if (unit !== undefined) out.unitCostEur = unit;
+  if (ship !== undefined) out.defaultShippingEur = ship;
+  return { product: out };
+}
+const money = (value: unknown, label: string) => {
+  const n = typeof value === "string" ? Number(value.trim().replace(",", ".")) : value;
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n > 100000)
+    throw new Error(`${label}: indica um valor maior que zero.`);
+  return Math.round(n * 100) / 100;
+};
+/** Bundles and upsell of the parameters sheet (absent in records saved before 2026-12-20). */
+export function validateOffers(v: Record<string, unknown>) {
+  const out: { bundles?: BundleInput[]; upsell?: UpsellInput } = {};
+  if (v.bundles !== undefined && v.bundles !== null) {
+    if (!Array.isArray(v.bundles) || !v.bundles.length || v.bundles.length > 6)
+      throw new Error("Indica entre uma e seis bundles.");
+    const bundles = v.bundles.map((raw: any) => {
+      const quantity = Number(raw?.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 12)
+        throw new Error("Cada bundle tem de ter uma quantidade entre 1 e 12.");
+      const price = money(raw?.price, `Bundle de ${quantity}: preço de venda`);
+      const compareAtPrice = money(raw?.compareAtPrice, `Bundle de ${quantity}: preço riscado`);
+      if (compareAtPrice <= price)
+        throw new Error(`Bundle de ${quantity}: o preço riscado tem de ser maior que o preço de venda.`);
+      const tag = typeof raw?.tag === "string" ? raw.tag.trim().slice(0, 40) : "";
+      return { quantity, price, compareAtPrice, ...(tag ? { tag } : {}) };
+    });
+    if (new Set(bundles.map((b) => b.quantity)).size !== bundles.length)
+      throw new Error("Há duas bundles com a mesma quantidade.");
+    out.bundles = bundles.sort((a, b) => a.quantity - b.quantity);
+  }
+  if (v.upsell !== undefined && v.upsell !== null) {
+    const u = v.upsell as Record<string, unknown>;
+    const price = money(u?.price, "Upsell: preço de venda");
+    const compareAtPrice = money(u?.compareAtPrice, "Upsell: preço riscado");
+    if (compareAtPrice <= price)
+      throw new Error("Upsell: o preço riscado tem de ser maior que o preço de venda.");
+    out.upsell = { price, compareAtPrice };
+  }
+  return out;
+}
+/** What the brand depends on: prices, tags and the upsell can change without redoing
+ *  the logo, master and bundle photos; only the bundle quantities count. Records
+ *  without offers hash exactly as before. */
+export function brandInputs(inputs: Inputs) {
+  const { bundles, upsell: _upsell, product: _product, ...rest } = inputs;
+  return bundles ? { ...rest, bundles: bundles.map((b) => b.quantity) } : rest;
 }
 export function validateInputs(value: unknown): Inputs {
   const v = value as Record<string, unknown>;
@@ -142,6 +239,8 @@ export function validateInputs(value: unknown): Inputs {
     productImage,
     locale: v.locale,
     currency: v.currency,
+    ...validateOffers(v),
+    ...validateProduct(v),
   };
 }
 const inputWrites = new Map<string, Promise<unknown>>();
@@ -252,8 +351,10 @@ export async function readInputs(
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  if (record.inputs) return record; // Existing projects remain readable without migration.
-  const project = projectDirectory(projectsDir, record.projectFolder);
+  // A finished product's folder is in the archive (projectArchive.ts): read it there.
+  const archived = typeof record.archivedPath === "string" ? record.archivedPath : "";
+  if (record.inputs) return archived ? { ...record, projectPath: archived } : record; // Existing projects remain readable without migration.
+  const project = archived || projectDirectory(projectsDir, record.projectFolder);
   const saved = JSON.parse(
     await readFile(path.join(project, "inputs.json"), "utf8"),
   );

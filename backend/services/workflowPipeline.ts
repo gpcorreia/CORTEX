@@ -9,6 +9,8 @@ export interface Lifecycle {
   completedAt?: string;
   updatedAt: string;
   reason: string;
+  /** Where "Terminar e arquivar" moved the product's folder. */
+  archivedPath?: string;
 }
 export interface Pipeline {
   version: 1;
@@ -126,6 +128,7 @@ export async function setWorkflowLifecycle(
   id: string,
   active: boolean,
   paths = jobPaths,
+  archivedPath?: string,
 ) {
   if (!/^[a-f0-9]{24}$/.test(id)) throw Error("Identificador inválido.");
   return updatePipeline((state) => {
@@ -134,9 +137,12 @@ export async function setWorkflowLifecycle(
       active,
       updatedAt: now,
       ...(!active ? { completedAt: now } : {}),
+      ...(!active && archivedPath ? { archivedPath } : {}),
       reason: active
         ? "Reativado no monitor."
-        : "Concluído e desativado no monitor.",
+        : archivedPath
+          ? `Terminado no monitor; pasta arquivada em ${archivedPath}.`
+          : "Concluído e desativado no monitor.",
     };
     return state.lifecycle[id];
   }, paths);

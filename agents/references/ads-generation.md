@@ -19,3 +19,6 @@ as possible. Keep the original numbered files untouched. Use the image generatio
 tool; never substitute a code drawing.
 
 Recurring corrections explicitly requested by the user may be added here.
+
+When the original shows no competitor product, translate its existing text only.
+Preserve the photograph and layout; do not insert the Product Master or a logo.

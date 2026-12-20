@@ -12,6 +12,8 @@ const EDITOR_ORIGIN = "https://editor.v2.funnelish.com";
 export interface FunnelishApi {
   get<T = any>(path: string): Promise<T>;
   post<T = any>(path: string, body: unknown): Promise<{ status: number; body: T }>;
+  put<T = any>(path: string, body: unknown): Promise<{ status: number; body: T }>;
+  delete<T = any>(path: string): Promise<{ status: number; body: T }>;
   /** Upload an image to the account's image library (optionally into a folder); returns its public URL. */
   uploadImage(bytes: Buffer, name: string, contentType: string, folderId?: number): Promise<string>;
 }
@@ -39,19 +41,22 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
     Origin: EDITOR_ORIGIN,
     Referer: EDITOR_ORIGIN + "/",
   };
+  const send = async (method: string, path: string, body?: unknown) => {
+    const response = await fetcher(FUNNELISH_API + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const text = await response.text();
+    let parsed: any = text;
+    try { parsed = JSON.parse(text); } catch {}
+    return { status: response.status, body: parsed };
+  };
   return {
     async get(path) {
       const response = await fetcher(FUNNELISH_API + path, { headers });
       if (!response.ok) throw Error(`Funnelish GET ${path}: HTTP ${response.status}`);
       return response.json();
     },
-    async post(path, body) {
-      const response = await fetcher(FUNNELISH_API + path, { method: "POST", headers, body: JSON.stringify(body) });
-      const text = await response.text();
-      let parsed: any = text;
-      try { parsed = JSON.parse(text); } catch {}
-      return { status: response.status, body: parsed };
-    },
+    post: (path, body) => send("POST", path, body),
+    put: (path, body) => send("PUT", path, body),
+    delete: (path) => send("DELETE", path),
     async uploadImage(bytes, name, contentType, folderId = 0) {
       const form = new FormData();
       form.append("image", new Blob([new Uint8Array(bytes)], { type: contentType }), name);

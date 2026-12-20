@@ -240,3 +240,20 @@ function normalizeUrlForDb(value: string) {
   return parsed.href;
 }
     
+
+/** Fields the workflow keeps in step with its parameters and brand (ec_products). */
+export type WorkflowProductFields = Partial<Pick<Product, "name" | "unit_cost_eur" | "default_shipping_eur" | "image_url">> & { shopify_product_id?: string | null; status?: "active" | "inactive" | "archived" };
+
+/** Insert a product for a workflow into the active store; returns its id. */
+export async function insertWorkflowProduct(fields: WorkflowProductFields & { name: string }): Promise<string> {
+  const { data: store, error: storeError } = await supabase.from("ec_stores").select("id").eq("status", "active").limit(1).maybeSingle();
+  if (storeError || !store) throw new Error(`Erro ao obter a loja ativa: ${storeError?.message ?? "nenhuma loja ativa encontrada"}`);
+  const { data, error } = await supabase.from("ec_products").insert({ ...fields, store_id: store.id }).select("id").single();
+  if (error || !data) throw new Error(`Erro ao criar o produto: ${error?.message ?? "resposta vazia"}`);
+  return data.id as string;
+}
+
+export async function updateWorkflowProduct(id: string, fields: WorkflowProductFields): Promise<void> {
+  const { error } = await supabase.from("ec_products").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(`Erro ao atualizar o produto: ${error.message}`);
+}

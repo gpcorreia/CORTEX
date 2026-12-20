@@ -10,6 +10,7 @@ import { cacheCandidateImages } from "../services/productResearchImages.js";
 import { getCoachCandidates } from "../repositories/product.repository.js";
 import { sendToCoach } from "../services/sendToCoach.js";
 import {assertWorkflowActive} from '../services/workflowPipeline.js';
+import { fireHook } from "../services/workflowHooks.js";
 
 type ControllerRequest = Request<any>;
 const WORKFLOW_ID = /^[a-f0-9]{24}$/;
@@ -20,7 +21,7 @@ export class ProductResearchController {
   constructor(private readonly settings: typeof config, private readonly products: () => Promise<Product[]>) {}
 
   getStatus = (_req: ControllerRequest, res: Response) => {
-    res.json({ app: "ecomm-workspace", inputSchema: 6, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "symbol", "sameProduct", "locale", "currency"] });
+    res.json({ app: "ecomm-workspace", inputSchema: 8, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "symbol", "sameProduct", "locale", "currency", "bundles", "upsell", "product"] });
   };
 
   getResearch = async (_req: ControllerRequest, res: Response, next: NextFunction) => {
@@ -45,7 +46,8 @@ export class ProductResearchController {
       if (WORKFLOW_ID.test(workflowId) && ((await getMediaJob(workflowId))?.status === "running" || isBrandBusy(workflowId))) { res.status(409).json({ error: "Brand & Media está em execução. Aguarda antes de alterar os inputs." }); return; }
       const product = (await this.products()).find((item) => item.id === workflowId);
       if (!product?.approved) { res.status(403).json({ error: "O produto não está aprovado pelo coach. Atualiza a lista." }); return; }
-      try { res.json(await saveInputs(this.settings.dataDir, product.id, validateInputs(req.body), product.name)); }
+      // Saved parameters start the download by themselves (when automation is enabled).
+      try { res.json(await saveInputs(this.settings.dataDir, product.id, validateInputs(req.body), product.name)); fireHook("afterInputsSaved", product.id, product.name); }
       catch (error) { res.status(400).json({ error: (error as Error).message }); }
     } catch (error) { next(error); }
   };

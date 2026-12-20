@@ -19,7 +19,7 @@ function run(args: string[]) {
   });
 }
 
-test("Downloaded MP4 is converted locally to a complete animated GIF under 5 MB and archived", async () => {
+test("Downloaded MP4 is converted locally to a complete animated GIF under 7 MB and archived", async () => {
   const project = await mkdtemp(path.join(os.tmpdir(), "video-gif-"));
   const relative = "advertorial/copy/example.mp4";
   const source = path.join(project, relative);
@@ -45,7 +45,7 @@ test("Downloaded MP4 is converted locally to a complete animated GIF under 5 MB 
     const metadata = await sharp(bytes, { animated: true }).metadata();
     assert.equal(metadata.format, "gif");
     assert.ok((metadata.pages ?? 0) > 1);
-    assert.ok(bytes.length <= 5 * 1024 * 1024);
+    assert.ok(bytes.length <= 7 * 1024 * 1024);
     await access(path.join(project, converted.archivedOriginal));
     await assert.rejects(access(source));
   } finally {

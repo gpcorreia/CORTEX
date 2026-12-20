@@ -120,6 +120,14 @@ export function approvedAssets(projectPath: string, assets: Record<string, strin
   };
 }
 
+const origins = new Map<string, Promise<Record<string, string>>>();
+async function templateOrigin(file: string): Promise<string | null> {
+  const dir = path.dirname(file);
+  if (!origins.has(dir))
+    origins.set(dir, readFile(path.join(dir, "origins.json"), "utf8").then((t) => JSON.parse(t), () => ({})));
+  return (await origins.get(dir)!)[path.basename(file)] ?? null;
+}
+
 /** Upload every image the layout needs into the product's image folder (cached by folder and content hash in the record). */
 export async function uploadLayoutImages(
   api: FunnelishApi,
@@ -138,6 +146,13 @@ export async function uploadLayoutImages(
     const file = fileOf(src);
     if (!file) {
       map.set(src, null);
+      continue;
+    }
+    // A template image keeps the template's own Funnelish link (origins.json is
+    // written next to the materialized library archive): no copy is uploaded.
+    const origin = await templateOrigin(file);
+    if (origin) {
+      map.set(src, origin);
       continue;
     }
     try {
@@ -496,7 +511,7 @@ export async function saveApprovedPages(
       } else {
         const current = await getPage(api, target.funnelId, ref.stepId, ref.pageId);
         const base: NativeConfig = decodeConfig(current.config);
-        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName, brandColour: target.brandColour });
+        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName, brandColour: target.brandColour, page: ref.page });
         sent = config;
         await writeFile(path.join(dir, "config-enviado.json"), JSON.stringify(config));
         for (const note of configQaNotes(config)) log(`${ref.name}: ⚠ ${note}`);

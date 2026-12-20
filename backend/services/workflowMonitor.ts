@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { readInputs, validateInputs } from "./inputs.js";
+import { brandInputs, readInputs, validateInputs } from "./inputs.js";
 import {
   getMediaJob,
   startDownload,
@@ -21,10 +21,12 @@ import {
 } from "./branding.js";
 import { translationInfo } from "./siteTranslation.js";
 import { getFunnelSetup } from "./funnelSetup.js";
+import { readCortexLink } from "./cortexSync.js";
 import { getAdsState } from "./ads.service.js";
 import { adsAccountSettings } from "../configs/ads.js";
 import {readPipeline,lifecycleFor} from './workflowPipeline.js';
-export async function workflowView(id: string, paths = jobPaths) {
+/** `light`: for the monitor list, without composing the site to check the translation (see translationInfo). */
+export async function workflowView(id: string, paths = jobPaths, opts: { light?: boolean } = {}) {
   const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
   if (!record) return null;
   const media = await getMediaJob(id, paths),
@@ -36,8 +38,9 @@ export async function workflowView(id: string, paths = jobPaths) {
     inputError = (e as Error).message;
   }
   const branding = record.inputs.createBrand === true;
-  const translation = await translationInfo(id, paths);
+  const translation = await translationInfo(id, paths, opts);
   const funnelSetup = await getFunnelSetup(id, paths);
+  const cortex = await readCortexLink(id, paths);
   const translationApproved = translation.state?.status === "completed" && !translation.stale && !translation.previewsChanged;
   const ads = await getAdsState(id, paths);
   const pipeline=await readPipeline(paths), lifecycle=lifecycleFor(pipeline,id,pipeline.products.find(p=>p.id===id));
@@ -47,7 +50,7 @@ export async function workflowView(id: string, paths = jobPaths) {
     (!brand.inputHash ||
       (!inputError &&
         createHash("sha256")
-          .update(JSON.stringify(validateInputs(record.inputs)))
+          .update(JSON.stringify(brandInputs(validateInputs(record.inputs))))
           .digest("hex") !== brand.inputHash)),
   );
   const stages = [
@@ -63,7 +66,8 @@ export async function workflowView(id: string, paths = jobPaths) {
       status:
         media?.inputsChanged && media.status !== "running"
           ? "ready"
-          : media?.status === "running"
+          : media?.status === "running" ||
+              (media?.status === "awaiting_review" && ["queued", "running"].includes(media.triage?.status ?? ""))
             ? "running"
             : media?.status === "failed"
               ? "failed"
@@ -72,7 +76,9 @@ export async function workflowView(id: string, paths = jobPaths) {
                 : media?.status === "approved"
                   ? "completed"
                   : "ready",
-      description: media?.summary || "Download de imagens e GIFs, sem IA.",
+      description:
+        (media?.triage && media.triage.reviewVersion === media.reviewVersion ? media.triage.message + " " : "") +
+        (media?.summary || "Download de imagens e GIFs, sem IA."),
     },
     {
       id: 3,
@@ -209,6 +215,8 @@ export async function workflowView(id: string, paths = jobPaths) {
     createBrand: branding,
     locale: record.inputs.locale,
     currency: record.inputs.currency,
+    bundles: record.inputs.bundles ?? null,
+    upsell: record.inputs.upsell ?? null,
     competitorCount: record.inputs.competitors?.length ?? 1,
     hasProductImage: Boolean(record.inputs.productImage),
     inputError,
@@ -221,12 +229,14 @@ export async function workflowView(id: string, paths = jobPaths) {
           visualCaptures: media.visualCaptures ?? [],
           limitations: media.limitations,
           inputsChanged: media.inputsChanged,
+          triage: media.triage && media.triage.reviewVersion === media.reviewVersion ? media.triage : null,
         }
       : null,
     selectionCount,
     brand,
     translation,
     funnelSetup,
+    cortex,
     ads,
     adsAccount: adsAccountSettings(),
   };
@@ -236,7 +246,7 @@ export async function listWorkflows(paths = jobPaths) {
   const views = await Promise.all(
     files
       .filter((n) => /^[a-f0-9]{24}\.json$/.test(n))
-      .map((n) => workflowView(n.slice(0, -5), paths)),
+      .map((n) => workflowView(n.slice(0, -5), paths, { light: true })),
   );
   return views
     .filter(Boolean)
@@ -302,6 +312,8 @@ export async function validateWorkflowMedia(
     !["awaiting_review", "approved"].includes(media.status)
   )
     throw Error("Espera pelo fim do download.");
+  if (["queued", "running"].includes(media.triage?.status ?? "") && media.triage?.reviewVersion === media.reviewVersion)
+    throw Error("A seleção automática das imagens está em curso. Aguarda o resultado.");
   if (inputs.createBrand && !(await selectedImages(media.projectPath)).length)
     throw Error(
       "Coloca as imagens escolhidas nas pastas generator antes de validar.",

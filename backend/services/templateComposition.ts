@@ -11,7 +11,7 @@ export const finalPages = ["advertorial","content","checkout","upsell-thank-you"
 export type FinalPage = typeof finalPages[number];
 export const templateName = (page:FinalPage)=>page==="content"?"sales-page":page;
 export interface ComposedPage {competitor:number;page:FinalPage;directory:string;capture:PageCapture;fixed:boolean}
-export interface CompositionProduct {productName:string;storeName:string;storeEmail?:string;storeAddress?:string;currency?:string;colour:string;theme?:Record<string,string>;master:string;logo:string;heroImage?:string;generatedHeroImage?:string;heroHeading?:string;heroHeadingRichText?:string;authorImage?:string;heroUsps?:string[];sidebarUsps?:string[];price?:string;compareAtPrice?:string;offerText?:string;ctaText?:string;heroSubheadline?:string;heroReviewHtml?:string;heroReviewName?:string;heroRating?:string;heroReviewCount?:string;description?:string;sourceBrand?:string;bundleText?:string;guaranteeDays?:number;stockPercent?:number;assetOverrides?:Record<string,string>;/** Competitor video URL (no query/fragment) → its GIF converted at download (content/copy/…gif). */videoGifs?:Record<string,string>}
+export interface CompositionProduct {productName:string;storeName:string;storeEmail?:string;storeAddress?:string;currency?:string;colour:string;theme?:Record<string,string>;master:string;logo:string;heroImage?:string;generatedHeroImage?:string;heroHeading?:string;heroHeadingRichText?:string;authorImage?:string;heroUsps?:string[];sidebarUsps?:string[];price?:string;compareAtPrice?:string;offerText?:string;ctaText?:string;heroSubheadline?:string;heroReviewHtml?:string;heroReviewName?:string;heroRating?:string;heroReviewCount?:string;locale?:string;description?:string;sourceBrand?:string;bundleText?:string;guaranteeDays?:number;stockPercent?:number;assetOverrides?:Record<string,string>;/** Competitor video URL (no query/fragment) → its GIF converted at download (content/copy/…gif). */videoGifs?:Record<string,string>}
 export interface TemplateSet {html:Record<FinalPage,string>;fingerprint:string;visual?:Partial<Record<FinalPage,{archive:string;components?:Record<string,any>}>>}
 export async function loadTemplates(root:string):Promise<TemplateSet> {
   const html={} as Record<FinalPage,string>;
@@ -353,13 +353,21 @@ export function renderFixedPage(capture:PageCapture,media:Record<string,string>)
   const d=parseHTML(capture.html).document;applyMedia(d,capture,media);
   return "<!doctype html>\n"+d.documentElement.outerHTML;
 }
+/** Numbers in the market's format, outside tags only: "4.8/5" → "4,8/5" and "12,689" → "12.689"
+ *  where the decimal mark is a comma (the user fixed both by hand on Signals Remover, 2026-12-20). */
+export function localNumbers(html:string,locale:string){
+  if(/^en\b/i.test(locale))return html;
+  return html.split(/(<[^>]*>)/).map(part=>part.startsWith('<')?part:part
+    .replace(/(?<![\d.,])(\d)\.(\d)(?=\s?\/\s?5\b)/g,'$1,$2')
+    .replace(/(?<![\d.,])(\d{1,3})((?:,\d{3})+)(?![\d,]|\.\d)/g,(_,a,b)=>a+b.replace(/,/g,'.'))).join('');
+}
 /** Apply translation only to composed fields; template layout and links survive. */
 export function renderComposedPage(capture:PageCapture,translations:Record<string,string>,locale:string,media:Record<string,string>) {
   const d=capture.visualVariants?parseHTML(capture.html).document:cleanTemplate(capture.html);d.documentElement.lang=locale;
   for(const block of capture.blocks) {
     if(translations[block.id]===undefined)throw Error("Tradução em falta: "+block.id);
     const selector=block.textNode!==undefined?`[data-funnel-text~="${block.id}"]`:`[data-funnel-${block.kind==='html'?'block':block.attribute}="${block.id}"]`;
-    for(const element of [...d.querySelectorAll(selector)])applyBlock(d,block,translations[block.id],element);
+    for(const element of [...d.querySelectorAll(selector)])applyBlock(d,block,localNumbers(translations[block.id],locale),element);
   }
   applyMedia(d,capture,media);
   if(capture.approvedFacts){const facts=capture.approvedFacts,walker=d.createTreeWalker(d.body,4);let node:Node|null;while((node=walker.nextNode())){if(node.parentElement?.closest('style,script'))continue;let value=node.nodeValue||'';// Copied competitor text must not send customers to the competitor's inbox.

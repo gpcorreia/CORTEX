@@ -83,3 +83,29 @@ export async function ensureMarketFlags(project: string, locale: string): Promis
   }
   return out;
 }
+
+/** The hero USP check seal in the product's theme colour (user, 2026-12-20: the template's
+ *  arrows were recoloured by hand to the theme). Dark pixels of the library seal take the
+ *  theme colour, the white check stays white; kept in the product folder like any asset. */
+export async function ensureThemeCheck(project: string, colour: string): Promise<string | null> {
+  const hex = String(colour || "").replace("#", "").slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return null;
+  const rel = `funil/library-assets/check-${hex.toLowerCase()}.webp`;
+  const file = path.join(project, rel);
+  try {
+    await access(file);
+  } catch {
+    const { data, info } = await sharp(await readFile(new URL("../../funnelish-library/components/icons/check-seal.webp", import.meta.url)))
+      .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (let i = 0; i < data.length; i += 4) {
+      const light = (data[i] + data[i + 1] + data[i + 2]) / 765; // 0 = seal, 1 = white check
+      data[i] = Math.round(r + (255 - r) * light);
+      data[i + 1] = Math.round(g + (255 - g) * light);
+      data[i + 2] = Math.round(b + (255 - b) * light);
+    }
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, await sharp(data, { raw: info }).webp({ quality: 92 }).toBuffer());
+  }
+  return rel;
+}

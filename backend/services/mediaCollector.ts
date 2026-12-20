@@ -6,6 +6,7 @@ import {
   type OriginalCaptureReport,
 } from "./originalCapture.js";
 import { type PageCapture } from "./funnelCapture.js";
+import { parseHTML } from "linkedom";
 
 export type MediaRole = "product" | "section" | "review";
 export interface Candidate {
@@ -229,7 +230,15 @@ export async function discoverMedia(
     interactions: Boolean(options?.archiveDirectory),
   });
   const candidates = new Map<string, Candidate>();
-  for (const snapshot of Object.values(result.snapshots))
+  // Only what the page actually shows is downloaded (user, 2026-12-20): hidden
+  // leftovers of the competitor's other products (Enery Saver: 24 of 65 images,
+  // "SilkTone", "VitaSchlank"…) cost download time and triage credits.
+  // Hidden slides of a carousel/gallery still count as shown.
+  const SLIDER = '[class*="slider" i],[class*="carousel" i],[class*="swiper" i],[class*="slick" i],[class*="gallery" i],[class*="splide" i],[class*="flickity" i]';
+  const shown = new Set<string>(), seen = new Set<string>();
+  for (const snapshot of Object.values(result.snapshots)) {
+    const doc = snapshot.html ? parseHTML(snapshot.html).document : null;
+    const inSlider = (node: string) => Boolean(doc?.querySelector(`[data-visual-node="${node}"]`)?.closest(SLIDER));
     for (const o of snapshot.occurrences) {
       if (
         ["inline-svg", "source", "before", "after"].includes(o.kind) ||
@@ -241,6 +250,8 @@ export async function discoverMedia(
         continue;
       const target = originalImageUrl(o.url, result.report.url);
       if (!target) continue;
+      seen.add(target);
+      if ((o.rect.width > 1 && o.rect.height > 1) || inSlider(o.node)) shown.add(target);
       const previous = candidates.get(target);
       candidates.set(target, {
         url: target,
@@ -250,12 +261,15 @@ export async function discoverMedia(
         kind: o.kind === "video" ? "video" : "image",
       });
     }
+  }
   const galleryUrls = Object.values(result.snapshots).flatMap(
     (s) => s.html.match(/data-(?:src|original)=["'][^"']+["']/g) ?? [],
   );
   for (const value of galleryUrls) {
     const u = value.replace(/^[^=]+=["']|["']$/g, "");
     const target = originalImageUrl(u, url);
+    // A lazy URL whose element the snapshot measured hidden in every view stays out.
+    if (target && seen.has(target) && !shown.has(target)) continue;
     if (target) {
       const old = candidates.get(target);
       // A lazy <video data-src="….mp4"> is a video: marking it an image made the
@@ -311,7 +325,8 @@ export async function downloadMedia(
     urls.add(candidate.url);
     try {
       const response = await fetcher(candidate.url, {
-        signal: AbortSignal.timeout(20000),
+        // Big GIFs/videos are downloaded whole and compressed afterwards (≤7 MB).
+        signal: AbortSignal.timeout(180000),
         headers: { "User-Agent": "Mozilla/5.0" },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -329,7 +344,7 @@ export async function downloadMedia(
       if (!response.body) throw new Error("Resposta vazia.");
       for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
         size += chunk.length;
-        const limit = candidate.kind === "video" ? 100 : 20;
+        const limit = candidate.kind === "video" ? 500 : 200;
         if (size > limit * 1024 * 1024)
           throw new Error(`Ficheiro superior a ${limit} MB.`);
         chunks.push(chunk);

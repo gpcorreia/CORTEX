@@ -27,6 +27,8 @@ export interface ConvertOptions {
   productName?: string;
   /** Brand colour; by default the colour of the approved CTAs. */
   brandColour?: string;
+  /** Funnel page (advertorial, content, checkout…): theme rules apply per page. */
+  page?: string;
 }
 export interface ConvertReport {
   kept: number;
@@ -48,6 +50,8 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const state = (n: Json) => n.parent_states.default.states.default;
 const styleOf = (n: Json) => state(n).style;
 const MOBILE_GUTTER = 10;
+/** The narrowest common phone the pages must fit (iPhone SE/mini). */
+const PHONE_WIDTH = 375;
 const COLS = ["one", "two", "three", "four", "five", "six"];
 
 export function walkConfig(node: Json, visit: (n: Json, parent: Json | null) => void, parent: Json | null = null) {
@@ -96,30 +100,66 @@ function mobileOverrides(d: LayoutStyle, m: LayoutStyle | undefined, kind: strin
   return out;
 }
 
-/** On phones, content never touches the screen edge: in a row without its own 10px side
- *  padding, every block placed from the approved page keeps at least 10px on each side
- *  (Lungs Pills advertorial, 2026-12-18: the competitor's text sat at x=0 in the template's
- *  article column). Template blocks keep their own spacing. */
-export function phoneGutter(content: Json, created: Set<number>) {
-  const side = (b: Json, k: "left" | "right") => (typeof b?.[k] === "number" ? b[k] : 0);
-  const padOf = (n: Json) => { const st = styleOf(n); return st.mobile?.padding ?? st.desktop?.padding; };
-  // Template rows/containers/boxes add their own side padding; the first approved blocks
-  // reached under them get whatever is missing to reach the gutter.
+/** On phones, content never touches the screen edge (user's rule, LICOES 27 and 2026-12-20):
+ *  every box, text, button and image keeps at least 10px on each side, counting what the rows,
+ *  container columns and containers around it already give (padding and margin) and the
+ *  block's own margin (and padding, for text). Missing space becomes the block's phone margin.
+ *  Inside a side-by-side container only the first column touches the left edge and only the
+ *  last one the right edge. Boxes from the approved page move in whole; template boxes keep their
+ *  place and their content is measured. Custom code keeps its own layout. Before 2026-12-20 this walked
+ *  only blocks placed from the approved page and never entered container columns (their
+ *  slots carry type "%"/"px"), so texts inside containers stayed glued to the screen edge. */
+export function phoneGutter(content: Json, created: Set<number> = new Set()) {
+  const side = (b: Json, k: "left" | "right") => (typeof b?.[k] === "number" ? b[k] : Number(b?.[k]) || 0);
+  const styleAt = (n: Json): Json | undefined => n?.parent_states?.default?.states?.default?.style;
+  const pick = (n: Json, key: "padding" | "margin") => { const st = styleAt(n) ?? {}; return st.mobile?.[key] ?? st.desktop?.[key]; };
+  const TEXT = new Set(["paragraph", "headline", "text", "list"]);
+  const BLOCK = new Set([...TEXT, "button", "buttonV2", "image", "video", "imageSlider"]);
   const descend = (n: Json, left: number, right: number) => {
-    for (const slot of n.children ?? []) {
-      if (!slot || typeof slot !== "object") continue;
-      if (!slot.type) { descend(slot, left + side(slot.padding, "left"), right + side(slot.padding, "right")); continue; }
-      // Rows are structure, never a block: always look inside them.
-      if (slot.type === "row") { const p = padOf(slot); descend(slot, left + side(p, "left"), right + side(p, "right")); continue; }
-      if (created.has(slot.id)) {
-        const st = styleOf(slot), m = st.mobile?.margin ?? st.desktop?.margin;
-        if (!m && !("margin" in (st.desktop ?? {}))) continue;
-        const l = Math.max(side(m, "left"), MOBILE_GUTTER - left), r = Math.max(side(m, "right"), MOBILE_GUTTER - right);
-        if (l !== side(m, "left") || r !== side(m, "right")) st.mobile = { ...(st.mobile ?? {}), margin: { top: m?.top ?? 0, right: r, bottom: m?.bottom ?? 0, left: l } };
-        continue;
+    const kids = (n.children ?? []).filter((c: Json) => c && typeof c === "object");
+    const st = styleAt(n) ?? {};
+    const sideBySide = n.type === "container" && (st.mobile?.orientation ?? st.desktop?.orientation) === "row" && kids.length > 1;
+    kids.forEach((slot: Json, i: number) => {
+      const l = sideBySide && i > 0 ? Infinity : left, r = sideBySide && i < kids.length - 1 ? Infinity : right;
+      if (!slot.type || slot.type === "%" || slot.type === "px") return descend(slot, l + side(slot.padding, "left"), r + side(slot.padding, "right"));
+      // Not on phones (the advertorial sidebar, desktop-only rows): nothing to keep from the edge.
+      const shown = styleAt(slot);
+      if (shown && (shown.mobile?.visible ?? shown.desktop?.visible) === false) return;
+      if (slot.type === "row") {
+        const p = pick(slot, "padding"), m = pick(slot, "margin");
+        return descend(slot, l + side(p, "left") + side(m, "left"), r + side(p, "right") + side(m, "right"));
       }
-      if (slot.type === "container") { const p = padOf(slot); descend(slot, left + side(p, "left"), right + side(p, "right")); }
-    }
+      // Template boxes (full-width feature bands, the navbar) keep their place: what they hold is measured.
+      if (slot.type === "container" && !created.has(slot.id)) {
+        const p = pick(slot, "padding"), m = pick(slot, "margin");
+        return descend(slot, l + side(m, "left") + side(p, "left"), r + side(m, "right") + side(p, "right"));
+      }
+      if (slot.type !== "container" && !BLOCK.has(slot.type)) return;
+      const own = styleAt(slot);
+      if (!own) return;
+      // A text's padding counts only when nothing draws its box (border, background); a container's is inside its box.
+      const look = own.mobile ?? {}, base = own.desktop ?? {};
+      const drawn = Number((look.border ?? base.border)?.width) > 0 || !/^(|transparent|#?([0-9a-f]{6}00|0000))$/i.test(String(look.backgroundColor ?? base.backgroundColor ?? "").trim());
+      const m = pick(slot, "margin"), p = TEXT.has(slot.type) && !drawn ? pick(slot, "padding") : null;
+      // A negative margin is the template's own overlap: that side stays as it is.
+      const needL = side(m, "left") < 0 ? 0 : Math.max(0, MOBILE_GUTTER - (l + side(m, "left") + side(p, "left")));
+      const needR = side(m, "right") < 0 ? 0 : Math.max(0, MOBILE_GUTTER - (r + side(m, "right") + side(p, "right")));
+      if (needL || needR)
+        own.mobile = { ...(own.mobile ?? {}), margin: { top: m?.top ?? 0, right: side(m, "right") + needR, bottom: m?.bottom ?? 0, left: side(m, "left") + needL } };
+      // A picture wider than a 375px phone leaves through both edges (Enery Saver: 395px, 2026-12-20):
+      // it shrinks to the room left between the gutters, keeping its proportions.
+      if (slot.type === "image" && Number.isFinite(l) && Number.isFinite(r)) {
+        const size = own.mobile?.size ?? own.desktop?.size, w = Number(size?.width), h = Number(size?.height);
+        const room = PHONE_WIDTH - (l + r + side(m, "left") + needL + side(m, "right") + needR);
+        if (w > room && room > 0)
+          own.mobile = { ...(own.mobile ?? {}), size: { ...size, width: String(room), ...(h > 0 ? { height: String(Math.round((h * room) / w)) } : {}) } };
+      }
+      // A box from the approved page moves in as a whole (its background and border too); what it holds is then measured from it.
+      if (slot.type === "container") {
+        const p = pick(slot, "padding");
+        descend(slot, l + side(m, "left") + needL + side(p, "left"), r + side(m, "right") + needR + side(p, "right"));
+      }
+    });
   };
   for (const section of content.children ?? []) if (section?.type === "section") descend(section, 0, 0);
 }
@@ -132,6 +172,86 @@ export function tintStickyBars(content: Json, brandColour: string) {
   walkConfig(content, (n) => {
     const d = n.parent_states?.default?.states?.default?.style?.desktop;
     if (d?.sticky?.enabled && d.backgroundColor && !/^#?f{3,6}$/i.test(d.backgroundColor)) d.backgroundColor = tint;
+  });
+}
+
+const rgbOf = (c: string) => {
+  const m = String(c || "").match(/^#?([0-9a-f]{6})/i);
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+};
+const hexOf = (rgb: number[]) => "#" + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("").toUpperCase();
+/** Share `f` of the colour over white (tints) or over black when f > 1 is not wanted: darken via `dark`. */
+const tintOf = (rgb: number[], f: number) => hexOf(rgb.map((v) => v * f + 255 * (1 - f)));
+/** The theme's own hue and saturation at 95% lightness (#003E2E → #E8FFF9, the user's #E8FFFA). */
+const paleOf = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((v) => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), dl = max - min;
+  const l0 = (max + min) / 2, sat = dl ? dl / (1 - Math.abs(2 * l0 - 1)) : 0;
+  const h = !dl ? 0 : max === r ? ((g - b) / dl + 6) % 6 : max === g ? (b - r) / dl + 2 : (r - g) / dl + 4;
+  const L = 0.955, c = (1 - Math.abs(2 * L - 1)) * sat, x = c * (1 - Math.abs((h % 2) - 1)), m = L - c / 2;
+  const [p, q, t] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+  return hexOf([p, q, t].map((v) => (v + m) * 255));
+};
+const darkOf = (rgb: number[], f: number) => hexOf(rgb.map((v) => v * (1 - f)));
+const saturated = (c?: string | null) => {
+  const rgb = rgbOf(c || "");
+  if (!rgb) return false;
+  return Math.max(...rgb) - Math.min(...rgb) > 40; // not white, grey or black
+};
+/** Near-black CTA fills of the template (#202020): the user recoloured them too (Signals Remover, 2026-12-20). */
+const darkFill = (c?: string | null) => {
+  const rgb = rgbOf(c || "");
+  return Boolean(rgb) && Math.max(...rgb!) < 80 && !/^#?0{6}00$/i.test(String(c));
+};
+
+/** The product's theme colour on what the template and the competitor brought in their own
+ *  colours (user's hand edits on Enery Saver, 2026-12-20): every coloured CTA of the
+ *  advertorial and the sales page, the template's custom-code colour variables (stock bar
+ *  --brand-color, checkout bundles --brand…, template green #319364) and the sales FAQ,
+ *  which starts closed. Upsell and thank-you pages are left as they are. */
+export function themeNatives(content: Json, brandColour: string, page?: string) {
+  const rgb = rgbOf(brandColour);
+  if (!rgb || !page || !["advertorial", "content", "checkout"].includes(page)) return;
+  const brand = hexOf(rgb);
+  const dark = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 150;
+  const vars: Record<string, string> = {
+    "--brand": brand,
+    "--brand-color": brand,
+    "--brand-dark": darkOf(rgb, 0.25),
+    "--background": tintOf(rgb, 0.08),
+    "--proof-background": tintOf(rgb, 0.15),
+    "--proof-border": tintOf(rgb, 0.2),
+    "--divider": tintOf(rgb, 0.25),
+  };
+  walkConfig(content, (n) => {
+    const d = n.parent_states?.default?.states?.default?.style?.desktop;
+    if (!d) return;
+    if ((n.type === "button" || n.type === "buttonV2") && page !== "checkout" && (saturated(d.backgroundColor) || darkFill(d.backgroundColor))) {
+      d.backgroundColor = brand;
+      if (dark && d.font?.color && !/^#?(f{3}|f{6}|f6f9fe)$/i.test(String(d.font.color).trim())) d.font.color = "#FFFFFF";
+    }
+    if (n.type === "custom" && typeof d.html === "string")
+      d.html = d.html
+        .replace(/(--[a-z-]+)(\s*:\s*)#[0-9a-f]{3,8}\b/gi, (m: string, name: string, sep: string) => (vars[name.toLowerCase()] ? name + sep + vars[name.toLowerCase()] : m))
+        .replace(/#319364\b/gi, brand);
+    if (n.type === "faq" && page === "content") d.isActive = { booleanValue: false };
+    // Light coloured boxes of the competitor (ingredient cards #EDFAF7 on Signals Remover) take a light
+    // tint of the theme instead, as the user did by hand (#E8FFFA, 2026-12-20). Grey and white stay.
+    if (n.type === "container" && page !== "checkout") {
+      const bg = rgbOf(d.backgroundColor), alpha = String(d.backgroundColor || "").replace(/^#/, "").slice(6, 8);
+      if (bg && (!alpha || alpha.toLowerCase() === "ff") && Math.min(...bg) > 215 && Math.max(...bg) - Math.min(...bg) > 8)
+        d.backgroundColor = paleOf(rgb);
+    }
+  });
+}
+
+/** Advertorial section titles (26px paragraphs) sat flush against the column edge: the
+user gave each 10px left and right by hand (Enery Saver, 2026-12-20). */
+export function advertorialTitleGutters(content: Json, page?: string) {
+  if (page !== "advertorial") return;
+  walkConfig(content, (n) => {
+    const d = n.parent_states?.default?.states?.default?.style?.desktop;
+    if (!d || !["paragraph", "headline"].includes(n.type) || Number(d.font?.fontSize) < 22 || !d.padding) return;
+    if (!Number(d.padding.left) && !Number(d.padding.right)) d.padding = { ...d.padding, left: 10, right: 10 };
   });
 }
 
@@ -180,6 +300,12 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
 
   const link = (l: LayoutNode, existing?: Json) => {
     const href = l.originalHref || "";
+    // The approved page already sent this link to our own funnel (section 4 rewrote the
+    // competitor's checkout URL to our next page): it is our next step, never the
+    // competitor's original URL (Zenvia, 2026-12-19: a CTA went to the competitor's checkout).
+    const approved = l.href || "";
+    if (/^\/api\/workflows\//.test(approved) || /#next-step$/.test(approved))
+      return existing ?? [{ url: "", target: "_blank", action: "next-step" }];
     if (!href || href === "#next-step" || /^\/api\/workflows\//.test(href) || /#next-step$/.test(href))
       return existing ?? [{ url: "", target: "_blank", action: "next-step" }];
     if (/^https?:\/\//i.test(href)) return [{ url: href, target: "_blank", action: "goto-url" }];
@@ -432,10 +558,17 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   };
 
   // Each slot carries its index, as the editor writes them: the editor pairs the phone widths
-  // (mobile.children[].index) with these, and without it kept the desktop 48% on phones
-  // (Zenvia sales page, 2026-12-18: the text squeezed into a 165px column in the editor).
+  // (mobile.children[].index) with these.
   const slotsFor = (widths: number[]) =>
     widths.map((w, i) => ({ width: widths.length === 1 || !w ? "" : String(Math.round(w)), type: "%", ...(i === 0 ? { content: "1" } : { name: "", value: 30 }), index: i }));
+
+  // Full-width boxes on phones. The editor reads mobile.children only when style.responsive.children
+  // is set (it sets it itself when a width is changed on mobile); without it the editor kept the
+  // desktop 48% on phones while the published page was right (Zenvia, 2026-12-18: 165px column).
+  const phoneWidths = (st: any, count: number) => {
+    st.mobile = { ...(st.mobile ?? {}), orientation: "column", children: Array.from({ length: count }, (_, i) => ({ width: 100, type: "%", index: i })) };
+    st.responsive = { ...(st.responsive ?? {}), children: true };
+  };
 
   const container = (l: LayoutNode, parent: number) => {
     const n = fresh("container", l, parent), st = styleOf(n), d = l.style.desktop;
@@ -459,7 +592,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     }
     n.children = slots.map((s, i) => ({ ...s, children: boxes[i] ? flat(boxes[i].children, n.id) : [] }));
     // Stacked on phones: every box takes the full width (the desktop % would halve the cards).
-    if (st.mobile?.orientation === "column" && slots.length > 1) st.mobile.children = slots.map((_, i) => ({ width: 100, type: "%", index: i }));
+    if (st.mobile?.orientation === "column" && slots.length > 1) phoneWidths(st, slots.length);
     // The approved gap between the boxes: a native container has none, so the blocks of every
     // box after the first keep it as a margin (side by side: left; stacked: top), per device.
     const m = l.style.mobile, rowOnPhone = (m?.direction ?? d.direction ?? "row").startsWith("row");
@@ -546,7 +679,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       const slots = slotsFor(cols.length > 1 ? (l.widths ?? []) : [0]);
       st.desktop.children = clone(slots);
       st.desktop.orientation = cols.length > 1 ? "row" : "column";
-      if (cols.length > 1) st.mobile = { ...(st.mobile ?? {}), orientation: "column", children: cols.map((_, i) => ({ width: 100, type: "%", index: i })) };
+      if (cols.length > 1) phoneWidths(st, cols.length);
       wrap.children = slots.map((s, i) => ({ ...s, children: cols[i] ? flat(cols[i].children, wrap.id) : [] }));
       return [wrap];
     }
@@ -627,6 +760,8 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
 
   const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: sections } } };
   tintStickyBars(config.editor.content, brandColour);
+  themeNatives(config.editor.content, brandColour, opts.page);
+  advertorialTitleGutters(config.editor.content, opts.page);
   phoneGutter(config.editor.content, created);
   const present = new Set<string>();
   walkConfig(config.editor.content, (n) => n.id !== undefined && present.add(String(n.id)));

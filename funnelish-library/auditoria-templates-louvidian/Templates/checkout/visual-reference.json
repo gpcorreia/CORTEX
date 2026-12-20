@@ -1,4 +1,54 @@
 {
+  "version": 1,
+  "directory": "visual-reference/2026-12-18T23-58-38-856Z",
   "url": "https://www.louvidian.com/Template/Checkout-1796731171238778",
-  "directory": "visual-native-paint-reference"
+  "desktop": {
+    "changedPixels": 118,
+    "totalPixels": 3399840,
+    "ratio": 0.00003470751564779519,
+    "thresholdPerChannel": 16,
+    "height": [
+      2361,
+      2361
+    ],
+    "overflow": [
+      0,
+      0
+    ],
+    "geometry": [],
+    "excludedRegions": [],
+    "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "nativeControlPolicy": "Native SELECT paint boxes recreated after fonts load in both capture browsers; values, options and measured size preserved; saved preview contains no repaint script",
+    "passed": true
+  },
+  "mobile": {
+    "changedPixels": 104,
+    "totalPixels": 1541280,
+    "ratio": 0.00006747638326585695,
+    "thresholdPerChannel": 16,
+    "height": [
+      3952,
+      3952
+    ],
+    "overflow": [
+      0,
+      0
+    ],
+    "geometry": [],
+    "excludedRegions": [],
+    "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "nativeControlPolicy": "Native SELECT paint boxes recreated after fonts load in both capture browsers; values, options and measured size preserved; saved preview contains no repaint script",
+    "passed": true
+  },
+  "missingResources": [
+    {
+      "url": "https://www.louvidian.com/public/img/check_input.svg",
+      "file": "",
+      "mime": "",
+      "bytes": 0,
+      "status": 0,
+      "sha256": "",
+      "error": "Error: HTTP 404"
+    }
+  ]
 }

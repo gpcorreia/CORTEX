@@ -197,6 +197,27 @@ export async function progressiveScroll(page: Page, maxSteps = 180) {
     await delay(s.bottom ? 400 : 130);
   }
   await page.evaluate(() => scrollTo(0, 0));
+  // Lazy images the page's own loader did not swap (src still the 1×1 data: GIF,
+  // real file in data-src): load them now, bounded. Enery Saver, 2026-12-19: the
+  // re-capture kept the placeholders, so the feature GIFs were never downloaded,
+  // never branded and the template features got empty images.
+  await page.evaluate(async () => {
+    const waits: Promise<unknown>[] = [];
+    for (const img of [...document.querySelectorAll("img")]) {
+      const src = img.getAttribute("src") || "";
+      if (src && !src.startsWith("data:")) continue;
+      const real = ["data-src", "data-lazy-src", "data-original", "data-original-src"]
+        .map((a) => img.getAttribute(a) || "")
+        .find((u) => u && !u.startsWith("data:"));
+      if (!real) continue;
+      img.loading = "eager";
+      const srcset = img.getAttribute("data-srcset");
+      if (srcset) img.srcset = srcset;
+      img.src = real;
+      waits.push(Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]));
+    }
+    await Promise.all(waits);
+  });
   return {
     complete: bottomStable >= 4,
     steps,
@@ -612,10 +633,15 @@ export function deriveOriginalPreview(
         (o) =>
           o.node === e.getAttribute("data-visual-node") && o.kind === "image",
       );
+      // A data: placeholder never wins over the real lazy file.
+      const real = (u?: string | null) => (u && !u.startsWith("data:") ? u : "");
       const src =
+        real(occurrence?.currentSrc) ||
+        real(e.getAttribute("src")) ||
+        real(e.getAttribute("data-src")) ||
+        real(e.getAttribute("data-lazy-src")) ||
         occurrence?.currentSrc ||
         e.getAttribute("src") ||
-        e.getAttribute("data-src") ||
         "";
       const value = local(src);
       e.setAttribute("src", value);
@@ -975,8 +1001,14 @@ export async function captureOriginalSite(
                 ?.querySelectorAll("source")
                 .forEach((s) => s.removeAttribute("srcset"));
               image.removeAttribute("srcset");
+              // A lazy image outside the viewport never loads, so decode() would wait forever
+              // (Enery Saver, mobile, 2026-12-19: the whole download hung). Load it now, bounded.
+              image.loading = "eager";
               image.src = frames[source];
-              await image.decode().catch(() => {});
+              await Promise.race([
+                image.decode().catch(() => {}),
+                new Promise((r) => setTimeout(r, 3000)),
+              ]);
             }
           }
         }, frames);

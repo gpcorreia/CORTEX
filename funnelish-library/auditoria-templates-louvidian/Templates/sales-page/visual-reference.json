@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "directory": "visual-reference/2026-12-15T00-23-36-359Z",
+  "directory": "visual-reference/2026-12-18T23-54-30-223Z",
   "url": "https://www.louvidian.com/Template/SalesPage",
   "desktop": {
     "changedPixels": 0,
-    "totalPixels": 7909920,
+    "totalPixels": 9177120,
     "ratio": 0,
     "thresholdPerChannel": 16,
     "height": [
-      5493,
-      5493
+      6373,
+      6373
     ],
     "overflow": [
       0,
@@ -18,16 +18,17 @@
     "geometry": [],
     "excludedRegions": [],
     "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "nativeControlPolicy": "Native SELECT paint boxes recreated after fonts load in both capture browsers; values, options and measured size preserved; saved preview contains no repaint script",
     "passed": true
   },
   "mobile": {
     "changedPixels": 0,
-    "totalPixels": 3129360,
+    "totalPixels": 3755310,
     "ratio": 0,
     "thresholdPerChannel": 16,
     "height": [
-      8024,
-      8024
+      9629,
+      9629
     ],
     "overflow": [
       0,
@@ -36,6 +37,7 @@
     "geometry": [],
     "excludedRegions": [],
     "animationPolicy": "CSS/Web Animations disabled; animated raster images normalized to their first decoded frame in both views; original DOM and animation bytes archived unchanged",
+    "nativeControlPolicy": "Native SELECT paint boxes recreated after fonts load in both capture browsers; values, options and measured size preserved; saved preview contains no repaint script",
     "passed": true
   },
   "missingResources": [
