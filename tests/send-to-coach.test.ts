@@ -23,6 +23,12 @@ test('coach send writes selected columns to first product-free rows and skips fo
  const duplicate=await sendToCoach([product],f.sheet);
  assert.equal(duplicate.skippedCount,1);assert.equal(f.calls.length,1);
 });
+test('legacy Kolom 7 is accepted only in the known country column G',async()=>{
+ const legacy=[...headers];legacy[6]='Kolom 7';const f=fixture([legacy,[]]);
+ await sendToCoach([product],f.sheet);assert.equal(f.snapshot.rows[1][6],'NL');
+ const wrong=[...legacy];wrong[6]='Unrelated';wrong[7]='Kolom 7';const invalid=fixture([wrong,[]]);
+ await assert.rejects(sendToCoach([product],invalid.sheet),/Country/);assert.equal(invalid.calls.length,0);
+});
 test('coach mapping retains zero reach, leaves unknown fields empty, and preserves literal text',()=>{
  const row=coachValues({...product,name:'=literal',reach_value:0});
  assert.equal(row.length,7);assert.equal(row[0],'=literal');assert.equal(row[3],'');assert.equal(row[4],0);assert.equal(row[6],'');

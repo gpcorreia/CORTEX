@@ -158,7 +158,7 @@ test("API blocks unapproved product and preserves approved inputs", async () => 
     const runtime = await (
       await fetch(`${base}/api/status`, { headers: authenticatedHeaders })
     ).json();
-    assert.equal(runtime.inputSchema, 6);
+    assert.equal(runtime.inputSchema, 8);
     const deployedOrigin = `https://127.0.0.1:${(server.address() as { port: number }).port}`;
     assert.equal(
       (

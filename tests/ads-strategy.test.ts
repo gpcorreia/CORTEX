@@ -22,7 +22,7 @@ test("shared blocks and unordered IDs retain their grouping without duplicate tr
 
 test("reject duplicate IDs, missing fields, unsupported CTAs and missing END_AD", () => {
   assert.throws(() => parseAdsStrategy(block().replace("END_AD", "") + "\n" + block("2")), /END_AD/);
-  for (const source of [block("1,1"), block()+"\n"+block(),block().replace("H: Heading", "H: "),block().replace("CTA: Learn More", "CTA: Unknown"),block().replace("PT:\n", ""),block().replace("END_AD", ""),block("0"),block("9007199254740992"),""]) {
+  for (const source of [block("1,1"), block()+"\n"+block(),block().replace("H: Heading\n", ""),block().replace("CTA: Learn More", "CTA: Unknown"),block().replace("PT:\n", ""),block().replace("END_AD", ""),block("0"),block("9007199254740992"),""]) {
     assert.throws(() => parseAdsStrategy(source));
   }
 });
@@ -51,4 +51,12 @@ test("blank field separators and inline PT preserve all primary text", () => {
   assert.equal(parsed[0].primaryText, text);
   assert.deepEqual(parseAdsStrategy(serializeAdsStrategy(parsed)), parsed);
   assert.throws(() => parseAdsStrategy(source.replace('END_AD', '') + '\n# 3\n\nCTA: Learn More\nH: Other\nPT: Text\nEND_AD'), /END_AD/);
+});
+
+test("an empty H: is allowed like an empty PT:, but the marker stays required", () => {
+  const [block] = parseAdsStrategy("# 7\nCTA: Learn More\nH:\nPT:Body only\nEND_AD\n");
+  assert.equal(block.headline, "");
+  assert.equal(block.primaryText, "Body only");
+  assert.deepEqual(parseAdsStrategy(serializeAdsStrategy([block])), [block]);
+  assert.throws(() => parseAdsStrategy("# 7\nCTA: Learn More\nPT:Body only\nEND_AD\n"), /marcador H: em falta/);
 });

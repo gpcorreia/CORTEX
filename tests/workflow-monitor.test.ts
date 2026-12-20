@@ -466,6 +466,10 @@ test("A custom name is saved without AI; explicit creation uses that exact name 
         );
         assert.ok(prompt.includes("Artroviva"));
         assert.ok(prompt.includes("MASTER_TARGET"));
+        const bundleData = JSON.parse(prompt.split("\nData: ")[1]);
+        assert.deepEqual(bundleData.BUNDLE_TARGETS.map((b: { quantity: number }) => b.quantity), [1, 3]);
+        assert.ok(bundleData.BUNDLE_TARGETS.every((b: { target: string }) => b.target.includes(".media-work")));
+        assert.ok(prompt.includes("real opaque background"));
         assert.ok(prompt.includes("genuinely unbranded"));
         assert.ok(prompt.includes("Do not create, draw or include any icon"));
         assert.ok(prompt.includes("user-uploaded product photograph"));

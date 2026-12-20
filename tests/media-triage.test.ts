@@ -15,7 +15,7 @@ import {
   parseVerdicts,
   triageCandidates,
 } from "../backend/services/mediaTriage.js";
-import { continueAfterDownload } from "../backend/services/workflowAutomation.js";
+import { continueAfterDownload, retryDelayMs } from "../backend/services/workflowAutomation.js";
 import { workflowHooks } from "../backend/services/workflowHooks.js";
 
 const square = (colour: string, size = 400) =>
@@ -177,4 +177,28 @@ test("after the download, the selection is classified, confirmed, moved and the 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("after a restart only downloads that were still running are resumed", async () => {
+  const { resumeInterruptedDownloads } = await import("../backend/services/workflowAutomation.js");
+  const root = await mkdtemp(path.join(os.tmpdir(), "resume-"));
+  const paths: JobPaths = { root, inputsDir: path.join(root, "inputs"), stateDir: path.join(root, "workflows"), projectsDir: path.join(root, "projects") };
+  try {
+    await mkdir(paths.stateDir, { recursive: true });
+    await writeFile(path.join(paths.stateDir, "a".repeat(24) + ".json"), JSON.stringify({ productId: "a".repeat(24), stage: 2, status: "awaiting_review" }));
+    await writeFile(path.join(paths.stateDir, "b".repeat(24) + ".json"), JSON.stringify({ productId: "b".repeat(24), stage: 2, status: "failed" }));
+    // Running but without saved parameters: it cannot start, and nothing else is touched.
+    await writeFile(path.join(paths.stateDir, "c".repeat(24) + ".json"), JSON.stringify({ productId: "c".repeat(24), stage: 2, status: "running" }));
+    assert.deepEqual(await resumeInterruptedDownloads(paths), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Automatic retries wait for the time the subscription names, otherwise a few minutes", () => {
+  const now = new Date(2026, 11, 19, 17, 12, 0);
+  const limit = "You've hit your usage limit. … or try again at 5:58 PM.";
+  assert.equal(retryDelayMs(limit, now), (46 + 2) * 60_000);
+  assert.equal(retryDelayMs("try again at 9:05 AM", now), (24 * 60 - (17 * 60 + 12) + 9 * 60 + 7) * 60_000);
+  assert.equal(retryDelayMs("Falhou a tarefa Codex (1).", now), 3 * 60_000);
 });

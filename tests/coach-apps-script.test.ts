@@ -12,6 +12,10 @@ test('Apps Script uses JSON POST, follows Google redirects and validates counts'
  };
  assert.deepEqual(await postCoachScript(products,settings,transport),{sentCount:1,skippedCount:0});assert.equal(calls,1);
 });
+test('Apps Script retains the actual sheet error and redacts the server token',async()=>{
+ await assert.rejects(postCoachScript(products,settings,async()=>Response.json({ok:false,error:'Coluna em falta: Country'})),/Coluna em falta: Country/);
+ await assert.rejects(postCoachScript(products,settings,async()=>Response.json({ok:false,error:settings.token})),error=>error instanceof Error && !error.message.includes(settings.token) && error.message.includes('[oculto]'));
+});
 test('Apps Script refuses a missing token before making any request',async()=>{
  let called=false;
  await assert.rejects(postCoachScript(products,{...settings,token:''},async()=>{called=true;return Response.json({});}),/SCRIPT_TOKEN/);

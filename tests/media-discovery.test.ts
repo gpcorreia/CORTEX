@@ -17,7 +17,7 @@ test("Discovery includes lazy images and native video without collecting icons",
    <section class="desktop"><img src="/desktop-section.webp" width="400" height="300"></section><section class="mobile"><img src="/mobile-section.webp" width="350" height="300"></section>
    <picture><source media="(max-width:600px)" srcset="/picture-mobile.webp 1x"><img src="/picture-desktop.webp" width="300" height="250"></picture>
    <section><img width="400" height="300" src="/fallback.png" srcset="https://img.funnelish.com/1/full.webp?auto=compress,format&w=100% 1x"></section>
-   <img width="24" height="24" src="/small-icon.png"><video src="/movie.mp4"></video><video class="__video" poster="/poster.jpg" data-src="/lazy.mp4" autoplay loop muted playsinline width="400" height="400"></video>`);
+   <img width="24" height="24" src="/small-icon.png"><div style="display:none"><img width="400" height="300" data-src="https://img.funnelish.com/9/other-product-leftover.webp" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div><video src="/movie.mp4"></video><video class="__video" poster="/poster.jpg" data-src="/lazy.mp4" autoplay loop muted playsinline width="400" height="400"></video>`);
   });
   server.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", r));
@@ -53,7 +53,9 @@ test("Discovery includes lazy images and native video without collecting icons",
     assert.ok(
       !urls.some(
         (url) =>
-          url.includes("small-icon") || url.startsWith("data:"),
+          url.includes("small-icon") || url.startsWith("data:") ||
+          // hidden outside any carousel: the competitor's leftovers are not downloaded
+          url.includes("other-product-leftover"),
       ),
     );
   } finally {

@@ -415,11 +415,152 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
       - Os textos do template misturavam "je" e "u" na mesma frase.
     - **Como foi feito:** cada string foi trocada só nos elementos indicados, na última revisão do utilizador; o script recusa gravar se a página mudou entretanto. Depois de gravar, comparou-se elemento a elemento com o backup: só mudaram os elementos indicados, mais as normalizações do editor (`selected`).
       - Script: `tmp/cmp/review-fix.mts`; backups em `tmp/cmp/review/backup`.
+29. **Download encravado para sempre na sales page (Enery Saver, 2026-12-19).**
+    - **Sintoma:** o download ficou quase uma hora em "Concorrente 1/1 · Sales Page", sem erro. O Chrome sem cabeça estava parado.
+    - **Causa:** na captura mobile, depois do `rendered.html`, o capturador troca cada GIF/WebP animado por uma imagem parada e esperava por `image.decode()`. Uma imagem `loading="lazy"` fora do ecrã nunca carrega, e o `decode()` nunca termina.
+      - Encontrado com `DEBUG=pw:api` (o último `page.evaluate` nunca terminou) e `tmp/cmp/discover-test.mts`.
+    - **Correção** (`originalCapture.ts`): a imagem passa a `loading="eager"` e o `decode()` tem limite de 3 s. A análise da página passou a terminar em cerca de 3 min.
+    - **Proteção** (`mediaJobs.ts`): cada página tem um limite de 15 min (`DISCOVER_TIMEOUT_MINUTES`). Se passar, o download falha com uma mensagem clara, em vez de ficar parado em silêncio.
+    - **Regra:** nenhuma espera no browser pode ficar sem limite de tempo (`decode`, `fonts.ready`, `networkidle`, `response.body`).
+    - **Retoma:** um reinício do servidor corta um download a meio. Ao arrancar, o servidor volta a começar sozinho, uma vez, os downloads que estavam em "running" (`resumeInterruptedDownloads`). Os que falharam ficam como estão.
+30. **Seleção automática do generator: primeiras falhas (Enery Saver, 2026-12-19).**
+    - **Imagens transparentes em branco:** um logótipo branco ("HEALTH DAILY") e o ícone do menu chegaram à IA como quadrados brancos, porque a folha achatava a transparência sobre branco.
+      - **Correção:** imagens com transparência vão sobre cinzento médio (`mediaTriage.ts`, `TRIAGE_VERSION` 2).
+    - **Bandeira do Reino Unido num site NL:** não tem produto nem texto, por isso ficou de fora.
+      - **Regra nova:** bandeiras, mapas e símbolos de outro país também vão para o generator, porque têm de ser localizados.
+    - **Download incompleto:** a sales page falhou porque o Chrome da captura foi fechado à mão durante um reinício. A seleção correu só sobre o advertorial.
+      - **Correção:** um "Procurar imagens em falta" volta a correr a seleção e junta as imagens novas ao generator, enquanto a marca ainda não foi criada (`topUp` em `workflowAutomation.ts`). As marcas não são pedidas outra vez.
+      - **Regra para mim:** ao reiniciar o servidor, nunca fechar os Chrome da captura de um servidor que já está a trabalhar.
+
+31. **Quantidades das bundles desapareceram (Enery Saver, 2026-12-19).**
+    - **Sintoma:** o passo 3 dizia "Indica as quantidades…", mas a caixa não aparecia.
+    - **Causa:** a caixa só aparecia com o download terminado. Um novo download da sales page (iniciado às 12:41) escondeu-a. Além disso, a junção de imagens (`topUp`) não cobria a marca já escolhida (`awaiting_brand_creation`), por isso o download terminava em "Pending validation" e não aprovava a seleção sozinho.
+    - **Correção:**
+      - A caixa do nome e das quantidades aparece sempre que a marca está escolhida. O botão fica inativo, com uma nota, até o download e a seleção terminarem.
+      - O que se escreve não se perde quando a página atualiza.
+      - O `topUp` inclui `awaiting_brand_creation`.
+      - Ao arrancar, o servidor corre a seleção automática nos downloads terminados que ainda não a tiveram.
+    - **Regra:** nenhum campo que o utilizador tem de preencher pode depender do estado de outro passo. Se o passo ainda não está pronto, mostra-se o campo e desativa-se só o botão, com a razão.
+
+32. **GIF de 31 MB ficou de fora do download (Signals Remover, 2026-12-19).**
+    - **Causa:** o download recusava imagens acima de 20 MB e cortava cada pedido aos 20 segundos.
+    - **Regra do utilizador:** descarrega-se tudo na íntegra, e o que passa do limite é comprimido.
+    - **Correção:**
+      - Limites de 200 MB por imagem e 500 MB por vídeo, e 3 minutos por pedido.
+      - Um GIF acima de 7 MB é recomprimido localmente (FFmpeg, os mesmos perfis dos MP4) e o original fica em `content/originals`.
+      - No teste, o GIF de 31 MB ficou com 5,8 MB, com os 59 frames, em 8 segundos.
+
+33. **Marca falhou depois de criada (Enery Saver e Signals Remover, 2026-12-19).**
+    - **Enery Saver, "™" virou "?":** no Windows, a escrita do `logo.svg` pela IA trocou o ™ por "?", e a validação recusou o logo.
+      - **Correção:** num logo sem ™, um texto isolado "?" é o ™ estragado e é reposto (`tools/logo.ts`). O rascunho guardado recupera-se sem nova chamada de IA.
+    - **Signals Remover, animação demasiado grande:** um GIF de 1080×1080 com 158 frames passava o limite de processamento local, e isso parava toda a edição em lote logo depois da aprovação.
+      - **Correção:** `fitAnimationBudget` reduz só a animação, o suficiente para caber no limite (ficou com 980 px e os 158 frames), em vez de falhar o lote.
+    - **Regra:** um ficheiro problemático nunca pode bloquear o produto inteiro. Corrige-se ou reduz-se esse ficheiro, e o resto avança.
+
+34. **10 horas para 2 sites (2026-12-19). Decisão do utilizador: retomas automáticas e nada de bloqueios por imagens.**
+    - **Enery Saver:** 1 de 27 imagens foi recusada pelo filtro de segurança do gerador ("sexual"). Por causa dela, o lote ficou em `needs_attention` e a tradução não arrancou.
+    - **Signals Remover:** o limite de uso da subscrição parou o lote, e nada o retomava.
+    - **Correção:**
+      - O lote termina como concluído, com as imagens por editar listadas no passo 3, e a tradução arranca.
+      - O hero falhado vira uma nota, em vez de derrubar o lote.
+      - As falhas de marca, seleção e download repetem sozinhas (até 2 vezes com IA). No limite da subscrição, o servidor espera pela hora indicada.
+      - Ao arrancar, o servidor retoma tudo isto (`workflowAutomation.ts`).
+    - **Objetivo:** 2 sites em 2–3 horas, carregando só em Start Workflow, escolhendo a marca e aprovando.
+
+35. **Sales page "fora de ordem" (Enery Saver e Signals Remover, 2026-12-19).**
+    - **Erro:** o compositor pôs o hero e as reviews do template no topo e colou a seguir a página inteira do concorrente (com um segundo hero, com "PowerSave™" e sem a imagem principal). O planeador trocou 5 secções por componentes da biblioteca. No Funnelish, o mobile ficou com 1731 px de largura.
+    - **Regra do utilizador:**
+      - a sales page é o template Louvidian (hero → 4 features → reviews → benefício extra → FAQ + footer);
+      - o concorrente usa o mesmo template, por isso copia-se na íntegra, secção a secção, na ordem do template;
+      - só se adequa quando é diferente;
+      - uma secção sem lugar no template (os ingredientes) fica na posição em que o concorrente a tem.
+    - **Correção desta noite:** `tmp/cmp/template-fill.mts` preenche o template no Funnelish com os textos e as imagens já traduzidos e grava sem publicar.
+      - Larguras verificadas: 1440 em desktop e 390 em mobile.
+      - O GIF de 31 MB do Signals Remover foi comprimido e ficou com a nossa embalagem por cima do produto do concorrente (overlay).
+      - A imagem do médico também ficou com o nosso product master por cima do KeraVex.
+    - **Feito a 2026-12-20:** a regra está no `visualComposition.ts` (ver 36). O `template-fill.mts` deixa de ser preciso.
+
+36. **Revisão do workflow com as correções à mão do Enery Saver (2026-12-20).**
+    O utilizador corrigiu e publicou o Enery à mão. Comparámos a configuração que enviámos com a dele (`tmp/cmp/cfg-diff.cjs`), elemento a elemento. Cada diferença passou a ser regra no código.
+    - **Sales page: porque é que as 4 features do template ficavam vazias.** Eram três erros encadeados:
+      - o título do hero era o primeiro texto grande da página, e no Enery é a barra "🔥Limited Time Offer – Act Fast!" (25 px). O hero verdadeiro (32 px) passava a ser tratado como "feature 1" e falhava. **Regra:** no primeiro ecrã, ganha o maior título, não o primeiro;
+      - uma faixa "⭐ As seen in…" antes das features cortava a sequência. **Regra:** faixas antes da primeira feature são saltadas;
+      - os botões do concorrente são `<div class=btn>`, e o código só conhecia `<a class=btn>`. Um rótulo curto por cima do título ("Rated 4.8/5 by customers", no Signals) também bloqueava. **Regra:** os dois tipos de botão contam; o rótulo é descartado.
+      - O plano visual da IA passa a ignorar as secções que o código já pôs nas features. Antes, falhava com "elemento ausente".
+      - **Verificação:** `npx tsx scripts/check-composition.mts <id>` avisa quando há menos de 4 features preenchidas. Enery e Signals: 4/4 em desktop e mobile.
+    - **Botões e selo do template não se alteram** (o utilizador repôs à mão "BESTEL MET 50% KORTING →", "NU BESTELLEN →" e o selo "50% OFF"). O composer já não copia o texto do botão do concorrente nem os seus 86%/70%. Só os parâmetros do produto (`ctaText`, `offerText`) os mudam.
+    - **Pacotes só no checkout:** os cartões de pacote do corpo ("5x PowerSave™ £200 £79.99…", "ORDER 1 · 50% OFF · £40 £19.95") e o cabeçalho deles saem da sales page.
+    - **Contacto do concorrente:** o bloco "Customer service experts" com o email dele (info@britainglow.com) e a linha de links legais saem. O nosso rodapé já tem o support@louvidian.com.
+    - **Cor do tema** (= cor do logo, `#14663B` no Enery), aplicada no fim da conversão da secção 5 (`themeNatives`):
+      - todos os botões com cor do advertorial e da sales page (o concorrente trazia o azul `#2375bc`); texto branco quando o tema é escuro;
+      - as variáveis do HTML personalizado do template: barra de stock `--brand-color`, pacotes do checkout `--brand`, mais `--brand-dark` e os fundos claros derivados. O verde `#319364` do template nunca fica;
+      - fundo alternado das features 2 e 4 = tema + `21` (transparência), como o utilizador fez;
+      - os ícones de check dos USPs são o selo do template, gerado na cor do tema (`funil/library-assets/check-<cor>.webp`, a partir de `funnelish-library/components/icons/check-seal.webp`).
+      - Upsells e thank-you ficam como estão (o utilizador diz que estão bem).
+    - **FAQ da sales page começam fechadas.**
+    - **Advertorial:** os títulos de secção (26 px) ganham 10 px à esquerda e à direita.
+      - "fill" nas imagens ficou de fora: o utilizador mudou 5 de 26 e não há regra segura, porque "fill" estica imagens com outra proporção.
+    - **Imagens fixas do template** (navbar, bancos, Bancontact, rating): usam os links originais do template no Funnelish. Já não se envia uma cópia de cada.
+      - Como funciona: ao preparar o template guarda-se `origins.json` (ficheiro → link original), lido no envio. Só para arquivos da biblioteca, nunca para imagens do concorrente.
+      - Só o logo muda.
+    - **Checkout:** os 3 testemunhos de exemplo ("Peter van Dijk", com citação vazia) são removidos (`removeSamples` no `visual-components.json`).
+    - **Carrossel do hero:**
+      - slide 1 = hero gerado (GIF);
+      - os seguintes = as outras imagens da galeria do concorrente, só as já editadas pelo branding (uma imagem por editar pode mostrar a marca dele, como o GIF da KeraVex).
+    - **Download só do que se vê:**
+      - Problema: na sales page do Enery, 24 das 65 imagens eram restos escondidos de outros produtos do concorrente ("SilkTone", "VitaSchlank"). Gastavam download e créditos de triagem.
+      - Causa: ficavam com tamanho 0 e eram rejeitadas, mas a passagem pelos links `data-src` dava-lhes 120×100 e voltava a aceitá-las.
+      - **Regra:** uma imagem escondida em todas as vistas não se descarrega, exceto os slides escondidos de carrosséis e galerias.
+    - **GIFs que não chegavam ao branding:**
+      - Problema: a nova captura do Enery (12:43) ficou com as imagens lazy no GIF transparente de 1×1 (`data:`; o link real estava em `data-src`), e as features 3 e 4 ficaram sem imagem.
+      - **Regra:** depois do scroll, a captura carrega as imagens lazy que o site não trocou, com limite de tempo. Um `data:` nunca ganha ao ficheiro real.
+    - **Por decidir pelo utilizador:**
+      - aplicar as nossas bundles no passo do checkout no Funnelish (mais tarde, junto com os parâmetros);
+      - o produto do order bump é uma escolha dele.
+
+37. **Bundles nos parâmetros, produtos dos steps e correções à mão do Signals Remover (2026-12-20).**
+    - **Bundles e upsell passam para a fase 1 (parâmetros).** Cada bundle tem quantidade, preço de venda, preço riscado e tag opcional; o upsell tem preço e preço riscado (1 unidade). Ficam em `data/inputs/<id>.json` (`bundles`, `upsell`; `inputSchema` 7).
+      - O Brand & Media deixa de pedir quantidades: escolhida a marca (e validado o download), o logo, o master e as fotografias das bundles começam sozinhos (`startBrandFromParameters`). A aprovação humana do logo/master/bundles continua.
+      - Mudar só preços ou tags não invalida o branding (`brandInputs`: só as quantidades contam).
+      - O hero da sales page mostra o preço da bundle mais pequena (o checkout manda, item 28).
+    - **Produtos dos steps no Funnelish** (`funnelishProducts.ts`), no fim da secção 5, depois de as páginas estarem gravadas e verificadas. É o step do funil, não o editor; usa as mesmas chamadas da app (`wfunnels/{f}/steps/{s}/products`: POST, PUT, DELETE).
+      - **Checkout:** um produto por bundle, por ordem crescente: "3 x Marca™", preço, preço riscado no bloco do template (`<s>€80</s>,-` e o preço a vermelho), fotografia da bundle, cor do tema e tag. A tag vazia dá 3 = "2+1 GRATIS", 5 = "3+2 GRATIS" e, nas outras quantidades, a poupança ("BESPAAR €40"). A predefinida é a de 2 unidades.
+      - O order bump (Priority Shipping) e a automação (Shopify, ligada à mão) não se tocam.
+      - **Upsell-Purchase:** "1 x Marca™" com o preço do upsell, sem tag.
+      - **Nunca por cima de edições à mão:** só se mexe num step cujos produtos ainda são os do template ("… x Product™", imagem istockphoto) ou exatamente os que enviámos da última vez (`funil/funnelish-products.json`). Um step editado fica como está e a mensagem da secção 5 di-lo.
+    - **Hero da sales page (o utilizador corrigiu o Enery e o Signals da mesma maneira):**
+      - O nosso cartão Trustpilot saiu. Volta a linha do template, "Uitstekend 4,8 · 12.689 Beoordelingen", com a nota e a contagem do concorrente no formato do mercado. Sem nota nem contagem, fica escondida.
+      - O testemunho vai para o cartão do template, por baixo do botão. Pode vir sem aspas ("I've tried so many creams…"): conta um comentário na primeira pessoa dentro do hero. O nome do autor, colado antes do texto, fica escondido.
+      - A linha de poupança "Bespaar € 23,95" não é USP. Antes ocupava o primeiro lugar e empurrava os outros.
+      - O 5.º USP do concorrente ocupa o lugar da garantia ("Geen resultaat? Geld terug!"). A garantia só fica quando o concorrente tem 4 ou menos.
+      - A barra de stock do template ("93% verkocht") fica sempre visível, com a palavra na língua do mercado.
+      - Os botões quase pretos do template (#202020) também passam à cor do tema.
+    - **Números no formato do mercado:** a tradução deixava "4.8/5" e "12,689". Agora, fora do inglês, ficam "4,8/5" e "12.689" (`localNumbers`).
+    - **10 px no telemóvel:**
+      - **Causa:** o `phoneGutter` não entrava nas colunas dos containers (no Funnelish têm `type` "%"/"px"), ignorava blocos sem margem e só via os do concorrente. Por isso ficavam textos colados ao ecrã.
+      - **Agora:** conta paddings e margens de rows, colunas e containers. Uma caixa do concorrente entra inteira; uma caixa do template fica no sítio e mede-se o que está lá dentro. Num container lado a lado, só a primeira coluna toca a esquerda. Respeita margens negativas e ignora o que não aparece no telemóvel.
+      - Imagens mais largas do que um telemóvel de 375 px encolhem para caber entre as margens.
+      - **Validação:** `tmp/cmp/edge-check.mts <url de preview>` mede a 390 px o que fica a menos de 10 px. No Enery mediu só as estrelas (5 px), os ícones dos USPs (7 px) e uma imagem de 395 px (-2 px), exatamente o que o conversor agora corrige.
+    - **Cartões dos ingredientes (esclarecimento do utilizador):** em 19/12, o compositor antigo meteu os ingredientes do concorrente no componente de comentários do template: foto, bandeira, nome, Trustpilot e "★★★★★" no título.
+      - O utilizador tirou o Trustpilot porque aqueles cartões não são comentários. Deixou o nome do ingrediente como título e deu-lhes fundo claro.
+      - **Regra:** copiar o concorrente. Reutilizar um componente parecido está certo, mas adaptado ao que o conteúdo é. Um cartão de ingrediente não leva estrelas, Trustpilot nem bandeira.
+      - O compositor de hoje já copia estes cartões do concorrente (imagem, "Glycolic Acid 7%", texto), sem Trustpilot.
+      - **Cor:** caixas claras coloridas do concorrente (#EDFAF7) passam a um tom claro do tema: mesma tonalidade, 95% de luz (#003E2E dá #E8FFF9; o utilizador usou #E8FFFA). Cinzentos e brancos ficam.
+    - **Ainda à mão no Signals:** o logo ficou mais pequeno. Ainda não é regra.
+38. **Advertorial vazio no Lifting cream (Liftique, irishhealthjournal.com, 2026-12-20).**
+    - **Sintoma:** a página de relatório só tinha o cabeçalho do template, os 4 bullets da sidebar e o rodapé. A tradução tinha 4 blocos.
+    - **Causa:** no Funnelish do concorrente, a linha com o artigo e a sidebar tem a classe `sticky` (a sidebar acompanha o scroll). O compositor removia tudo o que tinha `.sticky` como se fosse uma barra fixa de compra, e o artigo inteiro saiu.
+    - **Agora:** um elemento que contém o título do artigo nunca sai por ser `sticky`, e um `.sticky` com mais de 600 caracteres não é barra. O advertorial passou de 4 para 131 blocos.
+    - **Sinal de alarme:** advertorial com poucos blocos na tradução. `scripts/check-composition.mts` avisa com "só N blocos de texto".
+39. **Sales page "não enviada" no Lifting cream (2026-12-20).** A sales page Stripe FOI gravada (revisão 01MAA9NMGAG1DS7NF7NFRNFH2T), mas a secção 5 ficou "falhada" por dois motivos:
+    - **Largura mobile 1212px:** a faixa de logótipos das revistas (marquee: logos duplicados a rodar) vai num bloco de código com estilos inline. A lista de propriedades copiadas não tinha `overflow`, por isso o `.marquee` perdeu o `overflow-x:hidden` e a faixa alargou a página toda no telemóvel. Perdeu-se também a animação, porque os `@keyframes` estavam dentro de `@scope`.
+      - **Agora** (`funnelishLayout.ts`, `pinStyles`): copia `overflow-x`, `white-space` e o `overflow-y` quando corta. As animações em loop levam os `@keyframes` (procurados também dentro de `@scope`/`@media`).
+      - **Regra:** um bloco de código tem de ficar dentro dos 390px no telemóvel. Faixas que rodam e carrosséis precisam do seu `overflow:hidden`.
+    - **Variante Shopify contada como falha:** é saltada de propósito (só se envia a Stripe), mas entrava na lista "diferenças em". Agora as páginas saltadas não contam como falha e aparecem como "– não enviada (motivo)".
+    - **Hero "48 Beoordelingen":** o concorrente escreve "Excellent ⭐ 4.8 | 13,420 reviews", sem "/5". A nota não era reconhecida e a contagem apanhava o primeiro número da linha ("4.8" → 48).
+      - **Agora:** a contagem é o número antes de "reviews/beoordelingen…", e uma nota ≤5 nessa linha conta como nota. Fica "Uitstekend 4,8 · 13.420 Beoordelingen".
 
 **Ainda por decidir ou por fazer:**
-- Nota e contagem do concorrente no hero ("4,8 · 3.728"): ficam escondidas pela regra de
-  confiança, porque o perfil do produto não as declara. Na secção de comentários copiada
-  continuam visíveis.
 - A barra fixa do concorrente ("Within reach when it counts · Free test glass included")
   é trocada pelo nosso sticky CTA, e essas duas frases perdem-se.
 - A legenda do vídeo do especialista no hero ("Norman Brown, firefighter for 28 years")
@@ -429,7 +570,6 @@ testemunhos, comparação, reviews, FAQ, garantia, fecho).
   lá dentro ainda não são separados em componentes nativos editáveis.
 - O concorrente fala de "Britse wegen" (UK) num site NL. Falta o utilizador decidir se
   se adapta.
-- O checkout ainda tem testemunhos de exemplo do template ("Peter van Dijk").
 - Em `templateComposition.ts`, o percurso legado (sem arquivo visual) tem benefícios de
   bexiga fixos na sidebar do advertorial. Só servem para o Liviara e não podem aparecer
   noutro produto nesse percurso.

@@ -315,7 +315,7 @@ test("competitor design survives section 5: one-side borders, title rules, upper
     assert.equal(second.mobile.margin.left, 0);
     // Every block placed in a column keeps 10px from the phone's edges.
     const placed = nodes.filter((n) => n.type === "row").flatMap((r) => r.children.flatMap((c: any) => c.children));
-    assert.ok(placed.length && placed.every((n: any) => { const m = n.parent_states.default.states.default.style.mobile?.margin; return m && m.left >= 10 && m.right >= 10; }), "phone gutter");
+    assert.ok(placed.length && placed.every((n: any) => { const m = n.parent_states.default.states.default.style.mobile?.margin; return m && m.left >= 10 && m.right >= 10; }), "phone gutter " + JSON.stringify(placed.map((n: any) => [n.type, n.parent_states.default.states.default.style.mobile?.margin, n.parent_states.default.states.default.style.desktop?.margin, n.parent_states.default.states.default.style.desktop?.padding])));
   } finally {
     await browser.close();
   }

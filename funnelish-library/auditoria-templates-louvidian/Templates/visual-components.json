@@ -137,7 +137,18 @@
         "[data-eid=\"463837\"]",
         "[data-eid=\"819013\"]"
       ]
-    }
+    },
+    "themeChecks": [
+      "[data-eid=\"279434\"] img",
+      "[data-eid=\"79989\"] img",
+      "[data-eid=\"241305\"] img",
+      "[data-eid=\"834753\"] img",
+      "[data-eid=\"612426\"] img"
+    ],
+    "featureTints": [
+      ".container_194387",
+      ".container_662416"
+    ]
   },
   "checkout": {
     "logos": [
@@ -145,6 +156,9 @@
     ],
     "brandAccents": [
       "[data-eid=\"643717\"] .btn"
+    ],
+    "removeSamples": [
+      ".container_22069"
     ]
   },
   "upsell-purchase": {

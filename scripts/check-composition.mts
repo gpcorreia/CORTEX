@@ -27,7 +27,7 @@ for (const p of ctx.pages) {
     remaining === 0 && "nenhum conteúdo do concorrente abaixo do hero/artigo",
     hiddenBig && `${hiddenBig} bloco(s) grande(s) do template escondido(s)`,
     p.page === "content" && v && !v.heroFacts?.usps?.length && "hero sem USPs do concorrente",
-    p.page === "content" && v && !v.heroFacts?.cta && "hero sem botão do concorrente",
+    p.page === "content" && v && (v.mappedFeatures?.length ?? 0) < 4 && `só ${v.mappedFeatures?.length ?? 0}/4 features do template preenchidas`,
   ].filter(Boolean);
   // The translation re-applies every block and rejects any whose elements changed
   // (e.g. an extra <span> put inside a block's element by the composition).

@@ -32,6 +32,21 @@ async function fixture() {
     done:()=>eventually(()=>getAdsState(id,paths),s=>Boolean(s&&s.status!=="running")),
     cleanup:()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100})};
 }
+test("An empty strategy is rejected before either AI lane starts",async()=>{
+  const f=await fixture();try{
+    await writeFile(path.join(f.project,"ads/creative_strategy.md"),"");
+    await assert.rejects(startAdsWorkflow(f.id,inputs,f.paths,f.deps), /Creative Strategy vazio/);
+    assert.deepEqual(f.counts(),{translations:0,images:0});
+  }finally{await f.cleanup();}
+});
+test("Blocking translation errors retain their actual explanation",async()=>{
+  const f=await fixture();try{
+    f.deps.task=async()=>({result:{translations:[],issues:[{id:"h",blocking:true,message:"Produto diferente da referência."}]},usage:null});
+    await startAdsWorkflow(f.id,inputs,f.paths,f.deps);const state=await f.done();
+    assert.ok(state!.translation.errors.some(e=>e.includes("Produto diferente da referência.")));
+    assert.equal(state!.excel.status,"failed");
+  }finally{await f.cleanup();}
+});
 test("Meta template retains all real columns, paused campaign and independent numbered ads without foreign IDs",async()=>{
   const headers=await inspectMetaTemplates(templates);
   assert.equal(headers.length,422);
@@ -77,7 +92,7 @@ test("translation failure preserves images; malformed strategy never calls trans
     f.failText(true);await startAdsWorkflow(f.id,inputs,f.paths,f.deps);const first=await f.done();assert.equal(first!.translation.status,"failed");assert.equal(first!.images.status,"completed");assert.equal(first!.xlsx,undefined);
     f.failText(false);await startAdsWorkflow(f.id,inputs,f.paths,f.deps);const retry=await f.done();assert.equal(retry!.xlsx,true,JSON.stringify(retry));assert.equal(f.counts().images,2);
     await writeFile(path.join(f.project,"ads/creative_strategy.md"),source.replace("END_AD",""));
-    await startAdsWorkflow(f.id,inputs,f.paths,f.deps);assert.equal((await f.done())!.translation.status,"failed");assert.equal(f.counts().translations,2);
+    await assert.rejects(startAdsWorkflow(f.id,inputs,f.paths,f.deps), /END_AD/);assert.equal(f.counts().translations,2);
     await writeFile(path.join(f.project,"ads/creative_strategy.md"),source);await rm(path.join(f.project,"ads/copy/8.jpg"));await rm(path.join(f.project,"ads/copy/2.webp"));
     await startAdsWorkflow(f.id,inputs,f.paths,f.deps);const last=await f.done();assert.equal(last!.xlsx,true);assert.equal(last!.images.status,"completed");assert.equal(last!.images.skipped,true);
   }finally{await f.cleanup();}
