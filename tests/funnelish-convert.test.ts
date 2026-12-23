@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { decodeConfig, encodeConfig } from "../backend/services/funnelishApi.js";
 import { convertPage, configTexts, layoutImages, walkConfig, responsiveInline, type NativeConfig } from "../backend/services/funnelishConvert.js";
 import { extractPageLayout, type LayoutNode, type LayoutStyle } from "../backend/services/funnelishLayout.js";
+import { revisionPreview, verifyNativeSlotGeometry } from "../backend/services/funnelishSave.js";
 
 const st = (n: any) => n.parent_states.default.states.default;
 const node = (type: string, id: number, extra: any = {}, desktop: any = {}) => ({
@@ -66,6 +67,95 @@ function layout(): LayoutNode {
   ] })] })] });
 }
 const assetMap = (src: string) => (src.endsWith("e".repeat(24)) ? null : "https://images.funnelish.com/113091/0/" + src.slice(-6) + ".webp");
+
+test('empty generated wrapper chains disappear while native slots and explicit spacers remain', () => {
+  const empty = L('container', { scope:'source', children:[L('box', {children:[L('container', { scope:'source' })]})] });
+  const intoSection = (child: LayoutNode) => L('section', { scope:'source', children:[L('row', {children:[L('column', {children:[child]})]})] });
+  const retained=L('paragraph',{scope:'source',text:'Approved copy',html:'<p>Approved copy</p>'});
+  const source=layout();
+  source.children.push(intoSection(empty),intoSection(L('spacer',{scope:'source'})),intoSection(retained));
+  const {config}=convertPage(target(),source,{asset:assetMap});
+  const sections=config.editor.content.children;
+  assert.equal(sections.length,3);
+  assert.equal(sections[0].id,1);
+  assert.match(JSON.stringify(sections[1]),/"type":"spacer"/);
+  assert.match(JSON.stringify(sections[2]),/Approved copy/);
+});
+
+test('responsive typography remains editable and the verified preview is pinned by revision', () => {
+  const paragraph=L('paragraph',{scope:'source',text:'Proof',html:'<p>Proof</p>',style:{
+    desktop:{fontWeight:700,fontStyle:'normal',letterSpacing:1},
+    mobile:{fontWeight:400,fontStyle:'italic',letterSpacing:0,textAlign:'end'},
+  }});
+  const {config}=convertPage(target(),L('root',{children:[paragraph]}),{asset:assetMap});
+  let style:any;
+  walkConfig(config.editor.content,n=>{if(n.type==='paragraph')style=st(n).style;});
+  assert.equal(style.desktop.font.fontStyling.bold,true);
+  assert.deepEqual(style.mobile.font.fontStyling,{bold:false,italic:true});
+  assert.equal(style.mobile.font.textAlign,'right');
+  assert.equal(style.mobile.letterSpacing.number,0);
+  assert.equal(revisionPreview('https://store.example/sales?preview=12&revision=latest','fixed-revision'),
+    'https://store.example/sales?preview=12&revision=fixed-revision');
+});
+
+test('a failed upload of the approved hero cannot silently retain the template image', () => {
+  const config=target();
+  config.editor.content.children[0].children[0].children[0].children.push(
+    node('imageSlider',16,{content:{slides:[{id:2,img:'https://images.funnelish.com/template.png'}]}}));
+  const tree=layout();
+  tree.children[0].children[0].children[0].children.push(L('imageSlider',{
+    eid:'16',slides:[ASSET+'b'.repeat(24)],requiredProductImage:true,
+  }));
+  assert.throws(()=>convertPage(config,tree,{asset:()=>null}),/imagem principal aprovada/);
+  const result=convertPage(config,tree,{asset:()=> 'https://images.funnelish.com/hero.gif'});
+  let slide='';walkConfig(result.config.editor.content,n=>{if(n.type==='imageSlider')slide=n.content.slides[0].img;});
+  assert.equal(slide,'https://images.funnelish.com/hero.gif');
+});
+
+test('a proof line placed before the feature is kept as a separate editable paragraph', async () => {
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  try {
+    const page=await browser.newPage();
+    const markup='<html><body><main><p data-composed-feature-lead>Rating <strong>4.7</strong> from customers</p><div data-composition-scope="source"><h2>Feature title</h2><p>Feature body</p></div></main></body></html>';
+    const {desktop}=await extractPageLayout(page,markup);
+    const {config}=convertPage(target(),desktop,{asset:assetMap});
+    const texts=configTexts(config);
+    assert.match(texts.join(' | '),/Rating 4\.7 from customers.*Feature title.*Feature body/);
+    assert.ok(texts.some(value=>value==='Rating 4.7 from customers'));
+  } finally {await browser.close();}
+});
+
+test('comparison tables retain status icons and columns in native and accessible grid markup', async () => {
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const icon='<svg viewBox="0 0 24 24" style="width:22px;height:22px" role="img" aria-label="Included"><path d="M5 12l5 5L19 7"/></svg>';
+  try {
+    for (const table of [
+      `<table><thead><tr><th>Criteria</th><th>Ours</th></tr></thead><tbody><tr><td>Coverage</td><td>${icon}</td></tr></tbody></table>`,
+      `<div role="table"><div role="row" style="display:grid;grid-template-columns:2fr 1fr"><strong role="columnheader">Criteria</strong><strong role="columnheader">Ours</strong></div><div role="row" style="display:grid;grid-template-columns:2fr 1fr"><span role="cell">Coverage</span><span role="cell">${icon}</span></div></div>`,
+    ]){
+      const page=await browser.newPage();
+      const {desktop}=await extractPageLayout(page,`<html><body><main data-composition-scope="source"><div>${table}</div></main></body></html>`);
+      const {config}=convertPage(target(),desktop,{asset:assetMap});
+      let html='';walkConfig(config.editor.content,n=>{if(n.type==='custom')html+=st(n).style.desktop.html;});
+      assert.match(html,/Coverage/);assert.match(html,/<svg\b/);assert.match(html,/<path\b/);
+      assert.match(html,/<table\b|role="table"/);assert.doesNotMatch(html,/fl-stack/);
+      await page.close();
+    }
+  }finally{await browser.close();}
+});
+
+test("sections preserve library blocks beside native rows in approved order", () => {
+  const paragraph = (value: string) => L('paragraph', { scope: 'source', html: `<p>${value}</p>`, text: value });
+  const row = (value: string) => L('row', { children: [L('column', { children: [paragraph(value)] })] });
+  const source = L('root', { children: [L('section', { scope: 'source', children: [
+    row('Before reviews'),
+    L('section', { scope: 'source', children: [paragraph('Review title'), paragraph('Sabrina'), paragraph('Approved review body')] }),
+    row('After reviews'),
+  ] })] });
+  const { config } = convertPage(target(), source, { asset: assetMap });
+  const texts = configTexts(config).join(' | ');
+  assert.match(texts, /Before reviews.*Review title.*Sabrina.*Approved review body.*After reviews/);
+});
 
 test("config compression is base64 of gzip of the editor JSON, both ways", () => {
   const config = target();
@@ -319,4 +409,41 @@ test("competitor design survives section 5: one-side borders, title rules, upper
   } finally {
     await browser.close();
   }
+});
+
+test('native editorial grids and scrolling rows retain measured viewport geometry', async () => {
+  const cards=(style:any,widths:number[],mobileWidths:number[])=>L('container',{
+    scope:'source',widths,mobileWidths,style,
+    children:widths.map((_,i)=>L('box',{scope:'source',children:[L('paragraph',{scope:'source',text:`Card ${i}`,html:`<p>Card ${i}</p>`})]})),
+  });
+  const grid=cards({desktop:{display:'grid',gridColumns:4,direction:'row'},mobile:{display:'grid',gridColumns:2,direction:'row'}},[25,25,25,25],[50,50,50,50]);
+  const carousel=cards({desktop:{display:'flex',direction:'row',overflowX:'auto'},mobile:{display:'flex',direction:'row',overflowX:'auto'}},[30,30,30,30],[84,84,84,84]);
+  const wrapped=cards({desktop:{display:'flex',direction:'row',flexWrap:'wrap'},mobile:{display:'flex',direction:'row',flexWrap:'wrap'}},[25,25,25,25],[50,50,50,50]);
+  const {config}=convertPage(target(),L('root',{children:[grid,carousel,wrapped]}),{asset:assetMap});
+  let css='';walkConfig(config.editor.content,n=>{if(n.type==='custom')css+=st(n).style.desktop.html||'';});
+  assert.match(css,/grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/flex:0 0 84%!important/);
+  assert.match(css,/flex:0 0 50%!important/);
+  assert.match(css,/flex-wrap:wrap!important/);
+  assert.match(css,/overflow-x:auto!important/);
+  assert.match(css,/@media\(max-width:767px\)/);
+  const containers:any[]=[];
+  walkConfig(config.editor.content,n=>{if(n.type==='container'&&n.children?.length===4)containers.push(n);});
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  try {
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    await page.setContent(`<style>${css}</style>`+containers.map(n=>`<div class="container el-${n.id}" style="display:flex;flex-wrap:wrap;width:360px">`+
+      n.children.map(()=>'<div class="container-box" style="flex:1 1 0%;width:25%;max-width:25%;height:50px">Card</div>').join('')+'</div>').join(''));
+    const boxes=await page.locator('.container').evaluateAll(elements=>elements.map(e=>({width:e.clientWidth,scrollWidth:e.scrollWidth,children:[...e.children].map(c=>({width:c.getBoundingClientRect().width,top:c.getBoundingClientRect().top}))})));
+    assert.equal(boxes[0].children[0].width,180);
+    assert.ok(boxes[0].children[2].top>boxes[0].children[0].top);
+    assert.ok(Math.abs(boxes[1].children[0].width-302.4)<1);
+    assert.ok(boxes[1].scrollWidth>boxes[1].width);
+    assert.equal(boxes[2].children[0].width,180);
+    assert.ok(boxes[2].children[2].top>boxes[2].children[0].top);
+    assert.equal((await verifyNativeSlotGeometry(page,config)).ok,true);
+    await page.locator(`.el-${containers[2].id}>.container-box`).first().evaluate(e=>(e as HTMLElement).style.setProperty('max-width','25%','important'));
+    assert.equal((await verifyNativeSlotGeometry(page,config)).ok,false);
+  } finally {await browser.close();}
 });

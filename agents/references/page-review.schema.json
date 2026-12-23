@@ -1,0 +1,105 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "verdict",
+  "fixes"
+ ],
+ "properties": {
+  "verdict": {
+   "type": "string",
+   "enum": [
+    "ok",
+    "fix"
+   ]
+  },
+  "fixes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "kind",
+     "page",
+     "item",
+     "role",
+     "field",
+     "text",
+     "reason"
+    ],
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "role",
+       "headline",
+       "body",
+       "hero",
+       "feature_image",
+       "text",
+       "note"
+      ]
+     },
+     "page": {
+      "type": "string",
+      "enum": [
+       "advertorial",
+       "content"
+      ]
+     },
+     "item": {
+      "type": "integer"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "",
+       "navigation",
+       "urgency",
+       "breadcrumb",
+       "hero",
+       "bundles",
+       "contact",
+       "footer",
+       "sidebar",
+       "popup",
+       "sticky",
+       "junk",
+       "article_header",
+       "story",
+       "feature",
+       "reviews",
+       "faq",
+       "comparison",
+       "ingredients",
+       "guarantee",
+       "offer",
+       "cta",
+       "press",
+       "other"
+      ]
+     },
+     "field": {
+      "type": "string",
+      "enum": [
+       "",
+       "title",
+       "price",
+       "cta",
+       "caption",
+       "image",
+       "review",
+       "usps"
+      ]
+     },
+     "text": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

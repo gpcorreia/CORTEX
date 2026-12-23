@@ -13,7 +13,7 @@ import {
   validateBlock,
 } from "../backend/services/funnelPreview.js";
 import { renderComposedPage } from "../backend/services/templateComposition.js";
-import { saveInputs } from "../backend/services/inputs.js";
+import { saveInputs, readInputs } from "../backend/services/inputs.js";
 import {
   startTranslation,
   getTranslationState,
@@ -141,9 +141,7 @@ test("Translation accepts a sales page without an advertorial", async () => {
       createBrand: false,
       productImage: null,
     });
-    const inputs = JSON.parse(
-      await readFile(path.join(paths.inputsDir, id + ".json"), "utf8"),
-    ).inputs;
+    const inputs = (await readInputs(paths.inputsDir,id,paths.projectsDir)).inputs;
     const downloadHash = createHash("sha256")
       .update(JSON.stringify({ competitors: inputs.competitors, locale: inputs.locale }))
       .digest("hex");
@@ -209,9 +207,7 @@ test("Website translation sends only unique texts, caches valid blocks across re
       createBrand: false,
       productImage: null,
     });
-    const inputs = JSON.parse(
-      await readFile(path.join(paths.inputsDir, id + ".json"), "utf8"),
-    ).inputs;
+    const inputs = (await readInputs(paths.inputsDir,id,paths.projectsDir)).inputs;
     const downloadHash = createHash("sha256")
       .update(
         JSON.stringify({
@@ -407,9 +403,7 @@ test("Translation waits for Brand & Media and ignores later media-only changes",
       sameProduct: true,
       productImage: null,
     });
-    const saved = JSON.parse(
-      await readFile(path.join(paths.inputsDir, id + ".json"), "utf8"),
-    ).inputs;
+    const saved = (await readInputs(paths.inputsDir,id,paths.projectsDir)).inputs;
     const downloadHash = createHash("sha256")
       .update(JSON.stringify({ competitors: saved.competitors, locale: saved.locale }))
       .digest("hex");

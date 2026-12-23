@@ -40,3 +40,28 @@ test("downloaded product reference is reused locally, without generation or chan
     assert.equal(selected, "brand/reference-r3.webp");
   } finally { await rm(root,{recursive:true,force:true}); }
 });
+
+test("the product photo outranks a plain text-only infographic from the generator", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "same-product-triage-"));
+  try {
+    await mkdir(path.join(root, "brand"));
+    await mkdir(path.join(root, "content/copy"), { recursive: true });
+    const infographic = "content/copy/selected-text.webp";
+    const product = "content/copy/selected-product.webp";
+    const graphic = await sharp({ create: { width: 512, height: 512, channels: 3, background: "#ffffff" } }).webp().toBuffer();
+    const photo = await sharp({ create: { width: 240, height: 240, channels: 3, background: "#224477" } }).webp().toBuffer();
+    await writeFile(path.join(root, infographic), graphic);
+    await writeFile(path.join(root, product), photo);
+    const inputs = validateInputs({ ...base, sameProduct: true });
+    const reference = await prepareProductReference(root, 1, inputs, [], [
+      { source: infographic, product: false },
+      { source: product, product: true },
+    ]);
+    assert.deepEqual(await sharp(path.join(root, reference)).raw().toBuffer(), await sharp(photo).raw().toBuffer());
+    await assert.rejects(
+      prepareProductReference(root, 2, inputs, [{ role: "product", original: infographic, product: false }],
+        [{ source: infographic, product: false }]),
+      /imagens estáticas disponíveis/,
+    );
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

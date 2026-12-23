@@ -27,6 +27,20 @@ test("reject duplicate IDs, missing fields, unsupported CTAs and missing END_AD"
   }
 });
 
+test("supported CTA values tolerate case and spacing while retaining canonical Meta values", () => {
+  for (const [source, expected] of [
+    ["Learn more", "Learn More"], ["learn more", "Learn More"],
+    ["LEARN MORE", "Learn More"], ["Learn   More", "Learn More"],
+    ["shop now", "Shop Now"], ["SHOP NOW", "Shop Now"],
+  ]) {
+    const parsed = parseAdsStrategy(block().replace("CTA: Learn More", "CTA: " + source));
+    assert.equal(parsed[0].cta, expected);
+    assert.equal(parsed[0].primaryText, parseAdsStrategy(block())[0].primaryText);
+    assert.deepEqual(parseAdsStrategy(serializeAdsStrategy(parsed)), parsed);
+  }
+  assert.throws(() => parseAdsStrategy(block().replace("Learn More", "Buy Now")), /CTA/);
+});
+
 test("empty Primary Text is optional and round trips without invented copy", () => {
   for (const text of ["", " ", "\n\n"]) {
     const parsed = parseAdsStrategy(block("1", text));

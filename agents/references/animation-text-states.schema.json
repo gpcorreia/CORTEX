@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["states"],"properties":{"states":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["n","source","translation"],"properties":{"n":{"type":"integer"},"source":{"type":"string"},"translation":{"type":"string"}}}}}}

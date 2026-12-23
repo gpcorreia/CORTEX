@@ -21,11 +21,18 @@ export async function getOrdersByCampaign(campaignId: string,productId: string, 
 }
 
 
-export async function insertOrders(orders: any[]): Promise<any[]> {
+export async function insertOrders(orders: any[], database = supabase): Promise<any[]> {
 
-    const { data, error } = await supabase
+    if (!orders.length) return [];
+
+    // Retrying a date range must preserve existing orders and manual costs/
+    // campaign assignments while still importing the new orders in that page.
+    const { data, error } = await database
         .from("ec_orders")
-        .insert(orders)
+        .upsert(orders, {
+            onConflict: "store_id,shopify_order_id",
+            ignoreDuplicates: true,
+        })
         .select();
 
     if(error || !data) {

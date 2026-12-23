@@ -1,0 +1,13 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {importGeneratedImage} from '../backend/tools/images.js';
+const project=path.resolve('projects/teeth-paste-nl-nl'),file=path.resolve('data/branding/850959881a205b64e7a094a2.json');
+const state=JSON.parse(await readFile(file,'utf8'));
+const asset=state.selection.find((a:any)=>a.path==='content/generator/content-00eed80670df29fd.webp');
+const generated=path.join(project,'.media-work/brand-batch-r1-retry-1797863875402-again/generated/01-content-00eed80670df29fd.webp');
+const output='content/generator/content-00eed80670df29fd-market-nl-r1.webp';
+await importGeneratedImage(generated,path.join(project,output),path.join(project,asset.source),[path.dirname(generated)]);
+asset.output=output;asset.status='completed';delete asset.error;
+state.notes.push('Bandeira NL revista visualmente: a alteração de cores/stripes é intencional para o mercado, não uma troca de cena.');
+state.message='Branding e imagens selecionadas concluídos.';state.updatedAt=new Date().toISOString();
+await writeFile(file,JSON.stringify(state,null,2));

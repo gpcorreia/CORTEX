@@ -1,7 +1,7 @@
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
-import { FUNNELISH_APP, isLoggedIn, type FunnelishSession } from "./funnelishBrowser.js";
+import { FUNNELISH_APP, isLoggedIn, FunnelishLoginRequiredError, type FunnelishSession } from "./funnelishBrowser.js";
 
 /** Funnel all new products start from (MENTORSHIP_TEMPLATE). */
 export const TEMPLATE_FUNNEL_ID = "1300866";
@@ -43,10 +43,22 @@ async function settle(page: Page) {
   await page.waitForTimeout(1500);
 }
 
+/** Close only the known release-tour overlay, never a clone/save dialog. */
+export async function dismissFunnelishWelcome(page: Page) {
+  const popup=page.locator('.welcome-popup').filter({has:page.getByText('Funnelish V3 is here',{exact:true})});
+  // The tour mounts after the authenticated navigation has already appeared.
+  await popup.waitFor({state:'visible',timeout:3000}).catch(()=>undefined);
+  if(!(await popup.isVisible()))return;
+  await popup.getByRole('button',{name:'Close',exact:true}).click();
+  await popup.waitFor({state:'hidden',timeout:10000});
+}
+
 /** Funnels in the list as {id, name}. */
 async function listFunnels(page: Page) {
   await page.goto(FUNNELISH_APP + "/funnels", { waitUntil: "domcontentloaded" });
   await settle(page);
+  if(!(await isLoggedIn(page)))throw new FunnelishLoginRequiredError();
+  await dismissFunnelishWelcome(page);
   // /funnels may reopen the last funnel: go back to the list from the side nav.
   if (!/\/funnels\/?$/.test(new URL(page.url()).pathname)) {
     await page.locator("a.funnel-sidenav__conte, [class*=funnel-sidenav] a[href='/funnels']").first().click();
@@ -70,7 +82,7 @@ export async function duplicateAndConfigure(
   const page = session.page;
   const templateId = target.templateId ?? TEMPLATE_FUNNEL_ID;
   const domain = target.domain ?? FUNNEL_DOMAIN;
-  if (!(await isLoggedIn(page))) throw Error("Sessão Funnelish expirada: correr scripts/funnelish-login.mts.");
+  if (!(await isLoggedIn(page))) throw new FunnelishLoginRequiredError();
 
   let funnels = await listFunnels(page);
   await log("01-lista");
@@ -81,6 +93,7 @@ export async function duplicateAndConfigure(
     if (!(await row.count())) throw Error(`Funil modelo ${templateId} não encontrado na lista.`);
     const before = new Set(funnels.map((f) => f.id));
     // Row actions only show on hover. clone-button is Funnelish's own test id.
+    await dismissFunnelishWelcome(page);
     await row.locator('.funnel-row__name-cell').hover();
     const duplicate = row.locator('button[data-testid="clone-button"]');
     if ((await duplicate.count()) !== 1) throw Error("Botão 'Duplicate funnel' não encontrado na linha do modelo.");

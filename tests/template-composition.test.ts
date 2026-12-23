@@ -8,6 +8,13 @@ import { workspaceRoot } from "../backend/config.js";
 const product={productName:"TestProduct",storeName:"TestStore",colour:"#305f85",master:"brand/master.webp",logo:"brand/logo.svg",price:"€29,95",compareAtPrice:"€60,00"};
 const capture=sanitizeCapture({url:"https://competitor.test",title:"Foreign",language:"en",backgrounds:[],css:"body{background:magenta} .foreign{padding:900px}",html:'<body><nav><p>Foreign menu</p></nav><h1>Original <strong>title</strong></h1><p>First paragraph.</p><p>Second paragraph.</p><h2>Benefit</h2><img src="https://competitor.test/product.webp"><p>Benefit <strong>details</strong>.</p><ol><li>First step.</li><li>Second step.</li></ol><footer>Foreign footer</footer></body>'});
 
+test('the same caption translates as both a source text node and a whole template paragraph', () => {
+ const mixed={...capture,html:'<html><body><p data-funnel-block="caption">Original</p><div data-funnel-text="caption" data-funnel-text-caption="1"><i></i>Original</div></body></html>',blocks:[{id:'caption',source:'Original',kind:'html' as const,section:'hero',textNode:1}],media:[],visualVariants:{desktop:'',mobile:''}};
+ const d=parseHTML(renderComposedPage(mixed,{caption:'Vertaald'},'nl-NL',{})).document;
+ assert.equal(d.querySelector('p')!.textContent,'Vertaald');
+ assert.equal(d.querySelector('div')!.textContent,'Vertaald');
+});
+
 test("six template pages preserve editorial data, our hero, formatting and intra-product destination",async()=>{
   const templates=await loadTemplates(workspaceRoot);
   const pages=composePages([{competitor:1,page:"advertorial",directory:"",capture},{competitor:1,page:"content",directory:"",capture}], [1],templates,product,"a".repeat(24));
@@ -49,4 +56,12 @@ test("missing data identifies the page and component; alternate competitor has i
   assert.ok(pages[1].capture.limitations.some(n=>n.includes("hero")&&n.includes("preço")));
   assert.ok(pages.every(p=>p.capture.limitations.some(n=>n.includes("Store Name"))));
   assert.match(pages[0].capture.html,/preview\/2\/content/);
+});
+
+test('a translated promise does not repeat the brand already in its template heading',()=>{
+ const source={...capture,html:'<html><body><h1><strong>Archive™</strong> | <span data-funnel-block="promise"><strong>Original</strong></span></h1><p data-funnel-block="body">Original body</p></body></html>',blocks:[{id:'promise',source:'<strong>Original</strong>',kind:'html' as const,section:'hero'},{id:'body',source:'Original body',kind:'html' as const,section:'body'}],media:[],approvedFacts:{productName:'Archive'}};
+ const html=renderComposedPage(source,{promise:'<strong>Archive — Keep documents together</strong>',body:'Archive — Keep this complete sentence in the body'},'nl-NL',{});
+ const d=parseHTML(html).document;
+ assert.equal(d.querySelector('h1')!.textContent,'Archive™ | Keep documents together');
+ assert.equal(d.querySelector('p')!.textContent,'Archive — Keep this complete sentence in the body');
 });

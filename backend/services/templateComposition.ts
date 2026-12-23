@@ -366,10 +366,20 @@ export function renderComposedPage(capture:PageCapture,translations:Record<strin
   const d=capture.visualVariants?parseHTML(capture.html).document:cleanTemplate(capture.html);d.documentElement.lang=locale;
   for(const block of capture.blocks) {
     if(translations[block.id]===undefined)throw Error("Tradução em falta: "+block.id);
-    const selector=block.textNode!==undefined?`[data-funnel-text~="${block.id}"]`:`[data-funnel-${block.kind==='html'?'block':block.attribute}="${block.id}"]`;
-    for(const element of [...d.querySelectorAll(selector)])applyBlock(d,block,localNumbers(translations[block.id],locale),element);
+    const selector=block.kind==='html'?`[data-funnel-block="${block.id}"],[data-funnel-text~="${block.id}"]`:`[data-funnel-${block.attribute}="${block.id}"]`;
+    for(const element of [...d.querySelectorAll(selector)])applyBlock(d,block.kind==='html'?{...block,textNode:element.hasAttribute('data-funnel-text-'+block.id)?Number(element.getAttribute('data-funnel-text-'+block.id)):undefined}:block,localNumbers(translations[block.id],locale),element);
   }
   applyMedia(d,capture,media);
+  if(capture.approvedFacts?.productName){
+    const name=capture.approvedFacts.productName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const repeated=new RegExp('^((?:\\s*<[^>]+>)*\\s*)'+name+'[™®]?\\s*(?:[—–:-]|\\|)\\s*','i');
+    const labelled=new RegExp('^'+name+'[™®]?\\s*\\|','i');
+    for(const field of d.querySelectorAll('[data-funnel-block],[data-funnel-text]')){
+      const heading=field.parentElement?.closest('p,h1,h2,h3');
+      if(heading&&heading!==field&&labelled.test((heading.textContent||'').trim()))
+        field.innerHTML=field.innerHTML.replace(repeated,'$1');
+    }
+  }
   if(capture.approvedFacts){const facts=capture.approvedFacts,walker=d.createTreeWalker(d.body,4);let node:Node|null;while((node=walker.nextNode())){if(node.parentElement?.closest('style,script'))continue;let value=node.nodeValue||'';// Copied competitor text must not send customers to the competitor's inbox.
 if(facts.storeEmail&&node.parentElement?.closest('[data-funnel-block],[data-funnel-text]'))value=value.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,e=>e.toLowerCase()===facts.storeEmail!.toLowerCase()?e:facts.storeEmail!);if(facts.sourceBrand)value=value.replace(new RegExp(facts.sourceBrand.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),()=>facts.productName);if(facts.bundleText)value=value.replace(/\b\d+\s*\+\s*\d+\s*(?:gratis|free|gratuits?|gratuit[ae]|kostenlos)\b/gi,()=>facts.bundleText!);if(facts.guaranteeDays&&/garant|geld.?terug|money.?back|pengarna|rückgabe|rembours/i.test(node.parentElement?.textContent||''))value=value.replace(/\b\d+(?=[ -]*(?:dagen|days|tage|jours|dias|dagars)\b)/gi,String(facts.guaranteeDays));node.nodeValue=value;}}
   if(capture.approvedFacts?.storeEmail)for(const a of [...d.querySelectorAll('[data-original-href^="mailto:"],a[href^="mailto:"]')])for(const attr of ['href','data-original-href'])if(/^mailto:/i.test(a.getAttribute(attr)||''))a.setAttribute(attr,'mailto:'+capture.approvedFacts.storeEmail);

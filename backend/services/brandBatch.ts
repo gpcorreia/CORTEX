@@ -1,10 +1,15 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { adaptAnimation, transferEditToAnimation, fitAnimationBudget, MAX_ANIMATION_PIXELS } from "./animation.js";
 import { importGeneratedImage } from "../tools/images.js";
 import type { SelectedAsset } from "./branding.js";
+import { assignResults, imageSignature, isFlat, similarity, twins, type Signature } from "./imageMatch.js";
+import { translateAnimations } from "./animationText.js";
+import type { TriageTask } from "./mediaTriage.js";
+import type { TokenUsage } from "./codexTask.js";
 
 export interface BatchImage {
   path: string;
@@ -12,6 +17,8 @@ export interface BatchImage {
   outputTarget: string;
   width: number;
   height: number;
+  /** Set when an equal picture is already in the batch: its edit is used, nothing is paid twice. */
+  sameAs?: string;
 }
 export interface BatchEdit { path: string; output: string | null; status: "completed" | "keep" | "pending" }
 
@@ -24,7 +31,7 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
   await mkdir(cache, { recursive: true });
   const agentWork = path.join(project, ".media-work", path.basename(cache));
   await mkdir(agentWork, { recursive: true });
-  for (const asset of selection) {
+  for (const [index, asset] of selection.entries()) {
     const source = path.resolve(project, asset.source);
     // Animations above the budget are processed at the size adaptAnimation will use.
     const bytes = asset.animated ? await fitAnimationBudget(await readFile(source)) : await readFile(source);
@@ -32,7 +39,8 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
     const outputTarget = path.join(
       agentWork,
       "generated",
-      `${createHash("sha256").update(asset.path).digest("hex").slice(0, 24)}.webp`,
+      // Numbered and readable: with 17 bare hashes the AI wrote pictures into each other's file.
+      `${String(index + 1).padStart(2, "0")}-${path.parse(asset.path).name.replace(/[^a-z0-9-]+/gi, "-").slice(0, 60)}.webp`,
     );
     await mkdir(path.dirname(outputTarget), { recursive: true });
     if (!asset.animated) {
@@ -63,7 +71,103 @@ export async function prepareBatchImages(project: string, selection: SelectedAss
     images.push(entry);
     frames.set(asset.path, Array.from({ length: count }, () => entry));
   }
-  return { images, frames };
+  const signatures = await Promise.all(images.map((image) => imageSignature(image.source)));
+  const first = twins(signatures);
+  const shared = new Map<string, BatchImage>();
+  for (const [i, image] of images.entries()) {
+    if (first[i] === i || isFlat(signatures[i])) continue;
+    const original = images[first[i]];
+    // Changed in place: the frames of an animation point to this same entry.
+    image.sameAs = original.path;
+    image.outputTarget = original.outputTarget;
+    shared.set(image.path, image);
+  }
+  return { images: images.filter((image) => !image.sameAs), frames, shared };
+}
+
+/**
+ * Checks that every generated file shows ITS source, by comparing pictures. A result saved in
+ * another image's file goes back to its owner (no AI); what nobody drew becomes pending, so
+ * a wrong picture never reaches a page.
+ */
+export async function verifyBatch(prepared: { images: BatchImage[] }, edits: BatchEdit[]) {
+  const { images } = prepared;
+  const sources = await Promise.all(images.map((image) => imageSignature(image.source)));
+  const answers = images.map((image) => edits.filter((edit) => edit.path === image.path));
+  const results = await Promise.all(images.map(async (image, i): Promise<Signature | null> => {
+    const [edit] = answers[i];
+    if (answers[i].length !== 1 || edit.status !== "completed" || !edit.output) return null;
+    return imageSignature(await readFile(image.outputTarget)).catch(() => null);
+  }));
+  const assigned = assignResults(sources, results);
+  const targets = images.map((image) => image.outputTarget);
+  const rescued: string[] = [], missing: string[] = [];
+  for (const [i, image] of images.entries()) {
+    const [edit] = answers[i];
+    if (!results[i]) continue; // kept, refused or absent: importBatchAsset reports it
+    const match = assigned[i];
+    if (match) {
+      if (match.index !== i) {
+        image.outputTarget = targets[match.index];
+        edit.output = targets[match.index];
+        rescued.push(image.path);
+      }
+      continue;
+    }
+    // Nobody's picture: a large product replacement can look like this, a swap cannot.
+    const best = Math.max(...sources.map((s) => similarity(s, results[i]!)));
+    const own = similarity(sources[i], results[i]!);
+    if (isFlat(sources[i]) || (own >= 0.3 && own >= best - 1e-9)) continue;
+    edit.status = "pending";
+    edit.output = null;
+    missing.push(image.path);
+  }
+  return { rescued, missing };
+}
+
+/** Translates the captions of the selected GIFs in every frame. Finished ones leave the batch. */
+export async function translateSelectedAnimations(options: {
+  project: string; selection: SelectedAsset[]; revision: number; cache: string;
+  locale: string; brand: string; references: string; task: TriageTask;
+}): Promise<{ notes: string[]; usage: TokenUsage | null }> {
+  const { project, revision } = options;
+  const gifs = options.selection.filter((a) => a.animated && a.format === "gif" && a.status !== "completed");
+  if (!gifs.length) return { notes: [], usage: null };
+  const ends = await Promise.all(gifs.map(async (a) => {
+    const file = path.resolve(project, a.source), pages = (await sharp(file, { animated: true }).metadata()).pages ?? 1;
+    const last = await sharp(file, { page: pages - 1, pages: 1 }).png().toBuffer();
+    return [await imageSignature(file), await imageSignature(last)];
+  }));
+  const start = twins(ends.map((e) => e[0])), end = twins(ends.map((e) => e[1]));
+  const timing = await Promise.all(gifs.map(a => sharp(path.resolve(project, a.source), {animated:true}).metadata()));
+  const owner = gifs.map((_, i) => {
+    const candidate = start[i];
+    return start[i] === end[i] && timing[i].pages === timing[candidate].pages &&
+      JSON.stringify(timing[i].delay) === JSON.stringify(timing[candidate].delay) ? candidate : i;
+  });
+  const target = (a: SelectedAsset) => a.path.slice(0, -path.extname(a.path).length) + `-branded-r${revision}.gif`;
+  const unique = gifs.filter((_, i) => owner[i] === i);
+  const report = await translateAnimations({
+    files: unique.map((a) => ({ source: path.resolve(project, a.source), target: path.resolve(project, target(a)) })),
+    workDir: path.join(options.cache, "animation-text"), locale: options.locale, brand: options.brand,
+    schemas: {
+      boxes: path.join(options.references, "animation-text-boxes.schema.json"),
+      states: path.join(options.references, "animation-text-states.schema.json"),
+    },
+    task: options.task,
+  });
+  const notes: string[] = [];
+  for (const [i, asset] of gifs.entries()) {
+    const leader = gifs[owner[i]], key = path.resolve(project, leader.source);
+    if (report.unchanged.has(key)) { asset.action = "keep"; asset.output = asset.path; asset.status = "completed"; continue; }
+    if (!report.done.has(key)) {
+      if (leader === asset) notes.push(`${asset.path}: legendas do GIF não traduzidas por código (${report.skipped.get(key) ?? "sem resultado"}).`);
+      continue;
+    }
+    if (leader !== asset) await copyFile(path.resolve(project, target(leader)), path.resolve(project, target(asset)), constants.COPYFILE_EXCL);
+    asset.action = "both"; asset.output = target(asset); asset.status = "completed";
+  }
+  return { notes, usage: report.usage };
 }
 
 /**
@@ -88,9 +192,9 @@ export async function importBatchAsset(
   prepared: Awaited<ReturnType<typeof prepareBatchImages>>, edits: BatchEdit[],
   importImage = importGeneratedImage,
 ) {
-  const entries = prepared.frames.get(asset.path) ?? prepared.images.filter((image) => image.path === asset.path);
+  const entries = prepared.frames.get(asset.path) ?? [...prepared.images, ...prepared.shared.values()].filter((image) => image.path === asset.path);
   const result = (entry: BatchImage) => {
-    const matches = edits.filter((edit) => edit.path === entry.path);
+    const matches = edits.filter((edit) => edit.path === (entry.sameAs ?? entry.path));
     if (matches.length !== 1 || !["keep", "completed"].includes(matches[0].status))
       throw Error("Imagem pendente ou resultado em falta: " + entry.path);
     return matches[0];
@@ -101,7 +205,11 @@ export async function importBatchAsset(
     asset.status = "completed";
     return;
   }
-  const output = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}.${asset.animated ? asset.format : "webp"}`;
+  let output = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}.${asset.animated ? asset.format : "webp"}`;
+  if (!asset.animated) {
+    const base=output.slice(0,-5);
+    for(let version=2;await access(path.resolve(project,output)).then(()=>true,()=>false);version++) output=`${base}-v${version}.webp`;
+  }
   const target = path.resolve(project, output);
   const importEntry = async (entry: BatchImage, destination: string) => {
     const edit = result(entry);
@@ -130,7 +238,9 @@ export async function importBatchAsset(
       // The edit is not pixel-exact outside the product (the image edit redraws the whole
       // frame). Edited first frame as a still; then try to bring its edited areas into
       // every frame when they stay still in the animation, so the GIF stays a GIF.
-      const still = asset.path.slice(0, -path.extname(asset.path).length) + `-branded-r${revision}-still.webp`;
+      // Intermediate edits belong to this attempt's cache. Legacy stills in
+      // generator are preserved and must never prevent an animated retry.
+      const still = path.relative(project, path.join(cache, createHash("sha256").update(asset.path).digest("hex") + "-still.webp"));
       await importEntry(entries[0], path.resolve(project, still));
       const animated = await animateStill(project, asset, revision, still);
       if (animated) {
@@ -139,14 +249,13 @@ export async function importBatchAsset(
         asset.status = "completed";
         return "";
       }
-      // The competitor brand moves with the animation, so the single edited frame
-      // cannot be reused. Leaving the animation pending blocks the workflow and
-      // keeping it would publish the competitor brand: use the edited first frame
-      // as a still image with the same dimensions, and report it for review.
-      asset.action = "both";
-      asset.output = still;
-      asset.status = "completed";
-      return `${asset.path}: a marca do concorrente move-se na animação; usado o primeiro frame editado como imagem estática (${still}). Revê se a animação é necessária.`;
+      // Never downgrade an animated source to a still. A GIF/WebP animation must
+      // remain animated even when the first-frame edit cannot be transferred to
+      // every frame; leave it pending for a proper frame-by-frame edit/retry.
+      throw Error(
+        `${asset.path}: não foi possível editar todos os frames mantendo a animação. ` +
+        "O GIF fica pendente; não será convertido numa imagem estática.",
+      );
     }
   } else await importEntry(entries[0], target);
   asset.action = "both";

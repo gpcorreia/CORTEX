@@ -6,15 +6,26 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "playwright";
+import sharp from "sharp";
+import type { Page, BrowserContext, Response } from "playwright";
 import { atomicWrite } from "./atomicWrite.js";
 import type { FunnelishSession } from "./funnelishBrowser.js";
+import { openPageEditor, stepEditorUrl } from "./funnelishEditor.js";
 import { decodeConfig, encodeConfig, getPage, listFunnelPages, listSteps, productImageFolder, type FunnelishApi } from "./funnelishApi.js";
 import type { Library } from "./funnelishLibrary.js";
 import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
 import { localProjectFile } from "./funnelPreview.js";
 import { configQaNotes, approvedTextCoverage } from "./funnelQa.js";
+import { captureVerificationPage } from "./pageVerification.js";
+
+/** Freeze the editor's `latest` preview alias to the revision under verification. */
+export function revisionPreview(url: string, revision: string | null) {
+  if (!revision) return url;
+  const pinned = new URL(url);
+  pinned.searchParams.set("revision", revision);
+  return pinned.href;
+}
 
 export const SAVE_PAGES = ["advertorial", "content", "checkout", "upsell-purchase", "thank-you", "upsell-thank-you"] as const;
 export type SavePage = (typeof SAVE_PAGES)[number];
@@ -29,7 +40,7 @@ const STEP_NAMES: Record<SavePage, string> = {
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const EDITOR = "https://editor.v2.funnelish.com";
 export const editorUrl = (f: number | string, s: number | string, p: number | string) =>
-  `${EDITOR}/?mode=funnel_page&funnel=${f}&step=${s}&page=${p}`;
+  stepEditorUrl(f, s, p);
 
 export interface PageVerification {
   at: string;
@@ -69,6 +80,7 @@ export function skipReason(ref: { name: string; lastRevision: string | null }, l
   return null;
 }
 const CONVERTER_FILES = ["funnelishConvert.ts", "funnelishLayout.ts", "funnelishLibrary.ts", "libraryAdaptation.ts"];
+const ASSET_UPLOAD_VERSION = "local-svg-as-png-v1";
 /** Changes whenever the conversion would produce a different config for the same approved page. */
 export function conversionFingerprint(library: unknown, brandColour?: string) {
   const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +88,7 @@ export function conversionFingerprint(library: unknown, brandColour?: string) {
   for (const f of CONVERTER_FILES) {
     try { h.update(readFileSync(path.join(dir, f))); } catch { h.update(f); }
   }
-  h.update(JSON.stringify(library ?? null)).update(brandColour ?? "");
+  h.update(ASSET_UPLOAD_VERSION).update(JSON.stringify(library ?? null)).update(brandColour ?? "");
   return h.digest("hex").slice(0, 16);
 }
 export interface SaveRecord {
@@ -156,12 +168,19 @@ export async function uploadLayoutImages(
       continue;
     }
     try {
-      const bytes = await readFile(file);
+      const original = await readFile(file);
+      let bytes = original, ext = path.extname(file).toLowerCase() || ".png", mime = contentType(file);
+      if (ext === ".svg") {
+        // Funnelish accepts SVG uploads but its CDN serves them as text/plain,
+        // so browsers reject them as images. Keep the original and upload a
+        // transparent raster copy; cache the actual upload bytes, not the SVG.
+        bytes = await sharp(original, { density: 192 }).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+        ext = ".png"; mime = "image/png";
+      }
       const hash = createHash("sha256").update(bytes).digest("hex");
       const key = folderId ? `${folderId}:${hash}` : hash;
       if (!cache[key]) {
-        const ext = path.extname(file).toLowerCase() || ".png";
-        cache[key] = await api.uploadImage(bytes, hash.slice(0, 16) + ext, contentType(file), folderId);
+        cache[key] = await api.uploadImage(bytes, hash.slice(0, 16) + ext, mime, folderId);
         log(`Imagem enviada: ${path.basename(file)}`);
       }
       map.set(src, cache[key]);
@@ -187,11 +206,14 @@ const FIND_EDITOR = String.raw`(() => {
 const EDITOR_STATE = `(() => { const e = ${FIND_EDITOR}; if (!e) return null; const c = e.$store?.state?.page?.editor?.content; return { funnelDrafts: !!e.funnelDrafts, isFunnelPage: !!e.isFunnelPage, revisionId: e.revisionId || null, previewUrl: e.previewUrl || null, sections: c?.children?.length ?? 0, saving: !!e.saving }; })()`;
 const EDITOR_SAVE = `(async () => { const e = ${FIND_EDITOR}; if (!e) return { error: "editor não encontrado" }; if (!e.isFunnelPage || !e.funnelDrafts) return { error: "página sem rascunhos: a gravação publicaria" }; await e.autoSaveChanges("save"); return { revisionId: e.revisionId || null, failed: !!e.failedToSave, conflict: e.saveConflict ? JSON.stringify(e.saveConflict) : null }; })()`;
 
-async function blockPublish(page: Page, log: (m: string) => void) {
+const guarded = new WeakSet<Page | BrowserContext>();
+async function blockPublish(page: Page | BrowserContext, log: (m: string) => void) {
+  if (guarded.has(page)) return;
   await page.route(/publish/i, (r) => {
     log(`Pedido de publicação bloqueado: ${r.request().method()} ${new URL(r.request().url()).pathname}`);
     return r.abort();
   });
+  guarded.add(page);
 }
 
 async function waitEditor(page: Page, minSections = 1, timeoutMs = 90_000) {
@@ -219,26 +241,29 @@ export async function saveConfigInEditor(
   const current = await getPage(api, ref.funnelId, ref.stepId, ref.pageId);
   if (current.last_revision_id !== expectedBase)
     throw Error(`A página ${ref.pageId} mudou entretanto (revisão ${current.last_revision_id}, esperada ${expectedBase}). Revê antes de gravar.`);
-  const page = await session.context.newPage();
+  const launcher = await session.context.newPage();
+  let page: Page | undefined;
+  const configRoute = `**/wfunnels/${ref.funnelId}/steps/${ref.stepId}/pages/${ref.pageId}?blobs=true`;
   const posts: { status: number; body: any }[] = [];
+  const onResponse = async (r: Response) => {
+    if (r.request().method() === "POST" && /\/revisions$/.test(new URL(r.url()).pathname)) {
+      let body: any = null;
+      try { body = await r.json(); } catch {}
+      posts.push({ status: r.status(), body });
+    }
+  };
   try {
-    await blockPublish(page, log);
+    await blockPublish(session.context, log);
     const injected = encodeConfig(config);
-    await page.route(`**/wfunnels/${ref.funnelId}/steps/${ref.stepId}/pages/${ref.pageId}?blobs=true`, async (route) => {
+    await session.context.route(configRoute, async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
       const body = await response.json();
       body.config = injected;
       await route.fulfill({ response, json: body });
     });
-    page.on("response", async (r) => {
-      if (r.request().method() === "POST" && /\/revisions$/.test(new URL(r.url()).pathname)) {
-        let body: any = null;
-        try { body = await r.json(); } catch {}
-        posts.push({ status: r.status(), body });
-      }
-    });
-    await page.goto(editorUrl(ref.funnelId, ref.stepId, ref.pageId), { waitUntil: "domcontentloaded" });
+    session.context.on("response", onResponse);
+    page = await openPageEditor(launcher, ref);
     await waitEditor(page);
     await page.waitForTimeout(3000); // let the canvas render every component
     const result = (await Promise.race([
@@ -258,7 +283,10 @@ export async function saveConfigInEditor(
     if (after.last_revision_id === expectedBase) throw Error("A gravação não criou uma revisão nova.");
     return { revision: after.last_revision_id as string, page: after };
   } finally {
-    await page.close().catch(() => undefined);
+    session.context.off("response", onResponse);
+    await session.context.unroute(configRoute);
+    if (page) await page.close().catch(() => undefined);
+    await launcher.close().catch(() => undefined);
   }
 }
 
@@ -283,6 +311,34 @@ async function scrollThrough(page: Page) {
  * Reopens the page in the editor (stored config, no injection) and in the preview, after a
  * reload, and compares it with the approved page at the same widths.
  */
+export async function verifyNativeSlotGeometry(page: Page, config: NativeConfig): Promise<{ ok: boolean; detail: string }> {
+  const ids = new Set<string>();
+  walkConfig(config.editor.content, n => {
+    if (n.type !== "custom") return;
+    const html = n.parent_states?.default?.states?.default?.style?.desktop?.html ?? "";
+    for (const match of html.matchAll(/\.el-(\d+)\.container/g)) ids.add(match[1]);
+  });
+  const result = await page.evaluate(`(ids => {
+    let checked = 0; const failed = [];
+    for (const id of ids) {
+      const parent = document.querySelector('.el-' + id + '.container');
+      if (!parent || !parent.getBoundingClientRect().width) continue;
+      const ps = getComputedStyle(parent);
+      if (ps.display !== 'flex' || !ps.flexDirection.startsWith('row')) continue;
+      const room = parent.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight);
+      for (const child of parent.children) {
+        const cs = getComputedStyle(child), actual = child.getBoundingClientRect().width;
+        if (!actual || cs.flexGrow !== '0' || !cs.flexBasis.endsWith('%')) continue;
+        const expected = room * parseFloat(cs.flexBasis) / 100;
+        checked++;
+        if (expected > 0 && Math.abs(actual - expected) > Math.max(3, expected * 0.08)) failed.push(Math.round(actual) + 'px vs ' + Math.round(expected) + 'px');
+      }
+    }
+    return {checked, failed};
+  })(${JSON.stringify([...ids])})`) as { checked: number; failed: string[] };
+  return { ok: !result.failed.length, detail: `${result.checked} larguras verificadas; ${result.failed.length} diferenças` + (result.failed.length ? ` (${result.failed.slice(0, 3).join(", ")})` : "") };
+}
+
 export async function verifySavedPage(
   session: FunnelishSession,
   api: FunnelishApi,
@@ -315,15 +371,17 @@ export async function verifySavedPage(
   set("html = config", htmlCov >= 0.97, `texto do config presente no html: ${(htmlCov * 100).toFixed(1)}%`);
 
   // 2. Editability: every component is a separate element in the editor canvas.
-  const editor = await session.context.newPage();
+  const launcher = await session.context.newPage();
+  let editor: Page | undefined;
   try {
-    await blockPublish(editor, () => undefined);
-    await editor.goto(editorUrl(funnelId, saved.stepId, saved.pageId), { waitUntil: "domcontentloaded" });
+    await blockPublish(session.context, () => undefined);
+    editor = await openPageEditor(launcher, { funnelId, stepId: saved.stepId, pageId: saved.pageId });
     const state = await waitEditor(editor);
     await editor.reload({ waitUntil: "domcontentloaded" });
     const again = await waitEditor(editor);
     await editor.waitForTimeout(4000);
-    saved.previewUrl = again.previewUrl || state.previewUrl;
+    const previewUrl = again.previewUrl || state.previewUrl;
+    saved.previewUrl = previewUrl ? revisionPreview(previewUrl, saved.revision) : null;
     const found = (await Promise.all(editor.frames().map((f) => f.evaluate(`[...document.querySelectorAll("[class*='el-'],[data-eid],[id^='el-']")].flatMap((e) => [...e.classList].filter((c) => /^el-\\d+$/.test(c)).map((c) => c.slice(3)).concat(e.getAttribute("data-eid") || [], (e.id || "").replace(/^el-/, "")))`).catch(() => [])))).flat() as string[];
     const inCanvas = new Set(found);
     // The desktop canvas does not render components hidden on desktop (or inside hidden parents).
@@ -342,7 +400,8 @@ export async function verifySavedPage(
     await editor.screenshot({ path: file });
     shots.push(file);
   } finally {
-    await editor.close().catch(() => undefined);
+    if (editor) await editor.close().catch(() => undefined);
+    await launcher.close().catch(() => undefined);
   }
 
   // 3. Preview against the approved page, desktop and mobile.
@@ -371,11 +430,14 @@ export async function verifySavedPage(
         const aH = (await approved.evaluate("document.documentElement.scrollHeight").catch(() => 0)) as number;
         const sw = (await preview.evaluate("document.documentElement.scrollWidth")) as number;
         set(`largura ${label}`, sw <= width + 2, `largura do conteúdo ${sw}px para ${width}px`);
+        const geometry = await verifyNativeSlotGeometry(preview, sent);
+        set(`geometria ${label}`, geometry.ok, geometry.detail);
         set(`altura ${label}`, !aH || Math.abs(pH - aH) / aH <= 0.25, `pré-visualização ${pH}px, aprovado ${aH}px`);
         for (const [name, p] of [["preview", preview], ["aprovado", approved]] as const) {
           const file = path.join(dir, `${name}-${label}.png`);
-          await p.screenshot({ path: file, fullPage: true }).catch(() => undefined);
-          shots.push(file);
+          const captured = await captureVerificationPage(p, file).then(() => true, () => false);
+          set(`captura ${name} ${label}`, captured, captured ? path.basename(file) : "Falha ao capturar a página completa");
+          if (captured) shots.push(file);
         }
         // Per-section screenshots of the preview, for side-by-side review.
         const count = (await preview.evaluate(`document.querySelectorAll("section.section").length`)) as number;

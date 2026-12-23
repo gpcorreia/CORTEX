@@ -3,6 +3,7 @@ import multer from "multer";
 import type { config } from "../config.js";
 import type { Product } from "../services/research.js";
 import { ProductResearchController } from "../controllers/productResearch.controller.js";
+import { CompetitorController } from "../controllers/competitor.controller.js";
 import { getOrdersfromShopify } from "../controllers/orders.controller.js";
 import { getCommerce } from "../controllers/commerce.controller.js";
 import { handleCampaignCreation, handleCampaignDeactivation, handleCampaingDailyStatus } from "../controllers/campaign.controller.js";
@@ -22,6 +23,7 @@ export function apiRoutes(
   const router = Router();
   const upload = multer({ dest: "tmp/product-uploads" });
   const controller = new ProductResearchController(_settings, _provider);
+  const competitorController = new CompetitorController(_provider);
  
   // User Authentication
   router.post("/signup", handleSignup);
@@ -45,6 +47,7 @@ export function apiRoutes(
   router.get("/status", controller.getStatus);
   router.get("/commerce", getCommerce);
   router.get("/research", controller.getResearch);
+  router.get("/competitors", competitorController.getCompetitors);
   router.get("/product-research/candidates", controller.listCandidates);
   router.post("/product-research/send-to-coach", controller.sendToCoach);
   router.get("/inputs/:id", controller.getInputs);

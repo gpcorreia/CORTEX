@@ -3,39 +3,44 @@ import path from "node:path";
 import sharp from "sharp";
 import type { Inputs } from "./inputs.js";
 
+type ReferenceAsset = { role: string; original: string; animated?: boolean; product?: boolean };
+
 /** Reuses a downloaded product photograph; never generates or substitutes a product. */
 export async function prepareProductReference(
   project: string,
   revision: number,
   inputs: Inputs,
-  assets: { role: string; original: string; animated?: boolean }[],
-  selection: { source: string; animated?: boolean }[] = [],
+  assets: ReferenceAsset[],
+  selection: { source: string; animated?: boolean; product?: boolean }[] = [],
 ) {
   let bytes: Buffer | undefined;
   if (inputs.productImage) {
     bytes = Buffer.from(inputs.productImage.split(",")[1], "base64");
   } else {
     if (!inputs.sameProduct) throw Error("Falta a fotografia do produto.");
-    const approved = selection.map((asset) => ({ role: "selected", original: asset.source, animated: asset.animated }));
-    // Download roles are coarse (badges and logos are also tagged "product"), so the
-    // human selection comes first, ranked by a plain backdrop: packshots on a uniform
-    // background are a safer master reference than lifestyle scenes or ad creatives.
-    const ranked: typeof approved = [];
+    const approved = selection.filter((asset) => asset.product !== false)
+      .map(({ source, animated, product }) => ({ role: "selected", original: source, animated, product }));
+    // Generator also contains text-only images for translation. Prefer evidence that
+    // the product is visible before comparing the backdrops of possible references.
+    const ranked: (ReferenceAsset & { score: number })[] = [];
     for (const asset of approved) {
       if (asset.animated) continue;
       const full = path.resolve(project, asset.original);
       if (!full.startsWith(path.resolve(project) + path.sep)) continue;
-      try { ranked.push({ ...asset, score: await plainBackdropScore(await readFile(full)) } as any); }
+      try { ranked.push({ ...asset, score: await plainBackdropScore(await readFile(full)) }); }
       catch { /* unreadable or animated: ignored, the ordered fallback below still applies */ }
     }
-    ranked.sort((a: any, b: any) => b.score - a.score);
+    ranked.sort((a, b) => b.score - a.score);
+    const downloaded = assets.filter((asset) => asset.product !== false);
     const candidates = [
+      ...ranked.filter((asset) => asset.product === true),
+      ...downloaded.filter((asset) => asset.product === true),
       ...ranked,
-      ...assets.filter((asset) => asset.role === "product"),
+      ...downloaded.filter((asset) => asset.role === "product"),
       ...approved.filter((asset) => asset.original.startsWith("content/")),
-      ...assets.filter((asset) => asset.original.startsWith("content/")),
+      ...downloaded.filter((asset) => asset.original.startsWith("content/")),
       ...approved,
-      ...assets,
+      ...downloaded,
     ];
     const seen = new Set<string>();
     for (const candidate of candidates) {

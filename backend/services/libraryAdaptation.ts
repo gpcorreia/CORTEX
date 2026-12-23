@@ -5,6 +5,9 @@
 // text elements are moved into the fields with their translation markers
 // (data-funnel-*), so the copy is the competitor's and still gets translated.
 // Nothing is invented: a slot without competitor content is hidden.
+import { MappedView, type PageMap } from './pageMap.js';
+import type { VisualSnapshot } from './originalCapture.js';
+import { parseHTML } from 'linkedom';
 
 export interface LibraryAdaptationTrace {
   component: string;
@@ -56,6 +59,13 @@ function instantiate(doc: Document, catalogue: Catalogue, name: string, view: st
   const holder = doc.createElement("div");
   holder.innerHTML = component.markup[view];
   const e = holder.firstElementChild!;
+  if (name === 'reviews') {
+    // Inside a competitor flex container, the default automatic minimum can
+    // force the whole component wider than the phone's content column.
+    (e as HTMLElement).style.minWidth = '0';
+    (e as HTMLElement).style.width = '100%';
+    (e as HTMLElement).style.maxWidth = '100%';
+  }
   for (const [key, value] of Object.entries(component.inheritedStyle?.[view] || {}))
     if (["font-family", "color", "text-align"].includes(key)) (e as HTMLElement).style.setProperty(key, value);
   if (component.viewportWide)
@@ -308,9 +318,95 @@ function reviews(root: Element, catalogue: Catalogue, view: string, flags: strin
 /** Review cards in one sliding row: three and a peek of the fourth on desktop,
  *  one and a peek on mobile. CSS only (no script), also used in Funnelish. */
 export function reviewsCarouselCss(selector: string) {
-  return `${selector}{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;justify-content:flex-start!important;align-items:stretch!important;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;gap:16px;padding:4px 2px 14px;scrollbar-width:thin}` +
+  return `${selector}{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box;justify-content:flex-start!important;align-items:stretch!important;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;gap:16px;padding:4px 2px 14px;scrollbar-width:thin}` +
     `${selector}>.container-box{flex:0 0 calc((100% - 32px) / 3.2)!important;width:auto!important;max-width:none!important;min-width:0;scroll-snap-align:start}` +
     `@media (max-width:767px){${selector}>.container-box{flex-basis:84%!important}}`;
+}
+
+/** Use the agent's semantic assignments, not competitor classes, to populate
+ * the actual Library reviews component. All cards/texts/photos stay paired. */
+export function adaptMappedReviews(root: Element, map: PageMap, snapshot: VisualSnapshot, catalogue: Catalogue, view: string, flags: string[] = []) {
+  const mapped = new MappedView(map, root, snapshot);
+  for (const section of map.sections.filter(s => s.role === 'reviews')) {
+    // Shared rating pictures may also occur above the section. Its editorial
+    // title/text, rather than a reused image, determines where reviews belong.
+    const anchor = mapped.start(new Set(section.items), section.title);
+    if (!anchor) throw Error(`Comentários sem origem: ${section.name}`);
+    const components: Element[] = [];
+    const capacity = catalogue.reviews?.cards || 0;
+    if (!capacity) throw Error('Componente reviews da Library indisponível.');
+    // Review scores/counts may be printed in an image rather than text. Keep
+    // the source summary before the cards; do not mistake customer photos for it.
+    const firstReview = Math.min(...section.reviews.flatMap(r => [r.photo, r.name, ...r.texts]).filter(n => n > 0));
+    const summaryImages: Element[] = [], seenSummaryImages = new Set<string>();
+    for (const n of section.items) {
+      if (n >= firstReview || !map.keys[n - 1]?.startsWith('i:')) continue;
+      const source = mapped.get(n)?.element;
+      const key = map.keys[n - 1].slice(0, map.keys[n - 1].lastIndexOf('#'));
+      if (!source || seenSummaryImages.has(key)) continue;
+      seenSummaryImages.add(key);
+      const copy = source.cloneNode(true) as Element;
+      copy.removeAttribute('data-visual-node');
+      copy.setAttribute('data-review-summary-image', '');
+      copy.setAttribute('style', 'display:block;width:100%;max-width:480px;height:auto;margin:8px auto');
+      summaryImages.push(copy);
+    }
+    for (let offset=0; offset<section.reviews.length; offset+=capacity) {
+      const component = instantiate(root.ownerDocument,catalogue,'reviews',view);
+      if (!component) throw Error('Markup reviews da Library indisponível.');
+      const field = (n:number) => component.querySelector(`[data-component-field="f${n}"]`)!;
+      const image = (n:number) => component.querySelector(`img[data-component-image="i${n}"]`)!;
+      const title = mapped.copy(section.title);
+      const summary = [...new Set([section.subtitle, ...(section.texts || [])])]
+        .filter(n => n > 0 && n !== section.title)
+        .map(n => mapped.copy(n)).filter((e): e is HTMLElement => Boolean(e));
+      if (title && offset===0) bind(field(1),[title]); else hide(field(1));
+      if (offset===0 && (summary.length || summaryImages.length || (section.rating && section.reviewCount))) {
+        if (summary.length) bind(field(2),summary); else field(2).replaceChildren();
+        if (section.rating && section.reviewCount) {
+          const proof = root.ownerDocument.createElement('span');
+          proof.setAttribute('data-review-summary-proof', '');
+          proof.setAttribute('style', 'display:block;font-size:18px!important;line-height:1.5!important;font-weight:600');
+          const rating = /\/\s*5$/.test(section.rating) ? section.rating : section.rating + '/5';
+          proof.textContent = rating + ' · ' + section.reviewCount;
+          field(2).append(proof);
+        } else for (const image of summaryImages) field(2).append(image.cloneNode(true));
+      } else hide(field(2));
+      const cards = [...component.querySelectorAll('.el-615211 > .container-box')];
+      section.reviews.slice(offset,offset+capacity).forEach((review,k)=>{
+        const name = mapped.copy(review.name);
+        if (name) bind(field(3+2*k),[name]);
+        else field(3+2*k).textContent=review.nameText;
+        const texts=review.texts.map(n=>mapped.copy(n)).filter((e):e is HTMLElement=>Boolean(e));
+        if(texts.length!==review.texts.length) throw Error(`Texto de comentário em falta: ${section.name}`);
+        bind(field(4+2*k),texts,i=>i===0&&texts.length>1?'strong':'span');
+        const photo=mapped.get(review.photo)?.element;
+        if(photo){image(2*k).setAttribute('src',photo.getAttribute('src')||'');image(2*k).removeAttribute('srcset');}
+        else hide(image(2*k).closest('.element-wrapper')||image(2*k));
+        if(flags.length) image(2*k+1).setAttribute('src','project:'+flags[(offset+k)%flags.length]);
+        else hide(image(2*k+1));
+        cards[k]?.setAttribute('data-review-source',String(offset+k));
+      });
+      const count=Math.min(capacity,section.reviews.length-offset);
+      const rows=[...component.querySelectorAll('.el-615211')],track=rows[0];
+      cards.slice(0,count).forEach(card=>track.append(card));cards.slice(count).forEach(card=>card.remove());
+      rows.slice(1).forEach(row=>(row.closest('.element-wrapper')||row).remove());
+      if (count > 3) {
+        track.setAttribute('data-review-carousel', '');
+        const style = component.ownerDocument.createElement('style');
+        style.textContent = reviewsCarouselCss('[data-review-carousel]');
+        component.prepend(style);
+      }
+      component.setAttribute('data-library-adapted','reviews');
+      components.push(component);
+    }
+    // Insert at its actual position, before cutting source nodes. A source
+    // wrapper may contain unrelated FAQ/CTA content, so never remove it whole.
+    const marker=root.ownerDocument.createComment('library-reviews');
+    anchor.before(marker);
+    const consumed=new Set(section.items);mapped.cut(n=>consumed.has(n));
+    marker.replaceWith(...components);
+  }
 }
 
 /** Runs on the competitor body (sales page) before the AI plan is applied. */
@@ -319,6 +415,105 @@ export function adaptLibraryComponents(root: Element, catalogue: Catalogue, view
   comparison(root, catalogue, view, trace, memory);
   reviews(root, catalogue, view, flags, trace);
   return trace;
+}
+
+/** A column-oriented comparison needs shared rows, including when it has more
+ * alternatives than the two-product library component can represent. */
+export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: VisualSnapshot, product: { productName: string; logo: string; colour: string }) {
+  for (const section of map.sections) {
+    const mapped = new MappedView(map, root, snapshot);
+    const anchor = mapped.start(new Set(section.items));
+    if (!anchor) continue;
+    const doc = root.ownerDocument;
+    let replacement: Element | undefined;
+    if (section.role === 'comparison') {
+      const candidates = [anchor, ...anchor.querySelectorAll('*')];
+      for (const candidate of candidates) {
+        const columns = [...candidate.children].filter(e => !e.matches('style,script'));
+        if (columns.length < 3 || columns.length > 6) continue;
+        const featureIndex = columns.findIndex(c => topMarked(c).filter(e => text(e).length > 8).length >= 3);
+        if (featureIndex < 0) continue;
+        const features = topMarked(columns[featureIndex]).filter(e => text(e).length > 8);
+        const others = columns.filter((_, i) => i !== featureIndex);
+        if (!others.every(c => !topMarked(c).some(e => text(e)) && c.querySelectorAll('img').length >= features.length && c.querySelectorAll('img').length <= features.length + 1)) continue;
+        const header = candidates.find(e => {
+          const kids = [...e.children].filter(c => !c.matches('style,script'));
+          return kids.length === columns.length && e !== candidate && !e.contains(candidate) && !candidate.contains(e) && kids.every(c => topMarked(c).length <= 2 && !c.querySelector('img'));
+        });
+        const component = doc.createElement('section');
+        component.setAttribute('data-mapped-comparison', '');
+        const style = doc.createElement('style');
+        style.textContent = '[data-mapped-comparison]{width:100%;min-width:0;padding:24px 10px;box-sizing:border-box;font-family:Poppins,sans-serif}[data-mapped-comparison] table{width:100%;border-collapse:collapse;table-layout:fixed}[data-mapped-comparison] th,[data-mapped-comparison] td{border:1px solid #ddd;padding:12px 6px;vertical-align:middle;overflow-wrap:normal;word-break:normal}[data-mapped-comparison] th{font-size:14px;text-align:center}[data-mapped-comparison] td{font-size:18px;text-align:center}[data-mapped-comparison] td:first-child{text-align:left}[data-mapped-comparison] img{max-width:100%;width:26px;height:26px;object-fit:contain}[data-mapped-comparison] th img{width:100px;height:40px}[data-mapped-comparison] h2{font-size:26px;line-height:1.2;text-align:center}@media(max-width:767px){[data-mapped-comparison] td{font-size:14px;line-height:1.35}[data-mapped-comparison] th{font-size:12px}[data-mapped-comparison] th,[data-mapped-comparison] td{padding:10px 4px}}';
+        component.append(style);
+        for (const item of [...new Set([section.subtitle, section.title])].filter(Boolean)) { const copy = mapped.copy(item, 'h2'); if (copy) component.append(copy); }
+        const table = doc.createElement('table'), head = doc.createElement('thead'), tr = doc.createElement('tr');
+        const ordered = [columns[featureIndex], ...others];
+        for (const [i, column] of ordered.entries()) {
+          const th = doc.createElement('th'); th.setAttribute('scope', 'col');
+          th.setAttribute('style', `width:${i ? 54 / others.length : 46}%`);
+          const images = [...column.querySelectorAll('img')];
+          if (i && images.length > features.length) {
+            const image = doc.createElement('img'); image.setAttribute('src', product.logo ? 'project:' + product.logo : images[0].getAttribute('src') || ''); image.setAttribute('alt', product.logo ? product.productName : images[0].getAttribute('alt') || ''); th.append(image);
+            if (product.logo) th.setAttribute('style', th.getAttribute('style') + ';border-bottom:3px solid ' + product.colour);
+          } else if (i && header) {
+            const slot = [...header.children].filter(e => !e.matches('style,script'))[columns.indexOf(column)];
+            if (slot) bind(th, topMarked(slot));
+          }
+          tr.append(th);
+        }
+        head.append(tr); table.append(head);
+        const body = doc.createElement('tbody');
+        features.forEach((feature, row) => {
+          const line = doc.createElement('tr'), label = doc.createElement('td'); bind(label, [feature]); line.append(label);
+          for (const column of others) {
+            const images = [...column.querySelectorAll('img')], cell = doc.createElement('td');
+            const image = images[images.length - features.length + row].cloneNode(true) as Element;
+            for (const attr of [...image.attributes]) if (!['src', 'alt', 'data-funnel-media'].includes(attr.name)) image.removeAttribute(attr.name);
+            cell.append(image); line.append(cell);
+          }
+          body.append(line);
+        });
+        table.append(body); component.append(table); replacement = component; break;
+      }
+    } else if (section.role === 'other') {
+      const entries = section.items;
+      const pairs = entries.length >= 4 && entries.length <= 12 && entries.length % 2 === 0 && entries.every((n, i) => map.kinds[n - 1] === (i % 2 ? 'text' : 'image'));
+      if (pairs && section.texts.every(n => map.texts[n - 1].length <= 100)) {
+        const component = doc.createElement('div'); component.setAttribute('data-mapped-badges', '');
+        const style = doc.createElement('style'); style.textContent = '[data-mapped-badges]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;width:100%;box-sizing:border-box;padding:20px 10px}[data-mapped-badges]>div{text-align:center;min-width:0;font:18px/1.35 Poppins,sans-serif;overflow-wrap:normal;word-break:normal}[data-mapped-badges] img{max-width:100%;width:auto;height:50px;object-fit:contain}[data-mapped-badges] p{margin:10px 0}@media(max-width:767px){[data-mapped-badges]{grid-template-columns:repeat(2,minmax(0,1fr))}}'; component.append(style);
+        for (let i = 0; i < entries.length; i += 2) {
+          const item = doc.createElement('div'), image = mapped.get(entries[i])?.element, copy = mapped.copy(entries[i + 1], 'p');
+          if (image?.tagName !== 'IMG' || !copy) throw Error('Selo do mapa sem imagem ou texto.');
+          item.append(image.cloneNode(true), copy); component.append(item);
+        }
+        replacement = component;
+      }
+    }
+    if (replacement) {
+      const marker = doc.createComment('mapped-commerce'); anchor.before(marker);
+      const consumed = new Set(section.items); mapped.cut(n => consumed.has(n)); marker.replaceWith(replacement);
+    }
+  }
+}
+
+/** Change only the two monetary amounts of a mapped single-unit final offer,
+ * after translation, so the existing text cache remains reusable. */
+export function applyMappedOfferPrices(html: string, map: PageMap, product: { price?: string; compareAtPrice?: string }) {
+  if (!product.price || !product.compareAtPrice) return html;
+  const d = parseHTML(html).document;
+  for (const section of map.sections.filter(s => s.role === 'offer')) {
+    const prices = section.items.map(n => ({ n, value: map.texts[n - 1]?.match(/(?:[€£$]\s*)?\d+(?:[.,]\d{2})(?:\s*[€£$])?/g) ?? [] })).filter(x => x.value.length === 1 && /[€£$]/.test(map.texts[x.n - 1]));
+    if (prices.length !== 2) continue;
+    prices.sort((a, b) => Number(a.value[0]!.replace(/[^\d.,]/g, '').replace(',', '.')) - Number(b.value[0]!.replace(/[^\d.,]/g, '').replace(',', '.')));
+    for (const [i, { n }] of prices.entries()) {
+      const id = map.keys[n - 1].slice(2, map.keys[n - 1].lastIndexOf('#'));
+      for (const e of d.querySelectorAll(`[data-funnel-block="${id}"],[data-funnel-text~="${id}"]`)) {
+        const visit = (node: any) => { if (node.nodeType === 3) node.nodeValue = node.nodeValue.replace(/[€£$]\s*\d[\d.,]*|\d[\d.,]*\s*[€£$]/g, i ? product.compareAtPrice : product.price); else for (const child of node.childNodes ?? []) visit(child); };
+        visit(e);
+      }
+    }
+  }
+  return d.toString();
 }
 /** AI operations whose competitor nodes were already turned into our components. */
 export function withoutConsumed<T extends { nodes: Record<string, string[]> }>(operations: T[], root: Element, view: string) {

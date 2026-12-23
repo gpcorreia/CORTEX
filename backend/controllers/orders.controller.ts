@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import { readShopifyOrders } from "../services/orders.services.js";
 import { getCampaignsForOrderAssignment } from "../repositories/campaign.repository.js";
 import { assignCampaignsToOrders } from "../services/campaign.services.js";
-import { insertOrders, getAllInfoDashboardFromDatabase } from "../repositories/orders.repository.js";
+import { getAllInfoDashboardFromDatabase } from "../repositories/orders.repository.js";
+import { importOrdersWithStats } from "../services/orderImport.js";
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,14 +30,15 @@ export async function getOrdersfromShopify(req: Request, res: Response) {
   const campaigns = await getCampaignsForOrderAssignment();
   const assignedOrders = assignCampaignsToOrders(orders.ShopifyOrders, campaigns);
 
-  const checkInsert = await insertOrders(assignedOrders);
-  
-  if(!checkInsert) {
-    res.status(500).json({ error: "Erro ao inserir pedidos no banco de dados." });
-    return;
-  } 
+  const { inserted, refreshed, missingDailyStats } = await importOrdersWithStats(assignedOrders);
 
-  res.json({ from, to, pageInfo: orders.pageInfo, ShopifyOrders: assignedOrders });
+  res.json({
+    from, to, pageInfo: orders.pageInfo, ShopifyOrders: assignedOrders,
+    importedCount: inserted.length,
+    skippedCount: assignedOrders.length - inserted.length,
+    dailyStatsRefreshed: refreshed,
+    missingDailyStats,
+  });
 }
 
 

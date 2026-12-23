@@ -656,15 +656,22 @@ function importShopifyOrdersForm() {
 
       let after = "";
       let imported = 0;
+      let skipped = 0;
+      const missingDailyStats = new Set<string>();
       let pages = 0;
       do {
         const query = new URLSearchParams({ from: start, to: end });
         if (after) query.set("after", after);
         const result = await apiRequest<{
           ShopifyOrders?: unknown[];
+          importedCount?: number;
+          skippedCount?: number;
+          missingDailyStats?: { campaignId: string; date: string }[];
           pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
         }>(`/api/shopify/orders?${query.toString()}`);
-        imported += result.ShopifyOrders?.length ?? 0;
+        imported += result.importedCount ?? result.ShopifyOrders?.length ?? 0;
+        skipped += result.skippedCount ?? 0;
+        for (const day of result.missingDailyStats ?? []) missingDailyStats.add(`${day.campaignId}/${day.date}`);
         pages += 1;
         after = result.pageInfo?.hasNextPage
           ? String(result.pageInfo.endCursor || "")
@@ -673,7 +680,7 @@ function importShopifyOrdersForm() {
           throw new Error("A importação excedeu 100 páginas. Reduz o intervalo de datas.");
       } while (after);
 
-      toast(`${imported} orders processadas e guardadas.`);
+      toast(`${imported} encomendas importadas; ${skipped} já existiam.${missingDailyStats.size ? ` Falta registar o gasto de publicidade em ${missingDailyStats.size} dia(s) para calcular o lucro desses dias.` : ""}`);
       await load();
       return true;
     },

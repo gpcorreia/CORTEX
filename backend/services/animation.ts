@@ -23,7 +23,7 @@ export async function fitAnimationBudget(bytes: Buffer): Promise<Buffer> {
   if (count < 2 || width * height * count <= MAX_ANIMATION_PIXELS) return bytes;
   const scale = Math.sqrt((MAX_ANIMATION_PIXELS * 0.95) / (width * height * count));
   const resized = sharp(bytes, { animated: true, limitInputPixels: false }).resize({ width: Math.max(16, Math.floor(width * scale)) });
-  return meta.format === "webp" ? resized.webp({ lossless: true }).toBuffer() : resized.gif().toBuffer();
+  return meta.format === "webp" ? resized.webp({ lossless: true }).toBuffer() : resized.gif({keepDuplicateFrames:true}).toBuffer();
 }
 export interface StaticRegion {
   left: number;

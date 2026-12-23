@@ -14,7 +14,21 @@ import{readableOnWhite}from'../tools/contrast.js';
 
 const sha = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+
+/** Recover the source guarantee period, including Polish hyphenated headings. */
+export function sourceGuaranteeDays(source: string): number | undefined {
+  const text=source.replace(/<[^>]*>/g,' ');
+  if(!/gwaranc|wypr[oó]b|(?:prze)?testuj|ryzyk|zwrot|garant|garanz|trial|refund|money.back|rembours|geld.?terug/i.test(text))return;
+  const days=[...text.matchAll(/\b(\d+)[\s-]*(?:dni(?:ow[ay]\w*)?|giorni|days?|dagen|jours?|dias|tage)\b/gi)].map(m=>Number(m[1]));
+  if(new Set(days).size===1)return days[0];
+}
 const visualCompilations=new Map<string,Promise<ComposedPage[]>>();
+
+/** Match the execution reference's store guarantee without changing other durations. */
+export function approvedGuaranteeTranslation(source: string, translated: string, days = 90) {
+  if (sourceGuaranteeDays(source) === undefined) return translated;
+  return translated.replace(/\b\d+(?=[ -]*(?:dagen|days|jours|dias|tage)\b)/gi, String(days));
+}
 
 /**
  * Translation starts only after the deterministic download and Brand & Media
@@ -102,7 +116,14 @@ export async function buildTranslationContext(
   const generatedHero=generatedHeroes.find(s=>s.animated)||generatedHeroes.find(s=>!s.animated);
   const namedHero=media.assets.find(a=>/(?:^|[-_])(hero|main(?:[-_ ]|%20)?image)(?:[-_.]|$)/i.test(a.sourceUrl));
   const editedHero=namedHero&&brand?.selection.find(s=>s.status==='completed'&&(s.hash===namedHero.hash||s.hash===namedHero.downloadedHash));
-  const product={theme,productName:profile.productName||brand?.brandName||record.productName||"[Product Name em falta]",storeName:profile.storeName||brand?.brandName||"",storeEmail:(profile as any).storeEmail,storeAddress:(profile as any).storeAddress,currency:inputs.currency,colour:profile.colour||logoColour||"#36573b",master:profile.master||brand?.master||"",logo:brand?.logo||"",heroImage:profile.heroImage||editedHero?.output||(!inputs.createBrand?namedHero?.optimized||namedHero?.original:undefined)||"",generatedHeroImage:generatedHero?.output||generatedHero?.generatedSource||"",heroHeading:profile.heroHeading,heroHeadingRichText:profile.heroHeadingRichText,authorImage:profile.authorImage,heroUsps,sidebarUsps:Array.isArray((profile as any).sidebarUsps)?(profile as any).sidebarUsps.filter((v:any)=>typeof v==='string'):undefined,locale:inputs.locale,price:profile.price||offerMoney(inputs.bundles?.[0]?.price)||money(heroOffer.priceCents),compareAtPrice:profile.compareAtPrice||offerMoney(inputs.bundles?.[0]?.compareAtPrice)||money(heroOffer.compareAtCents),offerText:profile.offerText,ctaText:profile.ctaText,heroSubheadline:profile.heroSubheadline,heroReviewHtml:profile.heroReviewHtml,heroReviewName:profile.heroReviewName,heroRating:profile.heroRating,heroReviewCount:profile.heroReviewCount,description:profile.description,bundleText:profile.bundleText,stockPercent:Number.isInteger(Number(profile.stockPercent))&&Number(profile.stockPercent)>0&&Number(profile.stockPercent)<100?Number(profile.stockPercent):undefined,guaranteeDays:Number.isInteger(Number(profile.guaranteeDays))&&Number(profile.guaranteeDays)>0?Number(profile.guaranteeDays):undefined};
+  // An automatically matched source image is a fallback, not a manual override
+  // of the generated hero selected above (prefer its animated rendition).
+  const fallbackHero=generatedHero?'':editedHero?.output||(!inputs.createBrand?namedHero?.optimized||namedHero?.original:undefined)||'';
+  const product={theme,productName:profile.productName||brand?.brandName||record.productName||"[Product Name em falta]",storeName:profile.storeName||brand?.brandName||"",storeEmail:(profile as any).storeEmail,storeAddress:(profile as any).storeAddress,currency:inputs.currency,colour:profile.colour||logoColour||"#36573b",master:profile.master||brand?.master||"",logo:brand?.logo||"",heroImage:profile.heroImage||fallbackHero,generatedHeroImage:generatedHero?.output||generatedHero?.generatedSource||"",heroHeading:profile.heroHeading,heroHeadingRichText:profile.heroHeadingRichText,authorImage:profile.authorImage,heroUsps,sidebarUsps:Array.isArray((profile as any).sidebarUsps)?(profile as any).sidebarUsps.filter((v:any)=>typeof v==='string'):undefined,locale:inputs.locale,price:profile.price||offerMoney(inputs.bundles?.[0]?.price)||money(heroOffer.priceCents),compareAtPrice:profile.compareAtPrice||offerMoney(inputs.bundles?.[0]?.compareAtPrice)||money(heroOffer.compareAtCents),offerText:profile.offerText,ctaText:profile.ctaText,heroSubheadline:profile.heroSubheadline,heroReviewHtml:profile.heroReviewHtml,heroReviewName:profile.heroReviewName,heroRating:profile.heroRating,heroReviewCount:profile.heroReviewCount,description:profile.description,bundleText:profile.bundleText,stockPercent:Number.isInteger(Number(profile.stockPercent))&&Number(profile.stockPercent)>0&&Number(profile.stockPercent)<100?Number(profile.stockPercent):undefined,guaranteeDays:Number.isInteger(Number(profile.guaranteeDays))&&Number(profile.guaranteeDays)>0?Number(profile.guaranteeDays):undefined};
+  if(!product.guaranteeDays){
+    const days=new Set(captured.flatMap(p=>p.capture.blocks.map(b=>sourceGuaranteeDays(b.source)).filter((n):n is number=>n!==undefined)));
+    if(days.size===1)product.guaranteeDays=[...days][0];
+  }
   const visualComposition=captured.every(p=>Boolean(p.capture.visualArchive))&&['advertorial','content','checkout','upsell-thank-you','upsell-purchase','thank-you'].every(p=>Boolean(templates.visual?.[p as keyof typeof templates.html]));
   const plans:Record<number,CompositionPlan>={};
   for(const competitor of visualComposition?[]:scope){
@@ -117,8 +138,21 @@ export async function buildTranslationContext(
   for(const source of captured)if(source.capture.visualArchive){const archive=JSON.parse(await readFile(path.join(source.capture.visualArchive,'manifest.json'),'utf8'));for(const resource of archive.resources||[]){const selected=brand?.selection.find(s=>s.status==='completed'&&s.output&&(resource.sha256===s.hash||Boolean(s.sourceHash&&resource.sha256===s.sourceHash)));if(selected?.output){assetOverrides[normalizeAssetUrl(resource.url)]=selected.output;mappedSelection.add(selected.path);}}}
   // Competitor videos were converted to GIF at download (tools/videos.ts): the page shows that GIF.
   const videoGifs:Record<string,string>={};
-  for(const a of media.assets)if(a.format==='gif'&&a.downloadedOriginal&&existsSync(path.join(media.projectPath,a.original)))for(const u of [a.sourceUrl,...(a.sources??[]).map(s=>s.url)])if(u)videoGifs[normalizeAssetUrl(u).split('#')[0]]=a.original;
+  // Older downloads kept the source URL on the MP4 record, while the GIF
+  // sibling had no provenance. Recover that exact sibling, never by position.
+  for(const a of media.assets)if(['mp4','webm'].includes(a.format)){
+    const sibling=a.original.replace(/\.(mp4|webm)$/i,'.gif');
+    if(existsSync(path.join(media.projectPath,sibling)))for(const url of [a.sourceUrl,...(a.sources||[]).map(s=>s.url)])if(url)videoGifs[normalizeAssetUrl(url).split('#')[0]]=sibling;
+  }
+  for(const a of media.assets)if(a.format==='gif'){
+    const selected=brand?.selection.find(s=>s.hash===a.hash||s.hash===a.downloadedHash);
+    const original=existsSync(path.join(media.projectPath,a.original))?a.original:selected?.source;
+    if(original&&existsSync(path.join(media.projectPath,original)))
+      for(const u of [a.sourceUrl,...(a.sources??[]).map(s=>s.url)])if(u)videoGifs[normalizeAssetUrl(u).split('#')[0]]=original;
+  }
   let pages:ComposedPage[];
+  const pageMapVersion = await readFile(path.join(media.projectPath, "funil/page-map.json"), "utf8").catch(() => "");
+  templates.fingerprint += ":page-map:" + sha(pageMapVersion);
   if(visualComposition){const cacheKey=sha(JSON.stringify({id,project:media.projectPath,sources:captured,scope,adaptation:visualAdaptation,templates:templates.fingerprint,product,sourceBrand:profile.sourceBrand,assetOverrides,videoGifs}));let compilation=visualCompilations.get(cacheKey);if(!compilation){compilation=composeVisualPages(captured,scope,templates,{...product,sourceBrand:profile.sourceBrand,assetOverrides,videoGifs},id,media.projectPath,{adaptation:visualAdaptation});visualCompilations.set(cacheKey,compilation);void compilation.catch(()=>visualCompilations.delete(cacheKey));if(visualCompilations.size>4)visualCompilations.delete(visualCompilations.keys().next().value!);}pages=await compilation;}
   else pages=composePages(captured,scope,templates,product,id,plans);
   const translationInstructions = await Promise.all([

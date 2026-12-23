@@ -9,7 +9,7 @@ import {
   realpath,
   writeFile,
 } from "node:fs/promises";
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import { atomicWrite } from "./atomicWrite.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { fireHook } from "./workflowHooks.js";
@@ -106,6 +106,65 @@ async function optionalJson<T>(file: string, fallback: T): Promise<T> {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
     throw e;
   }
+}
+/** Local funnel evidence only: never download pages or run translation to prepare ads. */
+export async function collectAdsFunnelReferences(project: string, translationFile: string, work: string) {
+  const state = await optionalJson<{
+    pages?: { output?: string }[];
+    assets?: Record<string, string>;
+  } | null>(translationFile, null);
+  const images: { path: string; hash: string; pages: string[] }[] = [];
+  const sheets: string[] = [];
+  if (!state?.pages?.length) return { images, sheets };
+  const root = await realpath(project);
+  const localFile = async (relative: string) => {
+    const file = await realpath(safeFile(root, relative));
+    if (!file.startsWith(root + path.sep)) throw Error("Referência do funil fora do projeto.");
+    return file;
+  };
+  const used = new Map<string, Set<string>>();
+  for (const page of state.pages) {
+    if (!page.output) continue;
+    const html = await readFile(await localFile(page.output), "utf8");
+    // Asset URLs can occur in img/srcset, CSS backgrounds or nested components.
+    // Their location/depth in the DOM is deliberately irrelevant.
+    const assetIds = new Set([...html.matchAll(/translation\/assets\/([a-f\d]+)/gi)].map(m => m[1]));
+    for (const id of assetIds) {
+      const relative = state.assets?.[id];
+      if (!relative || !/\.(?:png|jpe?g|webp|gif|avif)$/i.test(relative)) continue;
+      const pages = used.get(relative) ?? new Set<string>();
+      pages.add(page.output);
+      used.set(relative, pages);
+    }
+  }
+  for (const [relative, pages] of used) {
+    const file = await localFile(relative), bytes = await readFile(file);
+    const metadata = await sharp(bytes, { page: 0, pages: 1 }).metadata();
+    if (!metadata.width || !metadata.height) continue;
+    images.push({ path: file, hash: sha(bytes), pages: [...pages] });
+  }
+  if (!images.length) return { images, sheets };
+  await mkdir(work, { recursive: true });
+  const fingerprint = sha(JSON.stringify(images));
+  for (let offset = 0; offset < images.length; offset += 48) {
+    const group = images.slice(offset, offset + 48);
+    const tiles: OverlayOptions[] = [];
+    for (const [index, reference] of group.entries()) {
+      tiles.push({
+        input: await sharp(await readFile(reference.path), { page: 0, pages: 1 })
+          .resize(140, 140, { fit: "contain", background: "#eeeeee" }).png().toBuffer(),
+        left: (index % 8) * 150, top: Math.floor(index / 8) * 165,
+      }, {
+        input: Buffer.from(`<svg width="140" height="25"><text x="4" y="18" font-size="14">${offset + index + 1}</text></svg>`),
+        left: (index % 8) * 150, top: Math.floor(index / 8) * 165 + 140,
+      });
+    }
+    const file = path.join(work, `funnel-references-${fingerprint}-${offset / 48 + 1}.png`);
+    await sharp({ create: { width: 1200, height: Math.ceil(group.length / 8) * 165, channels: 3, background: "#eeeeee" } })
+      .composite(tiles).png().toFile(file);
+    sheets.push(file);
+  }
+  return { images, sheets };
 }
 export function validateAdsInputs(value: unknown): AdsCampaignInput {
   if (!value || typeof value !== "object")
@@ -356,6 +415,7 @@ export async function startAdsWorkflow(
         const reuseGeneratedImages = generatedFiles.length > 0;
         const generatedImages = indexAdsImages(generatedFiles);
         const references: { path: string; hash: string }[] = [];
+        let funnelReferences: Awaited<ReturnType<typeof collectAdsFunnelReferences>> = { images: [], sheets: [] };
         let referenceError = "";
         try {
           if (!reuseGeneratedImages) {
@@ -368,6 +428,9 @@ export async function startAdsWorkflow(
             );
             for (const f of [safeFile(project, brand.master), rasterLogo])
               references.push({ path: f, hash: sha(await readFile(f)) });
+            funnelReferences = await collectAdsFunnelReferences(
+              project, path.join(path.dirname(paths.stateDir), "translations", id + ".json"), work,
+            );
           }
         } catch (e) {
           referenceError = (e as Error).message;
@@ -398,6 +461,11 @@ export async function startAdsWorkflow(
           productMaster: references[0]?.path,
           brandLogo: references[1]?.path,
           references,
+          funnelReferences,
+          creativeBrief: await readFile(path.join(dir, "creative-brief.md"), "utf8").catch((e: NodeJS.ErrnoException) => {
+            if (e.code === "ENOENT") return "";
+            throw e;
+          }),
           information,
           offer: approvedOffer,
           rules,
@@ -547,7 +615,7 @@ export async function startAdsWorkflow(
                 work,
                 `${number}-${randomUUID()}.webp`,
               );
-              await deps.image(source, temporary, context, work, paths.root);
+                await deps.image(source, temporary, JSON.stringify({ ...JSON.parse(context), creativeNumber: number }), work, paths.root);
               await stripMetadataFile(temporary);
               if (!(await fitFourFive(temporary)))
                 throw Error("Resultado deve ter proporção 4:5.");

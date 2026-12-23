@@ -124,10 +124,20 @@ export async function getFunnelSetup(id: string, paths = jobPaths): Promise<Funn
   return state;
 }
 
+const stateWrites = new Map<string, Promise<void>>();
 async function save(state: FunnelSetupState, paths: JobPaths) {
   state.updatedAt = new Date().toISOString();
-  await mkdir(path.dirname(stateFile(state.productId, paths)), { recursive: true });
-  await atomicWrite(stateFile(state.productId, paths), JSON.stringify(state, null, 2) + "\n");
+  const file = stateFile(state.productId, paths);
+  const contents = JSON.stringify(state, null, 2) + "\n";
+  // Progress notifications are asynchronous. They must never finish writing after
+  // the terminal state and make a completed job appear interrupted on the monitor.
+  const pending = (stateWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    await mkdir(path.dirname(file), { recursive: true });
+    await atomicWrite(file, contents);
+  });
+  stateWrites.set(file, pending);
+  try { await pending; }
+  finally { if (stateWrites.get(file) === pending) stateWrites.delete(file); }
 }
 
 function brandName(id: string, paths: JobPaths): Promise<string> {
@@ -317,7 +327,7 @@ async function runFunnelSetup(state: FunnelSetupState, projectPath: string, path
     await event("completed", state.message);
   } catch (error) {
     if (session) await session.page.screenshot({ path: path.join(state.logDir, "erro.png") }).catch(() => undefined);
-    state.status = "failed";
+    state.status = (error as any)?.code==='FUNNELISH_LOGIN_REQUIRED' ? 'needs_login' : 'failed';
     state.finishedAt = new Date().toISOString();
     state.message = (error as Error).message.split("\n")[0] + " Screenshots em " + path.relative(projectPath, state.logDir) + ".";
     await save(state, paths);
@@ -353,13 +363,20 @@ export async function loginFunnelish(id: string, paths = jobPaths, deps = defaul
       next.message = "Login no Funnelish não concluído. Tenta de novo.";
       await save(next, paths);
     }
-    return ok;
-  }).then(async (ok) => {
     active.delete(id);
     if (ok) await startFunnelSetup(id, paths, deps);
-  }, () => active.delete(id));
+  }).catch(() => active.delete(id));
   return next;
 }
 
 /** Wait until the product's queued work finishes (tests and scripts). */
-export const funnelSetupIdle = () => queue;
+export async function funnelSetupIdle() {
+  // Login schedules the resumed job asynchronously after its own queue entry.
+  // Waiting for that entry alone could return while the resumed save was starting.
+  for (;;) {
+    const pending = queue;
+    await pending;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (pending === queue && active.size === 0) return;
+  }
+}

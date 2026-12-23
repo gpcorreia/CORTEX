@@ -32,6 +32,22 @@ test('textLength wordmarks and their trademark fit inside the canvas after repea
  }finally{await browser.close();await rm(dir,{recursive:true,force:true});}
 });
 
+test('a superscript trademark inside the wordmark is accepted and remains attached',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'logo-tspan-'));
+ const browser=await chromium.launch({channel:'chrome'});
+ try{
+  const file=path.join(dir,'logo.svg');
+  await writeFile(file,'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 65"><g fill="#102b40"><text x="40" y="51" font-family="Arial,sans-serif" font-size="48" font-weight="700">Rollora<tspan font-size="13" dx="1" dy="-29">&#8482;</tspan></text></g></svg>');
+  for(let i=0;i<2;i++)await normalizeTrademarkLogo(file);
+  const page=await browser.newPage();await page.setContent(await readFile(file,'utf8'));
+  const measured=await page.evaluate(()=>{
+   const [word,mark]=document.querySelectorAll('text');const w=word.getBBox(),m=mark.getBBox();
+   return{word:word.textContent,mark:mark.textContent,gap:m.x-w.x-w.width,above:m.y+m.height<w.y+w.height*.6,color:getComputedStyle(mark).fill,size:getComputedStyle(mark).fontSize};
+  });
+  assert.equal(measured.word,'Rollora');assert.equal(measured.mark,'™');assert.ok(Math.abs(measured.gap)<3);assert.ok(measured.above);assert.equal(measured.size,'13px');assert.equal(measured.color,'rgb(16, 43, 64)');
+ }finally{await browser.close();await rm(dir,{recursive:true,force:true});}
+});
+
 test('outlined artwork beyond the old viewBox is recovered without clipping',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'logo-outside-canvas-'));
  try{
@@ -67,4 +83,17 @@ test('an outlined wordmark without a declared trademark is still rejected',async
   await writeFile(file,'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" aria-label="Signalora"><path d="M4 10h70v20H4z"/></svg>');
   await assert.rejects(()=>normalizeTrademarkLogo(file),/viewBox/);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('an outlined logo accepts a trademark in a title referenced by aria-labelledby', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'logo-labelledby-'));
+  try {
+    const file = path.join(dir, 'logo.svg');
+    const contents = '<title id="wordmark-title">Archive™</title><path d="M4 10h70v20H4z"/><path d="M76 4h8v6h-8z"/>';
+    await writeFile(file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" aria-labelledby="wordmark-title">${contents}</svg>`);
+    await normalizeTrademarkLogo(file);
+    const output = await readFile(file, 'utf8');
+    assert.ok(output.includes(contents));
+    assert.doesNotMatch(output, /viewBox="0 0 100 40"/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

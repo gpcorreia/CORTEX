@@ -12,7 +12,30 @@ import {extractFontFaces} from '../backend/services/fontIsolation.js';
 import {
   composeVisualPages,
   materializeVisualArchive,
+  responsiveCapturedWidths,
+  fillHero,
 } from "../backend/services/visualComposition.js";
+
+test('the generated animated hero wins over an edited competitor still; a manual choice remains authoritative', () => {
+ const source={...empty(),media:[{id:'visualHero',url:'https://competitor.test/hero.webp',kind:'image' as const}]};
+ const p={...product,heroImage:'',generatedHeroImage:'brand/hero.gif',assetOverrides:{'//competitor.test/hero.webp':'brand/competitor-edited.webp'}};
+ const create=()=>parseHTML('<html><body><section><div class="is-image-wrapper"><img src="template.webp"></div></section></body></html>').document.querySelector('section')!;
+ const generated=create();fillHero(generated,p,source);
+ assert.equal(generated.querySelector('img')!.getAttribute('src'),'project:brand/hero.gif');
+ const manual=create();fillHero(manual,{...p,heroImage:'brand/manual.webp'},source);
+ assert.equal(manual.querySelector('img')!.getAttribute('src'),'project:brand/manual.webp');
+ const fallback=create();fillHero(fallback,{...p,generatedHeroImage:''},source);
+ assert.equal(fallback.querySelector('img')!.getAttribute('src'),'project:brand/competitor-edited.webp');
+});
+
+test('captured full-viewport sections resize without stretching ordinary fixed-width content', () => {
+  const d=parseHTML('<html><body><section data-visual-node="wide" style="width:1440px;max-width:1440px;margin-left:-135px"></section><img data-visual-node="photo" style="width:300px"></body></html>').document;
+  const snapshot:any={width:1440,nodes:[{id:'wide',rect:{x:0,width:1440}},{id:'photo',rect:{x:0,width:300}}]};
+  responsiveCapturedWidths(d.body,snapshot);
+  assert.equal((d.querySelector('section') as HTMLElement).style.width,'100vw');
+  assert.equal((d.querySelector('section') as HTMLElement).style.marginLeft,'calc(50% - 50vw)');
+  assert.equal((d.querySelector('img') as HTMLElement).style.width,'300px');
+});
 import {
   renderComposedPage,
   type TemplateSet,

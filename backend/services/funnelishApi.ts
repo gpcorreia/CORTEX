@@ -41,8 +41,25 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
     Origin: EDITOR_ORIGIN,
     Referer: EDITOR_ORIGIN + "/",
   };
+  const request = async (method: string, path: string, init: RequestInit = {}) => {
+    // Only reads can be repeated automatically. A failed write may already have succeeded.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetcher(FUNNELISH_API + path, { ...init, method, signal: AbortSignal.timeout(method === "GET" ? 30_000 : 120_000) });
+        if (method === "GET" && [408, 502, 503, 504].includes(response.status) && attempt < 2) {
+          await response.body?.cancel();
+        } else return response;
+      } catch (error) {
+        if (method !== "GET" || attempt >= 2) {
+          const cause = (error as any)?.cause?.code || (error as Error)?.name || "network";
+          throw new Error(`Funnelish ${method} ${path}: falha de ligação (${cause})${method === "GET" ? " após 3 tentativas de leitura" : "; envio não repetido automaticamente"}.`, { cause: error });
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  };
   const send = async (method: string, path: string, body?: unknown) => {
-    const response = await fetcher(FUNNELISH_API + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const response = await request(method, path, { headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await response.text();
     let parsed: any = text;
     try { parsed = JSON.parse(text); } catch {}
@@ -50,7 +67,7 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
   };
   return {
     async get(path) {
-      const response = await fetcher(FUNNELISH_API + path, { headers });
+      const response = await request("GET", path, { headers });
       if (!response.ok) throw Error(`Funnelish GET ${path}: HTTP ${response.status}`);
       return response.json();
     },
@@ -61,7 +78,7 @@ export function funnelishApi(token: string, fetcher: typeof fetch = fetch): Funn
       const form = new FormData();
       form.append("image", new Blob([new Uint8Array(bytes)], { type: contentType }), name);
       const { "Content-Type": _json, ...auth } = headers;
-      const response = await fetcher(`${FUNNELISH_API}/images?folder_id=${folderId || 0}&funnel_id=0`, { method: "POST", headers: auth, body: form });
+      const response = await request("POST", `/images?folder_id=${folderId || 0}&funnel_id=0`, { headers: auth, body: form });
       const text = await response.text();
       let url = "";
       try { url = JSON.parse(text).url ?? ""; } catch {}

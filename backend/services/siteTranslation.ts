@@ -25,9 +25,13 @@ import {
 } from "./funnelPreview.js";
 import { renderComposedPage, renderFixedPage } from "./templateComposition.js";
 import type { FinalPage } from "./templateComposition.js";
-import { buildTranslationContext } from "./translationContext.js";
+import { buildTranslationContext, approvedGuaranteeTranslation } from "./translationContext.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { compositionPrompt, validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
+import { ensurePageMaps, readPageMaps } from "./pageReader.js";
+import { verifyPages, assertPageVerification } from './pageVerification.js';
+import {localizePeople,localizeByline} from './pageMap.js';
+import { applyMappedOfferPrices } from './libraryAdaptation.js';
 
 export interface TranslationState extends RunnerLease {
   productId: string;
@@ -49,6 +53,7 @@ export interface TranslationState extends RunnerLease {
   approvedAt: string | null;
   previewHashes?: Record<string, string>;
   competitors?: number[];
+  verification?: { status:'running'|'passed'|'failed'; checkedAt?:string };
 }
 export interface ApprovedTranslationVersion {
   productId: string;
@@ -371,6 +376,25 @@ export async function startTranslation(
   try {
     let ctx = await buildTranslationContext(id, paths, competitors),
       previous = await getTranslationState(id, paths);
+    // Build the agent's semantic page map before composing. The map is cached by
+    // capture digest, so retries after a quota interruption resume without rereading
+    // pages that were already classified.
+    if (ctx.captured.length && ctx.project) {
+      const inputs = validateInputs((await readInputs(paths.inputsDir, id, paths.projectsDir)).inputs);
+      const maps = await ensurePageMaps({
+        root: paths.root,
+        id,
+        project: ctx.project,
+        country: targetCountries[inputs.locale] || inputs.locale,
+        captured: ctx.captured,
+        task,
+        progress: (message) => logWorkflowEvent(ctx.project, "translation", "progress", message).catch(() => undefined),
+      });
+      if (maps.read) {
+        await logWorkflowEvent(ctx.project, "translation", "progress", "Mapa semântico das páginas do concorrente validado.");
+        ctx = await buildTranslationContext(id, paths, competitors);
+      }
+    }
     await ensureCompositionPlans(id, ctx, paths, task);
     // On by default (VISUAL_PLANNER=0 turns it off): adapt competitor sections into Library
     // components. Never replaces an existing plan; rejected plans are kept aside.
@@ -556,6 +580,15 @@ export async function startTranslation(
         )
           throw Error("As fontes ou os parâmetros mudaram durante a tradução.");
         await makePreviews(id, ctx, state, cache, blockKey);
+        const maps=ctx.visualComposition ? await readPageMaps(ctx.project) : null;
+        if(maps){
+          state.verification={status:'running'};state.message='A verificar conteúdo, comentários, imagens e layout antes da aprovação.';await save(state,paths);
+          try{
+            const report=await verifyPages({root:paths.root,project:ctx.project,id,pages:state.pages,assets:state.assets,maps,captured:ctx.captured,task,progress:async message=>{state.message=message;await save(state,paths);}});
+            state.verification={status:'passed',checkedAt:report.checkedAt};
+            if(report.usage)state.usage={inputTokens:(state.usage?.inputTokens||0)+report.usage.inputTokens,cachedInputTokens:(state.usage?.cachedInputTokens||0)+report.usage.cachedInputTokens,outputTokens:(state.usage?.outputTokens||0)+report.usage.outputTokens};
+          }catch(error){state.verification={status:'failed'};throw error;}
+        }
         state.status = "awaiting_review";
         state.message =
           "Tradução concluída. Revê as versões desktop e mobile e confirma nesta sessão.";
@@ -580,11 +613,19 @@ async function makePreviews(
   cache: Record<string, string>,
   blockKey: (block: TextBlock) => string,
 ) {
+  const maps=await readPageMaps(ctx.project);
   const qaPages: QaPage[] = [];
   for (const p of ctx.pages) {
     Object.assign(state.assets,p.capture.localAssets??{});
     const translations = Object.fromEntries(
-      p.capture.blocks.map((b) => [b.id, cache[blockKey(b)]]),
+      p.capture.blocks.map((b) => {
+        let value=localizePeople(cache[blockKey(b)]||'',maps?.people||[]);
+        value=localizeByline(b.source,value,maps?.people||[]);
+        // The execution reference requires the approved store guarantee. A
+        // competitor's refund period must not overwrite a reviewed translation.
+        value=approvedGuaranteeTranslation(b.source,value,p.capture.approvedFacts?.guaranteeDays);
+        return [b.id,value];
+      }),
     );
     const media: Record<string, string> = {};
     state.notes.push(...p.capture.limitations);
@@ -643,7 +684,16 @@ async function makePreviews(
         .split(path.sep)
         .join("/");
     await mkdir(path.join(ctx.project, dir), { recursive: true });
-    const html = p.fixed?renderFixedPage(p.capture, media):renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
+    let html = p.fixed?renderFixedPage(p.capture, media):renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
+    const map = maps?.pages[`${p.competitor}/${p.page}`];
+    if (map && p.page === 'content') html = applyMappedOfferPrices(html, map, ctx.compositionProduct);
+    try{
+      const old=await readFile(path.join(ctx.project,output),'utf8');
+      if(old!==html){
+        const history=path.join(ctx.project,'funil/preview-history',sha(old).slice(0,20),`competitor-${p.competitor}`);
+        await mkdir(history,{recursive:true});await writeFile(path.join(history,p.page+'.html'),old);
+      }
+    }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
     await writeFile(path.join(ctx.project, output), html);
     for (const d of expiredDeadlines(html))
       state.notes.push(`⚠ Verificação do funil · ${p.page}: contador com data fixa já terminada (${d}).`);
@@ -682,6 +732,7 @@ export async function approveTranslation(id: string, paths = jobPaths) {
     ctx = await buildTranslationContext(id, paths, state?.competitors);
   if (!state || state.status !== "awaiting_review" || state.fingerprint !== ctx.fingerprint)
     throw Error("Revê uma tradução atualizada antes de aprovar.");
+  if(ctx.visualComposition && await readPageMaps(ctx.project))await assertPageVerification(ctx.project,state.pages);
   state.previewHashes = {};
   for (const page of state.pages)
     state.previewHashes[page.output] = sha(
@@ -718,6 +769,7 @@ export async function readApprovedTranslation(id: string, paths = jobPaths): Pro
   if (!state || state.status !== "completed" || !state.approvedAt || !state.previewHashes)
     throw Error("A versão da tradução ainda não foi aprovada.");
   const ctx = await buildTranslationContext(id, paths, state.competitors);
+  if(ctx.visualComposition && await readPageMaps(ctx.project))await assertPageVerification(ctx.project,state.pages);
   if (state.fingerprint !== ctx.fingerprint || state.pages.length !== ctx.pages.length)
     throw Error("A versão aprovada ficou desatualizada; é necessária nova revisão.");
   for (const page of state.pages) {

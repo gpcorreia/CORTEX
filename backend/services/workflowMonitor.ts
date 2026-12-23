@@ -21,7 +21,8 @@ import {
 } from "./branding.js";
 import { translationInfo } from "./siteTranslation.js";
 import { getFunnelSetup } from "./funnelSetup.js";
-import { readCortexLink } from "./cortexSync.js";
+import { plainProductName, readCortexLink } from "./cortexSync.js";
+import { shopifyCsvInfo } from "./shopifyProductCsv.js";
 import { getAdsState } from "./ads.service.js";
 import { adsAccountSettings } from "../configs/ads.js";
 import {readPipeline,lifecycleFor} from './workflowPipeline.js';
@@ -220,6 +221,7 @@ export async function workflowView(id: string, paths = jobPaths, opts: { light?:
     competitorCount: record.inputs.competitors?.length ?? 1,
     hasProductImage: Boolean(record.inputs.productImage),
     inputError,
+    shopifyCsv: shopifyCsvInfo(record, cortex, plainProductName(brand?.brandName || record.productName || "") || "Produto sem nome"),
     brandInputsChanged,
     media: media
       ? {

@@ -55,6 +55,8 @@ function competitorValues(): CompetitorInput[] {
 function markDirty() {
   inputsDirty = true;
   el<HTMLButtonElement>("start-workflow").disabled = true;
+  const csvStatus = document.getElementById("shopify-csv-status");
+  if (csvStatus) csvStatus.textContent = "Guarda os parâmetros para atualizar o CSV Shopify.";
 }
 function renderCompetitors(values: CompetitorInput[]) {
   el<HTMLInputElement>("advertorial").value = values[0].advertorialUrl ?? "";
@@ -180,6 +182,13 @@ async function loadWorkflow(id: string) {
     view.inputError ||
       "Parâmetros guardados. Podes iniciar agora ou voltar mais tarde.",
   );
+  const csvStatus = document.getElementById("shopify-csv-status");
+  if (csvStatus && !inputsDirty)
+    csvStatus.textContent = view.shopifyCsv?.message || "A preparar o CSV Shopify.";
+  if (pollTimer) clearTimeout(pollTimer);
+  if (!inputsDirty && (view.shopifyCsv?.status === "pending" ||
+      (view.shopifyCsv?.status === "pending_database" && !view.cortex?.error)))
+    pollTimer = setTimeout(() => { if (!dialog.hidden) void loadWorkflow(id); }, 2500);
 }
 function photoRequirement() {
   const branding = el<HTMLInputElement>("branding").checked;
@@ -378,10 +387,7 @@ form.addEventListener("submit", async (e) => {
     button.disabled = false;
   }
 });
-form.addEventListener("input", (event) => {
-  inputsDirty = true;
-  el<HTMLButtonElement>("start-workflow").disabled = true;
-});
+form.addEventListener("input", markDirty);
 el("start-workflow").onclick = () => { if (!busy && !inputsDirty) document.dispatchEvent(new CustomEvent("workflow-select-step", { detail: 2 })); };
 el("branding").addEventListener("change", photoRequirement);
 el("same-product").addEventListener("change", photoRequirement);

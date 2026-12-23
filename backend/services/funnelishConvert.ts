@@ -89,10 +89,15 @@ function mobileOverrides(d: LayoutStyle, m: LayoutStyle | undefined, kind: strin
   if (/paragraph|headline|button|faq/.test(kind)) {
     const f: Json = {};
     if (m.fontSize && m.fontSize !== d.fontSize) f.fontSize = m.fontSize;
-    if (m.textAlign && m.textAlign !== d.textAlign) f.textAlign = m.textAlign === "start" ? "left" : m.textAlign;
+    if (m.fontFamily && m.fontFamily !== d.fontFamily) f.fontFamily = m.fontFamily;
+    if (m.textAlign && m.textAlign !== d.textAlign) f.textAlign = m.textAlign === "start" ? "left" : m.textAlign === "end" ? "right" : m.textAlign;
     if (m.color && m.color !== d.color) f.color = m.color;
+    const bold = (m.fontWeight ?? d.fontWeight ?? 400) >= 600;
+    const italic = (m.fontStyle ?? d.fontStyle) === "italic";
+    if (bold !== ((d.fontWeight ?? 400) >= 600) || italic !== (d.fontStyle === "italic")) f.fontStyling = { bold, italic };
     out.font = f;
     if (m.lineHeight && m.lineHeight !== d.lineHeight) out.lineHeight = { append: "x", placeholder: "normal", number: m.lineHeight, min: 0 };
+    if (m.letterSpacing !== undefined && m.letterSpacing !== d.letterSpacing) out.letterSpacing = { append: "px", placeholder: "normal", number: m.letterSpacing };
   }
   if (!sameBox(d.padding, m.padding) && m.padding) out.padding = box(m.padding);
   if (!sameBox(d.margin, m.margin) && m.margin) out.margin = box(m.margin);
@@ -326,6 +331,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     if (!url) report.placeholders.push(what + ": " + src);
     return url ?? "";
   };
+  const productImage = (l: LayoutNode, src: string | undefined, what: string) => {
+    const url = src ? imageUrl(src, what) : "";
+    if (!url && l.requiredProductImage) throw Error("A imagem principal aprovada não tem um ficheiro disponível no Funnelish. Verifica o ficheiro do hero e o envio para a galeria.");
+    return url;
+  };
 
   // ---------- template nodes: keep the native node, update the approved fields ----------
   const patchTemplate = (n: Json, l: LayoutNode) => {
@@ -337,7 +347,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       changed = true;
     }
     if (n.type === "image" && l.img) {
-      const url = imageUrl(l.img.src, "imagem " + n.id);
+      const url = productImage(l, l.img.src, "imagem " + n.id);
       if (url && url !== st.desktop.image) {
         st.desktop.image = url;
         changed = true;
@@ -378,10 +388,12 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
         changed = true;
       }
     }
-    if (n.type === "imageSlider" && l.slides?.length) {
+    if (n.type === "imageSlider" && (l.slides?.length || l.requiredProductImage)) {
+      const sources = l.slides ?? [];
+      const primary = productImage(l, sources[0], "primeiro slide " + n.id);
       const slides = n.content?.slides ?? [];
-      l.slides.forEach((src, i) => {
-        const url = imageUrl(src, "slide " + n.id);
+      sources.forEach((src, i) => {
+        const url = i === 0 ? primary : imageUrl(src, "slide " + n.id);
         if (!url) return;
         if (slides[i]) {
           if (slides[i].img !== url) (slides[i].img = url), (changed = true);
@@ -390,8 +402,8 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
           changed = true;
         }
       });
-      if (slides.length > l.slides.length) {
-        slides.length = l.slides.length;
+      if (slides.length > sources.length) {
+        slides.length = sources.length;
         changed = true;
       }
       n.content = { ...(n.content ?? {}), slides };
@@ -453,7 +465,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   const image = (l: LayoutNode, parent: number) => {
     const n = fresh("image", l, parent);
     const st = styleOf(n), d = l.style.desktop;
-    st.desktop.image = imageUrl(l.img?.src ?? "", "imagem nova");
+    st.desktop.image = productImage(l, l.img?.src, "imagem nova");
     st.desktop.alt = l.img?.alt ?? "";
     const w = l.img?.width ?? 0, pw = d.slotWidth || d.parentWidth || d.width || 0;
     // Keep the approved geometry: an explicit width when the image is narrower than its slot,
@@ -533,7 +545,8 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       }
       case "imageSlider": {
         const n = fresh("imageSlider", l, parent);
-        n.content = { slides: (l.slides ?? []).map((s, i) => ({ id: Date.now() + i, selected: true, headline: "", subHeadline: "", img: imageUrl(s, "slide novo") })).filter((s) => s.img) };
+        const primary = productImage(l, l.slides?.[0], "primeiro slide novo");
+        n.content = { slides: (l.slides ?? []).map((s, i) => ({ id: Date.now() + i, selected: true, headline: "", subHeadline: "", img: i === 0 ? primary : imageUrl(s, "slide novo") })).filter((s) => s.img) };
         return [n];
       }
       case "custom":
@@ -608,6 +621,31 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       const pm = fs.mobile?.margin ?? base;
       fs.mobile = { ...(fs.mobile ?? {}), margin: { ...pm, left: rowOnPhone ? (base.left ?? 0) + pGap : base.left ?? 0, top: rowOnPhone ? base.top ?? 0 : (base.top ?? 0) + pGap } };
     });
+    // Native slot percentages alone shrink a scrolling row to fit all cards and
+    // cannot represent a wrapping grid. Preserve the measured layout per viewport.
+    if (l.scope && slots.length > 1) {
+      const selector = `.el-${n.id}.container`;
+      const geometry = (s: LayoutStyle | undefined, widths: number[] | undefined) => {
+        if (!s) return "";
+        if (s.display?.includes("grid") && s.gridColumns) {
+          return `${selector}{display:grid!important;grid-template-columns:repeat(${s.gridColumns},minmax(0,1fr))!important;gap:${s.rowGap ?? 0}px ${s.columnGap ?? 0}px!important}${selector}>.container-box{width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box}`;
+        }
+        const scroll = /^(auto|scroll)$/.test(s.overflowX ?? "");
+        const wrap = /^(wrap|wrap-reverse)$/.test(s.flexWrap ?? "");
+        if ((scroll || wrap) && s.direction?.startsWith("row")) {
+          const basis = order.map(i => widths?.[i] ?? 100 / slots.length);
+          return `${selector}{display:flex!important;flex-direction:row!important;flex-wrap:${scroll ? "nowrap" : s.flexWrap}!important;${scroll ? "overflow-x:auto!important;" : ""}max-width:100%;min-width:0;gap:${s.rowGap ?? 0}px ${s.columnGap ?? 0}px!important}` +
+            basis.map((width, i) => `${selector}>.container-box:nth-child(${i + 1}){flex:0 0 ${Math.max(1, width)}%!important;width:${Math.max(1, width)}%!important;max-width:none!important;min-width:0!important;box-sizing:border-box}`).join("");
+        }
+        return "";
+      };
+      const desktopCss = geometry(d, l.widths), mobileCss = geometry(l.style.mobile, l.mobileWidths);
+      if (desktopCss || mobileCss) {
+        const css = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, n.id);
+        styleOf(css).desktop.html = `<style>@media(min-width:768px){${desktopCss}}@media(max-width:767px){${mobileCss}}</style>`;
+        n.children[0].children.push(css);
+      }
+    }
     return n;
   };
 
@@ -704,10 +742,21 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
         return n;
       }
     }
-    let rows = l.children.filter((c) => c.kind === "row");
-    // A section read from competitor HTML may hold blocks without a row: one column.
-    if (!t && !rows.length && l.children.length)
-      rows = [{ kind: "row", style: { desktop: {} }, widths: [100], children: [{ kind: "column", style: { desktop: {} }, children: l.children }] }];
+    // Approved library sections may sit beside rows in the same source section.
+    // Filtering for rows silently discarded those siblings (Dentiva's reviews).
+    // Wrap consecutive loose blocks in one-column rows, in their original order.
+    const rows: LayoutNode[] = [];
+    let loose: LayoutNode[] = [];
+    const flush = () => {
+      if (!loose.length) return;
+      rows.push({ kind: "row", style: { desktop: {} }, widths: [100], children: [{ kind: "column", style: { desktop: {} }, children: loose }] });
+      loose = [];
+    };
+    for (const child of l.children) {
+      if (child.kind === "row") { flush(); rows.push(child); }
+      else loose.push(child);
+    }
+    flush();
     n.children = rows.map((r) => row(r, n.id));
     if (!t) {
       // Row width cap of the section (native: half 600px, wide 850px, default 1170px).
@@ -758,7 +807,19 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   for (const top of layout.children) place(top);
   flush();
 
-  const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: sections } } };
+  // Source substitutions can leave a chain of empty containers, or even a
+  // complete row/section with nothing in it. Keep native template nodes,
+  // explicit spacers, imagery and intentional empty columns in occupied rows.
+  const pruneEmpty = (nodes: Json[]): Json[] => nodes.filter(n => {
+    if (Array.isArray(n.children)) n.children = pruneEmpty(n.children);
+    if (!created.has(n.id) || !["section", "row", "container"].includes(n.type)) return true;
+    const hasContent = n.children?.some((child: Json) => child.id !== undefined || child.children?.length);
+    const styles = styleOf(n);
+    if (hasContent || [styles.desktop, styles.tablet, styles.mobile].some(s => s?.backgroundImage)) return true;
+    report.created--;
+    return false;
+  });
+  const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: pruneEmpty(sections) } } };
   tintStickyBars(config.editor.content, brandColour);
   themeNatives(config.editor.content, brandColour, opts.page);
   advertorialTitleGutters(config.editor.content, opts.page);

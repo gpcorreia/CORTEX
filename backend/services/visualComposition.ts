@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, readdir, access } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { parseHTML } from "linkedom";
+import { MappedView, isDropped, type PageMap, type PageMapFile } from "./pageMap.js";
 import { assetKey } from "./funnelPreview.js";
 import {fontAliases,rewriteFontDeclarations,applyInlineFontAliases,extractFontFaces} from './fontIsolation.js';
 import {editorialTypographyPolicy,editorialTypographyCss,localPoppinsFontCss} from './editorialTypography.js';
@@ -15,7 +16,7 @@ import type {
 import type { VisualSnapshot } from "./originalCapture.js";
 import { stripHiddenFormData } from "./originalCapture.js";
 import { ensureMarketFlags, ensureReviewStars, ensureThemeCheck } from "./marketFlags.js";
-import { adaptLibraryComponents, withoutConsumed, type LibraryMemory } from "./libraryAdaptation.js";
+import { adaptLibraryComponents, adaptMappedReviews, adaptMappedCommerce, withoutConsumed, type LibraryMemory } from "./libraryAdaptation.js";
 import { themeComparison } from "./funnelishLibrary.js";
 import {
   applyVisualAdaptation,
@@ -201,6 +202,7 @@ function canonical(s: string) {
 function plain(s: string) {
   return s
     .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|&#160;|&#x0*a0;/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -234,7 +236,7 @@ const normalize = (u: string) => {
     return u;
   }
 };
-function annotateEditorial(root: Element, source: PageCapture, view: string) {
+export function annotateEditorial(root: Element, source: PageCapture, view: string) {
   const blocks: TextBlock[] = [];
   const bySource = new Map<string, TextBlock>();
   for (const b of source.blocks)
@@ -322,6 +324,13 @@ function annotateEditorial(root: Element, source: PageCapture, view: string) {
       const value = e.getAttribute(a);
       if (value?.trim()) add(e, value, "attribute", a);
     }
+  // A second annotation pass must retain spans/direct nodes already marked by
+  // the semantic reader; otherwise CTA labels stay in the source language.
+  for(const e of root.querySelectorAll('[data-funnel-block],[data-funnel-text]'))
+    for(const id of [e.getAttribute('data-funnel-block'),...(e.getAttribute('data-funnel-text')||'').split(/\s+/)]){
+      const b=source.blocks.find(b=>b.id===id);
+      if(b&&!blocks.some(x=>x.id===id))blocks.push(b);
+    }
   return blocks;
 }
 function scopeRules(css: string, selector: string, stop?: string) {
@@ -384,8 +393,31 @@ function sectionOf(e: Element) {
     n = n.parentElement;
   return n;
 }
-function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
+/** Captured script-generated full-bleed widths must follow the current viewport. */
+export function responsiveCapturedWidths(root: Element, snapshot: VisualSnapshot) {
+  if (!snapshot.width) return;
+  const metrics = new Map(snapshot.nodes.map(n => [n.id, n]));
+  for (const e of root.querySelectorAll<HTMLElement>('[data-visual-node][style]')) {
+    const rect = metrics.get(e.getAttribute('data-visual-node') || '')?.rect;
+    const width = e.style.width;
+    if (!rect || Math.abs(rect.x) > 2 || Math.abs(rect.width - snapshot.width) > 2 ||
+        !/^\d+(?:\.\d+)?px$/.test(width) || Math.abs(parseFloat(width) - snapshot.width) > 2) continue;
+    e.style.width = '100vw';
+    e.style.maxWidth = '100vw';
+    e.style.marginLeft = 'calc(50% - 50vw)';
+    e.style.marginRight = 'calc(50% - 50vw)';
+  }
+}
+function sourceBody(bundle: VisualBundle, page: "advertorial" | "content", map?: PageMap, source?: PageCapture, view = "desktop") {
   const d = parseHTML(bundle.html).document;
+  responsiveCapturedWidths(d.body, bundle.snapshot);
+  if (map && source) {
+    annotateEditorial(d.body, source, view);
+    const mapped = new MappedView(map, d.body, bundle.snapshot);
+    const dropped = new Set(map.sections.filter(s => isDropped(s.role)).flatMap(s => s.items));
+    mapped.cut(n => dropped.has(n));
+    return { doc: d, main: d.body as Element, actions: [], sidebar: undefined };
+  }
   const actions: {
     action: string;
     reason: string;
@@ -507,8 +539,24 @@ function sourceBody(bundle: VisualBundle, page: "advertorial" | "content") {
       e = e.parentElement;
     }
   }
-  if (page === "content" && headingSection)
-    exclude(headingSection, "Hero supplied by the real Library component");
+  if (page === "content" && headingSection) {
+    // A competitor may wrap the hero and every following benefit section in one
+    // custom-HTML container. Removing that wrapper deletes the whole sales page.
+    // Remove only the smallest semantic block containing the hero; keep the
+    // wrapper and its later sections for the library components/agent map.
+    const candidates = [...headingSection.querySelectorAll("section,article")]
+      .filter((e) => e !== headingSection && heading && e.contains(heading));
+    const heroBlock = candidates.sort((a, b) => {
+      const aa = [...a.querySelectorAll("section,article")].length;
+      const bb = [...b.querySelectorAll("section,article")].length;
+      return aa - bb;
+    })[0];
+    if (heroBlock) exclude(heroBlock, "Hero supplied by the real Library component");
+    // Never remove the wrapper as a fallback. A custom-HTML competitor page can
+    // put hero, features, reviews and FAQ in one container; deleting that
+    // container loses the entire editorial body. The page-map reader owns the
+    // semantic split when the markup has no section elements.
+  }
   for (const e of [
     ...main.querySelectorAll(
       '.sticky_show_after,.sticky,[class*="site-footer" i],[class*="navbar" i]',
@@ -622,6 +670,30 @@ export function templateContact(html: string) {
   return { address: address && !/^LOCATION$/.test(address) ? address : undefined, email };
 }
 
+/** Hide the unsupported counter together with its otherwise empty decorative shell. */
+export function hideTemplateViewCounters(d: Document) {
+  for (const label of [...d.querySelectorAll('p,span')]) {
+    if (label.closest('[data-composition-scope]') || label.querySelector('[data-funnel-block],[data-funnel-text]')) continue;
+    if (!/^\d[\d.,]*\s+(?:miljoen|million)\s+views(?:\s+op\s+facebook)?$/i.test(visibleText(label).trim())) continue;
+    hideOptional(label);
+    let shell = label.closest('[data-hidden-template-sample]') || label;
+    for (let parent = shell.parentElement; parent && !/^(BODY|HTML|HEADER|NAV|MAIN|SECTION|ASIDE|FOOTER)$/.test(parent.tagName); parent = parent.parentElement) {
+      const remainder = parent.cloneNode(true) as Element;
+      remainder.querySelectorAll('[data-hidden-template-sample],style,script').forEach(e => e.remove());
+      const text = plain(remainder.textContent || '').replace(/^(?:f\s*)?(?:op\s+)?facebook$|^f$/i, '').trim();
+      if (text || remainder.querySelector('a[href],button,input,select,textarea,video,iframe,[data-funnel-text],[data-funnel-block]')) break;
+      const otherImage = [...remainder.querySelectorAll('img,svg')].some(image => {
+        const identity = ['src','data-src','alt','aria-label'].map(a => image.getAttribute(a) || '').join(' ');
+        return !/facebook/i.test(identity);
+      });
+      if (otherImage) break;
+      shell = parent;
+    }
+    (shell as HTMLElement).style.display = 'none';
+    shell.setAttribute('data-hidden-template-sample', 'true');
+  }
+}
+
 function authorizedTemplateText(d: Document, p: CompositionProduct) {
   // Zero amounts in the cart are template samples in dollars; show the store currency.
   const zero =
@@ -639,6 +711,8 @@ function authorizedTemplateText(d: Document, p: CompositionProduct) {
       .replace(/\bProduct(?=™)/g, () => p.productName)
       .replace(/store[ _]?name/gi, (value) => p.storeName || value);
   }
+  // Template view counters are examples, not evidence about the new product.
+  hideTemplateViewCounters(d);
 }
 /** The hero's trust line is the template's own row (stars, "Uitstekend 4,8",
  *  "13.591 Beoordelingen") with the competitor's score and count: on Enery Saver and
@@ -683,7 +757,7 @@ function sourceProof(source: PageCapture) {
   const proof = source.blocks.find((b) => /\d[.,]\d\s*\/\s*5/.test(plain(b.source))),
     proofText = proof ? plain(proof.source) : "",
     countBlock = source.blocks.find((b) =>
-      /\d[\d.,]*\d\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i.test(plain(b.source)),
+      /\d[\d.,\s]*\d\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i.test(plain(b.source)),
     );
   // "Excellent ⭐ 4.8 | 13,420 reviews" (Liftique, 2026-12-20): the count is the number
   // right before the word, never the first number of the line ("4.8" became "48"),
@@ -694,7 +768,7 @@ function sourceProof(source: PageCapture) {
     rating: proofText.match(/(\d[.,]\d)\s*\/\s*5/)?.[1] || lineRating,
     count:
       proofText.split(/\/\s*5/)[1]?.match(/\d[\d.,\s]*\d/)?.[0]?.trim() ||
-      countText.match(/(\d[\d.,]*\d)\+?\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i)?.[1] || "",
+      countText.match(/(\d[\d.,\s]*\d)\+?\s*(?:reviews|beoordelingen|recensies|bewertungen|avis|anmeldelser|recensioner|arvostelua|opiniones|recensioni|avaliações)\b/i)?.[1] || "",
   };
 }
 
@@ -838,6 +912,7 @@ export interface SourceHero {
   gallery?: string[];
   /** A real customer comment from the competitor page, when none is quoted. */
   review?: TextBlock;
+  reviewPhoto?: string;
   /** Reviewer names printed in the competitor's review cards, by quote block id. */
   reviewers?: Record<string, string>;
 }
@@ -1105,7 +1180,7 @@ function hideOptional(e: Element | null | undefined) {
   }
 }
 
-function fillHero(
+export function fillHero(
   hero: Element,
   p: CompositionProduct,
   source: PageCapture,
@@ -1236,7 +1311,7 @@ function fillHero(
       for (const node of [...e.querySelectorAll("script")]) node.textContent = (node.textContent || "").replace(/% verkocht/g, "% " + sold);
     const label0 = stock.querySelector(".stock-label");
     if (label0) label0.textContent = (label0.textContent || "").replace(/verkocht/, sold);
-    if (!p.stockPercent) continue;
+    if (!p.stockPercent) { hideOptional(stock); continue; }
     const fill = stock.querySelector(".stock-fill") as HTMLElement | null,
       label = stock.querySelector(".stock-label");
     if (fill) fill.style.width = p.stockPercent + "%";
@@ -1244,10 +1319,10 @@ function fillHero(
   }
   const image = hero.querySelector(".is-image-wrapper img");
   const sourceHero = source.media.find((m) => m.id === "visualHero")?.url;
-  // Explicit profile hero > the competitor's own hero edited by Brand & Media >
-  // a generated hero > the approved master > the untouched source hero.
+  // Explicit profile hero > our generated hero (including its animation) >
+  // the competitor's edited hero > the approved master > the untouched source.
   const editedSourceHero = sourceHero && p.assetOverrides?.[normalize(sourceHero)];
-  const heroFile = p.heroImage || editedSourceHero || p.generatedHeroImage || p.master;
+  const heroFile = p.heroImage || p.generatedHeroImage || editedSourceHero || p.master;
   if (image && (heroFile || sourceHero)) {
     image.setAttribute("data-product-image", "true");
     image.setAttribute("src", heroFile ? "project:" + heroFile : sourceHero!);
@@ -1286,12 +1361,12 @@ function fillHero(
   const testimonial = [...hero.querySelectorAll("p")].find((e) =>
     /Long Testimonial/i.test(e.textContent || ""),
   );
-  const sourceTestimonial = source.blocks.find(
+  const sourceTestimonial = facts.review || source.blocks.find(
     (b) =>
       b.kind === "html" &&
       opensQuote(plain(b.source)) &&
       plain(b.source).length > 70,
-  ) || facts.review;
+  );
   const alreadyShown = sourceTestimonial && hero.ownerDocument.querySelector(
     `[data-component-field="review"][data-funnel-block="${sourceTestimonial.id}"]`,
   );
@@ -1300,6 +1375,18 @@ function fillHero(
   else if (testimonial && sourceTestimonial) {
     testimonial.innerHTML = sourceTestimonial.source;
     testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
+    if(facts.reviewPhoto){
+      for(let box:Element|null=testimonial.parentElement;box&&hero.contains(box);box=box.parentElement){
+        const avatar=[...box.querySelectorAll('img')].find(i=>{
+          const w=parseFloat(i.getAttribute('width')||'0'),h=parseFloat(i.getAttribute('height')||'auto');
+          return w>=30&&w<=100&&(!Number.isFinite(h)||h>=30&&h<=100);
+        });
+        if(!avatar)continue;
+        avatar.setAttribute('src',facts.reviewPhoto);
+        for(const a of ['data-src','srcset','data-srcset','data-funnel-media'])avatar.removeAttribute(a);
+        break;
+      }
+    }
     // The reviewer's name printed before the comment ("<strong>Charlotte Collins</strong> I've tried…")
     // is not part of the template card: hidden, so the block keeps its structure for the translation.
     const lead = testimonial.querySelector("strong");
@@ -1365,7 +1452,79 @@ function fillFeatureComponents(
   body: { doc: Document; main: Element },
   snapshot: VisualSnapshot,
   selectors: string[],
+  map?: PageMap,
 ) {
+  if (map) {
+    const mapped = new MappedView(map, body.main, snapshot);
+    const metrics = new Map(snapshot.nodes.map(n => [n.id, n.rect]));
+    const bounds = (element: Element) => {
+      for (let box: Element | null = element; box; box = box.parentElement) {
+        const rect = metrics.get(box.getAttribute("data-visual-node") || "");
+        if (rect?.height) return rect;
+      }
+    };
+    const filled: Element[] = [];
+    const firstFeature = map.sections.findIndex(s => s.role === 'feature');
+    for (const section of firstFeature < 0 ? [] : map.sections.slice(firstFeature)) {
+      // Pull only the contiguous feature prefix into the template. Otherwise
+      // later features leapfrog guarantees, comparisons and other source blocks.
+      if (section.role !== 'feature') break;
+      const target = d.querySelector(selectors[filled.length] || "__missing_component__");
+      if (!target) break;
+      const heading = mapped.copy(section.title);
+      const title = [...target.querySelectorAll("p,h2,h3")].find(e => /BASED ON USP/i.test(visibleText(e)));
+      const copy = [...target.querySelectorAll("p")].find(e => /Lorem ipsum/i.test(visibleText(e)));
+      const sourceTitle = mapped.get(section.title)?.element;
+      const titleRect = sourceTitle && bounds(sourceTitle);
+      const isLead = (n: number) => {
+        const element = mapped.get(n)?.element;
+        if (!element || !sourceTitle || element.contains(sourceTitle) || sourceTitle.contains(element)) return false;
+        const rect = bounds(element);
+        return rect && titleRect ? rect.y + rect.height <= titleRect.y + 2 : n < section.title;
+      };
+      const leadItems = section.texts.filter(isLead);
+      const bodyItems = section.texts.filter(n => n !== section.title && !isLead(n));
+      const leads = mapped.copyGroups(leadItems, "p");
+      const texts = mapped.copyGroups(bodyItems, "p");
+      const image = mapped.get(section.image)?.element;
+      if (!heading || !title || !copy || [...leads, ...texts].some(t => !t) || !image?.matches("img,video")) continue;
+      // Ratings and short proof lines that appear above the source heading
+      // get a separate editable block in the same feature.
+      const titleBox = title.closest(".element-wrapper") || title;
+      for (const lead of leads as Element[]) {
+        lead.setAttribute("data-composed-feature-lead", "");
+        lead.setAttribute("data-editorial-type", "text");
+        (lead as HTMLElement).style.margin = "0";
+        titleBox.before(lead);
+      }
+      title.replaceWith(heading);
+      const paragraph = copy.closest(".paragraph") || copy;
+      paragraph.replaceChildren(...texts as Element[]);
+      const picture = target.querySelector("img");
+      if (picture) {
+        if (image.matches("video")) picture.replaceWith(image.cloneNode(true));
+        else { picture.setAttribute("src", image.getAttribute("src") || ""); picture.removeAttribute("srcset"); }
+      }
+      target.setAttribute("data-composition-role", "feature");
+      target.setAttribute("data-source-section", section.name);
+      const stock = map.texts.filter(text => /reste|restant|voorraad|stock|left/i.test(text))
+        .map(text => text.match(/\b(\d+)\s*(?:articles?|stuks?|items?|pieces?)\b/i)?.[1]).find(Boolean);
+      for (const label of target.querySelectorAll(".btn-sub-headline,p")) {
+        if (!/nog maar\s*\d+\s*stuks/i.test(visibleText(label))) continue;
+        if (!stock) hideOptional(label);
+        else {
+          const walker = d.createTreeWalker(label, 4);
+          let node: Node | null;
+          while ((node = walker.nextNode()))
+            node.nodeValue = (node.nodeValue || "").replace(/\b\d+\b/, stock);
+        }
+      }
+      filled.push(target.closest(".element-wrapper") || target);
+      const consumed = new Set(section.items);
+      mapped.cut(n => consumed.has(n));
+    }
+    return filled;
+  }
   const metrics = new Map(snapshot.nodes.map((n) => [n.id, n]));
   let featurePrefixEnded = false,
     foundFeature = false;
@@ -1415,7 +1574,9 @@ function fillFeatureComponents(
           ] || "0",
         ) >= 20 && visibleText(e).length > 20,
     );
-    if (!heading) break;
+    // One non-feature section before the benefits must not prevent later
+    // competitor sections from being mapped.
+    if (!heading) continue;
     const title = [...target.querySelectorAll("p,h2,h3")].find((e) =>
       /BASED ON USP/i.test(visibleText(e)),
     );
@@ -1435,12 +1596,12 @@ function fillFeatureComponents(
         e.querySelector("p") &&
         visibleText(e).length > 80,
     );
-    if (!title || !copy || !image || !originalCopy) break;
+    if (!title || !copy || !image || !originalCopy) continue;
     const largeImages = [...section.querySelectorAll("img")].filter((e) => {
       const r = metrics.get(e.getAttribute("data-visual-node") || "")?.rect;
       return r && r.width > 200 && r.height > 150;
     });
-    if (largeImages.length > 1) break;
+    if (largeImages.length > 1) continue;
     // Unknown editorial children must not be discarded by mapping only the
     // first paragraph into a card. Fall back to the intact source section.
     // Funnelish buttons are <a class=btn> or <div class=btn data-goto-element>.
@@ -1478,7 +1639,7 @@ function fillFeatureComponents(
         );
       })
     )
-      break;
+      continue;
     title.innerHTML = heading.innerHTML;
     const block = heading.getAttribute("data-funnel-block");
     if (block) title.setAttribute("data-funnel-block", block);
@@ -1576,6 +1737,36 @@ function applyEditorialDesign(
     const n = metrics.get(e.getAttribute("data-visual-node") || "");
     if (!n) continue;
     const size = parseFloat(n.style["font-size"]);
+    // Comment actions are compact interface labels, including their translated
+    // form. Their source columns were sized for UI text, not editorial copy.
+    if (/^(?:j['’]aime|r[eé]pondre|like|reply|vind ik leuk|beantwoorden)$/i.test(visibleText(e).trim())) {
+      for (const actionLabel of body.main.querySelectorAll(`[data-funnel-block="${b.id}"]`)) {
+        actionLabel.removeAttribute("data-editorial-type");
+        (actionLabel as HTMLElement).style.setProperty("font-size", Math.min(size || 14, 14) + "px", "important");
+        (actionLabel as HTMLElement).style.whiteSpace = "nowrap";
+        let actions = actionLabel.parentElement;
+        while (actions && visibleText(actions).length < 160) {
+          if (actions.children.length > 1 && /j['’]aime|like|vind ik leuk/i.test(visibleText(actions)) &&
+              /r[eé]pondre|reply|beantwoorden/i.test(visibleText(actions))) {
+            actions.setAttribute("data-comment-actions", "");
+            actions.setAttribute("style", (actions.getAttribute("style") || "") + ";display:flex!important;flex-wrap:wrap!important;gap:8px;align-items:center");
+            for (const child of [...actions.children])
+              child.setAttribute("style", (child.getAttribute("style") || "") + ";flex:0 0 auto!important;width:auto!important;min-width:0!important");
+            for (const wrapper of [...actions.querySelectorAll("div")])
+              wrapper.setAttribute("style", (wrapper.getAttribute("style") || "") + ";display:contents!important");
+            for (const icon of [...actions.querySelectorAll("img")])
+              icon.setAttribute("style", (icon.getAttribute("style") || "") + ";width:14px!important;height:14px!important;max-width:14px!important;margin:0!important");
+            for (const label of [...actions.querySelectorAll("p")]) {
+              label.removeAttribute("data-editorial-type");
+              label.setAttribute("style", (label.getAttribute("style") || "") + ";font-size:12px!important;white-space:nowrap;margin:0!important");
+            }
+            break;
+          }
+          actions = actions.parentElement;
+        }
+      }
+      continue;
+    }
     // Step numbers and figures ("01", "91%") are the competitor's design, not copy.
     if (isFigure(visibleText(e))) continue;
     // Only neutral dark text takes the template colour; the competitor's accent colours
@@ -1583,6 +1774,7 @@ function applyEditorialDesign(
     // became dark grey and disappeared).
     const recolour = isNeutralDark(n.style["color"]);
     if (b.role === "headline") {
+
       format(e, type.headingSize, type.headingLineHeight, true, recolour);
       (e as HTMLElement).style.fontWeight = "700";
       const group = e.closest(".paragraph");
@@ -1644,7 +1836,19 @@ function applyEditorialDesign(
       (metrics.get(image.getAttribute("data-visual-node") || "")?.rect.width ||
         0) >= 200
     )
-      (image as HTMLElement).style.borderRadius = type.imageRadius + "px";
+      {
+        (image as HTMLElement).style.borderRadius = type.imageRadius + "px";
+        (image as HTMLElement).style.maxWidth = '100%';
+        (image as HTMLElement).style.width = '100%';
+        (image as HTMLElement).style.height = 'auto';
+        // A linked picture's intrinsic width otherwise forces its centred
+        // anchor beyond the article column even when the image is responsive.
+        for (let parent = image.parentElement; parent?.matches('picture,a'); parent = parent.parentElement) {
+          (parent as HTMLElement).style.display = 'block';
+          (parent as HTMLElement).style.width = '100%';
+          (parent as HTMLElement).style.maxWidth = '100%';
+        }
+      }
   const byline = blocks.find((b) =>
       /^(Av |By |Door |Von |Par |Por )/i.test(plain(b.source)),
     ),
@@ -1975,6 +2179,9 @@ export async function composeVisualPages(
   options: VisualCompositionOptions = {},
 ): Promise<ComposedPage[]> {
   const stage = options.stage || "final";
+  let pageMaps: PageMapFile | null = null;
+  try { pageMaps = JSON.parse(await readFile(path.join(project, "funil/page-map.json"), "utf8")); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   const pages: ComposedPage[] = [];
   const contact = templateContact(templates.html.content || "");
   p = { ...p, storeEmail: p.storeEmail || contact.email, storeAddress: p.storeAddress || contact.address };
@@ -2118,7 +2325,17 @@ export async function composeVisualPages(
               first = discovered.findIndex((b) => b.role === "headline");
             if (chosen > first) discovered.splice(first, 0, ...discovered.splice(chosen, 1));
           }
-          const firstHeading = heroHeadings.length
+          const semanticMap = pageMaps?.pages[`${competitor}/${page}`];
+          const mappedMetadata = semanticMap ? new MappedView(semanticMap, metadataDoc.body, original.snapshot) : null;
+          if (mappedMetadata && semanticMap) {
+            const titleId = mappedMetadata.block(semanticMap.title);
+            for (const b of discovered) b.role = semanticMap.headings.some(n => mappedMetadata.block(n) === b.id) || b.id === titleId ? "headline" : undefined;
+            const chosen = discovered.findIndex(b => b.id === titleId);
+            if (chosen >= 0) discovered.unshift(...discovered.splice(chosen, 1));
+          }
+          const firstHeading = mappedMetadata && semanticMap
+              ? discovered.find(b => b.id === mappedMetadata.block(semanticMap.title))
+              : heroHeadings.length
               ? discovered.find((b) => b.id === heroHeadings[0][0])
               : discovered.find((b) => b.role === "headline"),
             headingElement =
@@ -2148,6 +2365,18 @@ export async function composeVisualPages(
             })[0];
           const heroFacts: SourceHero =
             page === "content" ? sourceHeroFacts(heroRegion, discovered) : { usps: [] };
+          if (mappedMetadata && semanticMap && page === "content") {
+            const block = (n: number) => discovered.find(b => b.id === mappedMetadata.block(n));
+            heroFacts.uspGroups = semanticMap.hero.usps.map(ns => ns.map(block).filter((b): b is TextBlock => Boolean(b)));
+            heroFacts.usps = heroFacts.uspGroups.flat();
+            heroFacts.review = semanticMap.hero.review.map(block).find(Boolean);
+            const photo=semanticMap.sections.find(s=>s.role==='hero')?.items.filter(n=>semanticMap.kinds[n-1]==='image'&&n<(semanticMap.hero.review[0]||0)).at(-1);
+            heroFacts.reviewPhoto=photo ? mappedMetadata.get(photo)?.element.getAttribute('src')||undefined : undefined;
+            heroFacts.price = block(semanticMap.hero.price);
+            heroFacts.cta = block(semanticMap.hero.cta);
+            heroFacts.caption = block(semanticMap.hero.caption);
+            heroFacts.promise = undefined;
+          }
           // The competitor's hero gallery (after its first picture, which our hero
           // replaces) fills the template slider's other slides, as the user did by
           // hand on Enery Saver (2026-12-20): generated hero GIF + 2 competitor images.
@@ -2176,7 +2405,7 @@ export async function composeVisualPages(
           // No quoted testimonial: the first real customer comment from the
           // competitor's testimonials/reviews section fills the hero comment.
           const heroUsed = new Set([...heroFacts.usps, heroFacts.promise, heroFacts.price, heroFacts.cta, ...(heroFacts.ctaExtra ?? []), heroFacts.caption].filter(Boolean).map((b) => b!.id));
-          if (page === "content")
+          if (page === "content" && !semanticMap)
             heroFacts.review = discovered.find((b) => {
               const t = plain(b.source);
               const e = metadataDoc.querySelector(`[data-funnel-block="${b.id}"]`);
@@ -2232,7 +2461,7 @@ export async function composeVisualPages(
               ...source.media,
             ],
           };
-          const body = sourceBody(original, page as "advertorial" | "content");
+          const body = sourceBody(original, page as "advertorial" | "content", semanticMap, source, view);
           (context[view] as Record<string, unknown>).transformations =
             body.actions;
           for (const image of [...body.main.querySelectorAll("img")]) {
@@ -2376,7 +2605,11 @@ export async function composeVisualPages(
               throw Error(
                 "Sales Page: hero inexistente na biblioteca validada",
               );
-            fillHeroTrust(d, p, workingSource, components, stage !== "source");
+            fillHeroTrust(d, {
+              ...p,
+              heroRating: p.heroRating || semanticMap?.hero.rating,
+              heroReviewCount: p.heroReviewCount || semanticMap?.hero.reviewCount,
+            }, workingSource, components, stage !== "source");
             if (stage !== "source") {
               fillHero(hero, p, workingSource, components.heroTypography, heroFacts);
               hideIconOnlyRows(hero);
@@ -2408,7 +2641,35 @@ export async function composeVisualPages(
               body,
               original.snapshot,
               components.bodyFeatures || [],
+              semanticMap,
             );
+            const leadingProof: Element[] = [];
+            if (semanticMap && features.length) {
+              const firstFeature = semanticMap.sections.findIndex(section => section.role === "feature");
+              const proofSections = semanticMap.sections.slice(0, firstFeature).filter(section => section.role === "press");
+              const mapped = new MappedView(semanticMap, body.main, original.snapshot);
+              for (const section of proofSections) {
+                const proof = d.createElement("div");
+                proof.setAttribute("data-source-section", section.name);
+                proof.setAttribute("style", "display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;width:100%");
+                for (const n of section.items) {
+                  const source = mapped.get(n)?.element;
+                  if (!source) continue;
+                  const copy = semanticMap.kinds[n - 1] === "text" ? mapped.copy(n, "p") : source.cloneNode(true) as Element;
+                  if (copy) {
+                    if (copy.matches("img,video"))
+                      copy.setAttribute("style", "width:140px!important;max-width:100%!important;height:auto!important;object-fit:contain");
+                    else (copy as HTMLElement).style.maxWidth = "100%";
+                    proof.append(copy);
+                  }
+                }
+                if (proof.children.length) {
+                  leadingProof.push(proof);
+                  const consumed = new Set(section.items);
+                  mapped.cut(n => consumed.has(n));
+                }
+              }
+            }
             (context[view] as Record<string, unknown>).mappedFeatures =
               features.map((e) => {
                 const target = e.querySelector("[data-source-section]") || e;
@@ -2424,7 +2685,7 @@ export async function composeVisualPages(
               : null;
             while (topReviews && topReviews.parentElement !== row)
               topReviews = topReviews.parentElement;
-            row.replaceChildren(heroWrapper, ...features, ...(topReviews ? [topReviews] : []));
+            row.replaceChildren(heroWrapper, ...leadingProof, ...features, ...(topReviews ? [topReviews] : []));
             const footer = d.querySelector(components.footer);
             const keep = new Set<Element>([
               ...(((components.navbar || []) as string[])
@@ -2455,9 +2716,23 @@ export async function composeVisualPages(
             sectionOf(hero).after(slot);
           }
           let plan = options.adaptation;
+          if(semanticMap)for(const button of [...body.main.querySelectorAll('.btn,.btn-v2')]){
+            if(!button.querySelector('.btn-headline')&&button.querySelector('.btn-sub-headline'))
+              (button.closest('.btn-container')||button).remove();
+          }
+          if (semanticMap && page === 'content' && !['template','source'].includes(stage))
+            adaptMappedCommerce(body.main,semanticMap,original.snapshot,p);
+          if (semanticMap && page === 'content' && !['template','source'].includes(stage))
+            adaptMappedReviews(body.main,semanticMap,original.snapshot,components.adaptationCatalogue||{},view,await ensureMarketFlags(project,projectLocale(project)));
+          if(semanticMap && page==='content'){
+            const sample=components.topReviews?.block&&d.querySelector(components.topReviews.block);
+            if(sample)hideOptional(sample);
+            const stars=await ensureReviewStars(project);
+            for(const image of body.main.querySelectorAll('[data-library-adapted="reviews"] img[alt="★★★★★"]'))image.setAttribute('src','project:'+stars);
+          }
           // Competitor comments and comparison tables go into OUR components by
           // code, before (and instead of) any AI operation on the same nodes.
-          if (page === "content" && !["template", "source"].includes(stage)) {
+          if (!semanticMap && page === "content" && !["template", "source"].includes(stage)) {
             const library = adaptLibraryComponents(
               body.main,
               components.adaptationCatalogue || {},
@@ -2482,7 +2757,7 @@ export async function composeVisualPages(
                 },
               };
           }
-          if (stage === "final" && plan) {
+          if (!semanticMap && stage === "final" && plan) {
             (context[view] as Record<string, unknown>).adaptation =
               await applyVisualAdaptation(
                 body.doc,
@@ -2511,7 +2786,7 @@ export async function composeVisualPages(
             }
           }
           // After the AI plan: the competitor's reviews are now in our components.
-          if (page === "content" && !["template", "source"].includes(stage))
+          if (!semanticMap && page === "content" && !["template", "source"].includes(stage))
             (context[view] as Record<string, unknown>).topReviews = fillTopReviews(
               d,
               body.main,

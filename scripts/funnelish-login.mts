@@ -3,7 +3,7 @@
 // No credentials are read or stored by us. Usage: npx tsx scripts/funnelish-login.mts
 import { openFunnelish, isLoggedIn, closeFunnelish } from "../backend/services/funnelishBrowser.js";
 
-const session = await openFunnelish();
+const session = await openFunnelish({visible:true});
 console.log("À espera do login (até 10 minutos)…");
 const deadline = Date.now() + 10 * 60_000;
 let ok = false, url = "";

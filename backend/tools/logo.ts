@@ -54,6 +54,33 @@ async function normalizeLogo(file: string, page: Page) {
       /(<text\b[^>]*>)\s*(?:\?|\uFFFD|&#63;)\s*(<\/text>)/i,
       "$1™$2",
     );
+  // SVG permits the superscript inside the wordmark's <text>. Convert that
+  // equivalent representation to a separate text node before positioning it.
+  if (/<tspan\b[^>]*>\s*(?:™|&#0*8482;|&#x0*2122;)\s*<\/tspan>/i.test(original)) {
+    original = await page.evaluate(async (source) => {
+      const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+      if (doc.querySelector('parsererror')) throw Error('O logo SVG é inválido.');
+      document.body.replaceChildren(document.importNode(doc.documentElement, true));
+      await document.fonts.ready;
+      const root = document.body.firstElementChild as unknown as SVGSVGElement;
+      for (const span of root.querySelectorAll('tspan')) {
+        if (span.textContent?.trim() !== '™') continue;
+        const word = span.closest('text');
+        if (!word) continue;
+        const position = span.getStartPositionOfChar(0), style = getComputedStyle(span);
+        const mark = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        for (const name of ['font-family', 'font-size', 'font-weight', 'font-style', 'fill', 'stroke', 'letter-spacing'])
+          mark.setAttribute(name, style.getPropertyValue(name));
+        if (word.hasAttribute('transform')) mark.setAttribute('transform', word.getAttribute('transform')!);
+        mark.setAttribute('x', String(position.x));
+        mark.setAttribute('y', String(position.y));
+        mark.textContent = '™';
+        word.after(mark);
+        span.remove();
+      }
+      return new XMLSerializer().serializeToString(root);
+    }, original);
+  }
   const viewBox = original.match(
     /\bviewBox\s*=\s*["']\s*(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i,
   );
@@ -64,7 +91,7 @@ async function normalizeLogo(file: string, page: Page) {
   // viewer's installed fonts. Accept it when the ™ is declared accessibly and
   // only tighten its canvas; the ™ position is then part of the drawn artwork.
   const outlinedTrademark = !trademark && /<path\b/i.test(original) &&
-    /(?:aria-label\s*=\s*["'][^"']*(?:™|&#0*8482;|&#x0*2122;)|<title>[^<]*(?:™|&#0*8482;|&#x0*2122;))/i.test(original);
+    /(?:aria-label\s*=\s*["'][^"']*(?:™|&#0*8482;|&#x0*2122;)|<title(?:\s[^>]*)?>[^<]*(?:™|&#0*8482;|&#x0*2122;))/i.test(original);
   if (viewBox && outlinedTrademark) {
     const box = await artworkBounds(page, original);
     const pad = Math.max(1, (box.bottom - box.top) * 0.025);

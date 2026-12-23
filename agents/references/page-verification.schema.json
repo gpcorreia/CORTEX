@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["verdict","issues"],"properties":{"verdict":{"type":"string","enum":["ok","fix"]},"issues":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["page","view","kind","detail"],"properties":{"page":{"type":"string"},"view":{"type":"string"},"kind":{"type":"string"},"detail":{"type":"string"}}}}}}

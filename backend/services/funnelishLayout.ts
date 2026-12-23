@@ -45,6 +45,9 @@ export interface LayoutStyle {
   rowGap?: number;
   radius?: number;
   direction?: string;
+  gridColumns?: number;
+  overflowX?: string;
+  flexWrap?: string;
   alignItems?: string;
   justifyContent?: string;
 }
@@ -68,12 +71,15 @@ export interface LayoutNode {
   /** FAQ shown open. */
   open?: boolean;
   slides?: string[];
+  /** The approved composition explicitly selected this as the primary product image. */
+  requiredProductImage?: boolean;
   /** Visual order of a container's boxes when it differs from the DOM order. */
   visualOrder?: number[];
   /** Same flex/grid block on desktop and mobile: its text block ids and image sources. */
   sig?: string;
   /** Column / box widths in percent, for rows and containers. */
   widths?: number[];
+  mobileWidths?: number[];
   style: { desktop: LayoutStyle; mobile?: LayoutStyle };
   children: LayoutNode[];
 }
@@ -116,12 +122,12 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
     for (const sheet of [...document.styleSheets]) { let rules; try { rules = sheet.cssRules; } catch { continue; } walk(rules); }
     return out;
   };
-  const pinStyles = (el) => {
+  const pinStyles = (el, preserveTable = false) => {
     const keyframes = new Set();
     const c = el.cloneNode(true);
     const originals = [el, ...el.querySelectorAll("*")], copies = [c, ...c.querySelectorAll("*")];
     copies.forEach((e, i) => {
-      const o = originals[i]; if (!o || i === 0) return;
+      const o = originals[i]; if (!o || (!preserveTable && i === 0)) return;
       const cs = getComputedStyle(o);
       const parts = PINNED.map((p) => { let v = cs.getPropertyValue(p); if (p === "font-family") v = family(v); if (p === "background-image") v = v.replace(location.origin, ""); return v && v !== "none" && v !== "normal" && v !== "visible" && v !== "0px" && v !== "rgba(0, 0, 0, 0)" ? p + ":" + v : ""; }).filter(Boolean);
       // overflow-y computes to auto beside a hidden x: only a real clip is kept (no inner scrollbars).
@@ -131,7 +137,7 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
         parts.push("animation:" + [cs.animationName, cs.animationDuration, cs.animationTimingFunction, cs.animationDelay, "infinite", cs.animationDirection].join(" "));
         keyframes.add(cs.animationName);
       }
-      if (!o.children.length && !(o.textContent || "").trim() || o.tagName === "IMG" || o.tagName === "SVG") parts.push("width:" + cs.width, "height:" + cs.height);
+      if ((!o.children.length && !(o.textContent || "").trim()) || /^(img|svg)$/.test(o.localName)) parts.push("width:" + cs.width, "height:" + cs.height);
       if (cs.display === "none") parts.push("display:none");
       // Grid tracks were lost (only "display:grid" was pinned), so side-by-side
       // cards stacked on desktop (safe-scissor advertorial, 2026-12-16). Keep the
@@ -140,7 +146,7 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
         const tracks = cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter((t) => /px$/.test(t));
         if (tracks.length > 1) {
           parts.push("grid-template-columns:" + tracks.map((t) => "minmax(0," + Math.max(1, Math.round(px(t))) + "fr)").join(" "));
-          e.classList.add("fl-stack");
+          if (!preserveTable) e.classList.add("fl-stack");
         }
       }
       // Named areas place the cells (safe-scissor advertorial, 2026-12-16: "media head" /
@@ -151,7 +157,13 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       e.setAttribute("style", parts.join(";"));
     });
     const frames = keyframes.size ? keyframesText(keyframes) : "";
-    const out = (frames ? "<style>" + frames + "</style>" : "") + clean(c);
+    let markup = clean(c);
+    if (preserveTable) {
+      c.innerHTML = markup;
+      for (const attr of [...c.attributes]) if (!/^(style|role|aria-[\w-]+)$/.test(attr.name)) c.removeAttribute(attr.name);
+      markup = c.outerHTML;
+    }
+    const out = (frames ? "<style>" + frames + "</style>" : "") + markup;
     return /fl-stack/.test(out) ? "<style>@media (max-width: 767px){.fl-stack{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:none!important}.fl-stack>*{grid-row:auto!important;grid-column:auto!important}}</style>" + out : out;
   };
   const style = (el, text) => {
@@ -167,6 +179,9 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       radius: px(cs.borderTopLeftRadius),
       // A grid with one track is a column (the competitor's stat cards stack on phones).
       direction: /grid/.test(cs.display) ? (cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length > 1 ? "row" : "column") : cs.flexDirection,
+      gridColumns: /grid/.test(cs.display) ? cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length : 0,
+      overflowX: cs.overflowX,
+      flexWrap: cs.flexWrap,
       columnGap: /flex|grid/.test(cs.display) ? px(cs.columnGap) : 0, rowGap: /flex|grid/.test(cs.display) ? px(cs.rowGap) : 0, alignItems: cs.alignItems, justifyContent: cs.justifyContent,
       textAlign: cs.textAlign,
       slotWidth: Math.round((el.parentElement && el.parentElement.closest(".container-box,.row-column,.section_row") || el.parentElement || el).getBoundingClientRect().width),
@@ -288,6 +303,7 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       const img = a.querySelector("img");
       const n = base("image", w, Object.assign({ img: img ? { src: srcOf(img), alt: img.getAttribute("alt") || "", width: Math.round(img.getBoundingClientRect().width), height: Math.round(img.getBoundingClientRect().height), naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, fit: getComputedStyle(img).objectFit } : { src: "", alt: "", width: 0, height: 0 } }, cls.contains("pointer") ? link(a) : {}));
       n.style.desktop = style(a, a);
+      n.requiredProductImage = img?.hasAttribute("data-product-image") || undefined;
       if (img) { const is = getComputedStyle(img); n.style.desktop.radius = px(is.borderTopLeftRadius) || n.style.desktop.radius; n.style.desktop.imgWidth = Math.round(img.getBoundingClientRect().width); }
       return n;
     }
@@ -318,6 +334,7 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       const main = [...a.querySelectorAll(".is-image-wrapper img")].filter((i) => !hiddenWithin(i));
       const thumbs = [...a.querySelectorAll(".is-thumbs-wrapper img")].filter((i) => !hiddenWithin(i)).slice(1);
       const n = base("imageSlider", w, { slides: [...main, ...thumbs].map((i) => srcOf(i)).filter((s, i, all) => s && all.indexOf(s) === i) });
+      n.requiredProductImage = main[0]?.hasAttribute("data-product-image") || undefined;
       n.style.desktop = style(a);
       return n;
     }
@@ -376,6 +393,12 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
     }
     // display: contents (a theme's <div class="js"> wrapper) has no box of its own.
     if (hiddenWithin(el) || (!shown(el) && getComputedStyle(el).display !== "contents")) return [];
+    // A table's icons and columns carry meaning. Keep the table together
+    // whether the source uses HTML table elements or accessible grid markup.
+    if (el.matches('table,[role="table"]') && !el.querySelector('form,input,button,a[href]')) {
+      const n = base("custom", el, { html: pinStyles(el, true), text: words(el) });
+      return [n];
+    }
     if (el.tagName === "IMG") return el.getBoundingClientRect().width >= 24 ? [imageNode(el)] : [];
     if (el.tagName === "PICTURE") { const img = el.querySelector("img"); return img && shown(img) ? [imageNode(img, el)] : []; }
     if (MEDIA.test(el.tagName)) return [];
@@ -432,6 +455,14 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
     const out = [];
     for (const el of parent.children) {
       if (el.tagName === "STYLE" || el.tagName === "SCRIPT" || el.tagName === "LINK") continue;
+      if (el.hasAttribute("data-composed-feature-lead")) {
+        if (shown(el) && words(el)) {
+          const lead = textNode("paragraph", el);
+          lead.scope = "composed-feature-lead";
+          out.push(lead);
+        }
+        continue;
+      }
       if (el.hasAttribute("data-composition-scope") && el !== root) { const n = base("scope", el, { scope: el.getAttribute("data-composition-scope") }); n.style.desktop = style(el); n.children = walk(el); out.push(n); continue; }
       if (el.classList.contains("section") && (/(^|\s)el-\d+/.test(el.className) || el.querySelector(":scope > .section_row"))) { const n = base("section", el); n.style.desktop = style(el); n.children = walk(el); out.push(n); continue; }
       if (el.classList.contains("section_row")) {
@@ -453,17 +484,77 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
   return top;
 }`;
 
-/** Merge the mobile tree's styles into the desktop tree, matching nodes by position. */
+/** Match editorial content across viewports. Different wrappers and sibling order
+ * do not make a paragraph or an image a different component. */
 export function mergeMobile(desktop: LayoutNode, mobile: LayoutNode | null) {
+  if (!mobile) return desktop;
+  const normalize = (value: string) => value.replace(/\s+/gu, " ").trim();
+  const leafKey = (n: LayoutNode) => {
+    const text = normalize(n.text || n.title || "");
+    const value = n.img?.src || n.slides?.join("\n") || text;
+    return value ? JSON.stringify([n.kind, value]) : "";
+  };
+  const keys = new WeakMap<LayoutNode, string>();
+  const keyOf = (n: LayoutNode): string => {
+    const cached = keys.get(n);
+    if (cached !== undefined) return cached;
+    const leaves = (node: LayoutNode): string[] => node.children.length
+      ? node.children.flatMap(leaves) : [leafKey(node)].filter(Boolean);
+    const content = leaves(n);
+    const key = content.length ? JSON.stringify([n.kind, content.sort()]) : "";
+    keys.set(n, key);
+    return key;
+  };
+  const collect = (n: LayoutNode): LayoutNode[] => [n, ...n.children.flatMap(collect)];
+  const unique = (items: LayoutNode[], key: string, keyFn: (n: LayoutNode) => string) => {
+    if (!key) return undefined;
+    const matches = items.filter(n => keyFn(n) === key);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const used = new Set<LayoutNode>();
   const zip = (d: LayoutNode, m: LayoutNode | undefined) => {
-    if (!m || m.kind !== d.kind || (d.eid && m.eid && d.eid !== m.eid)) return;
+    if (!m || d.kind !== m.kind || used.has(m)) return;
+    used.add(m);
     d.style.mobile = m.style.desktop;
+    if (m.widths) d.mobileWidths = m.widths;
     // Custom code is pinned to one viewport: keep the phone version too, or phones get
     // the 1440px layout (safe-scissor sales page, 2026-12-16: 753px wide, 3 squeezed columns).
     if ((d.kind === "custom" || d.kind === "unknown") && m.html && m.html !== d.html) d.mobileHtml = m.html;
-    d.children.forEach((c, i) => zip(c, m.children[i]));
+    d.children.forEach((c, i) => {
+      const byId = !c.scope && c.eid
+        ? unique(m.children, `${c.kind}:${c.eid}`, n => !n.scope && n.eid ? `${n.kind}:${n.eid}` : "")
+        : undefined;
+      const contentKey = keyOf(c);
+      const positional = m.children[i];
+      // Stable template slots can lack text (e.g. form, spacer or image placeholder).
+      // Scoped editorial content is never matched by position alone.
+      const legacy = !c.scope && positional && !positional.scope && c.kind === positional.kind &&
+        (!c.eid || c.eid === positional.eid) && (c.children.length || !contentKey || contentKey === keyOf(positional));
+      const sameContent = unique(d.children, contentKey, keyOf) === c
+        ? unique(m.children, contentKey, keyOf) : undefined;
+      zip(c, byId ?? sameContent ?? (legacy ? positional : undefined));
+    });
   };
-  zip(desktop, mobile ?? undefined);
+  zip(desktop, mobile);
+  // A changed heading must not prevent unchanged content groups further down the
+  // page from receiving their phone geometry. Match complete, unique groups even
+  // when their ancestor scopes or wrappers cannot be paired.
+  const desktopGroups = collect(desktop).filter(n => n.scope && n.children.length);
+  const mobileGroups = collect(mobile).filter(n => n.scope && n.children.length);
+  for (const group of desktopGroups) {
+    if (group.style.mobile) continue;
+    const key = keyOf(group);
+    if (unique(desktopGroups, key, keyOf) === group) zip(group, unique(mobileGroups, key, keyOf));
+  }
+  // Only an unambiguous leaf may cross wrapper boundaries. Never transfer a
+  // container's margins, padding or visibility to a different content group.
+  const desktopLeaves = collect(desktop).filter(n => n.scope && !n.children.length);
+  const mobileLeaves = collect(mobile).filter(n => n.scope && !n.children.length);
+  for (const leaf of desktopLeaves) {
+    if (leaf.style.mobile) continue;
+    const key = leafKey(leaf);
+    if (unique(desktopLeaves, key, leafKey) === leaf) zip(leaf, unique(mobileLeaves, key, leafKey));
+  }
   return desktop;
 }
 

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, copyFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, copyFile, rm, symlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
-import { startAdsWorkflow, getAdsState, validateAdsInputs, type AdsDependencies } from "../backend/services/ads.service.js";
+import { startAdsWorkflow, getAdsState, validateAdsInputs, collectAdsFunnelReferences, type AdsDependencies } from "../backend/services/ads.service.js";
 import { inspectMetaTemplates, metaRows, writeMetaWorkbook, unzipEntries } from "../backend/services/adsExcel.js";
 import { parseAdsStrategy } from "../backend/services/adsStrategy.js";
 import type { JobPaths } from "../backend/services/mediaJobs.js";
@@ -38,6 +38,60 @@ test("An empty strategy is rejected before either AI lane starts",async()=>{
     await assert.rejects(startAdsWorkflow(f.id,inputs,f.paths,f.deps), /Creative Strategy vazio/);
     assert.deepEqual(f.counts(),{translations:0,images:0});
   }finally{await f.cleanup();}
+});
+test("ad image calls receive only used local funnel references, full-size paths, sheets and the creative brief", async () => {
+  const f = await fixture();
+  try {
+    const translations = path.join(f.root, "data/translations");
+    await mkdir(translations);
+    await mkdir(path.join(f.project, "funil/preview"), { recursive: true });
+    const photo = path.join(f.project, "brand/person.webp");
+    await sharp({ create: { width: 120, height: 160, channels: 3, background: "orange" } }).webp().toFile(photo);
+    const page = "funil/preview/anything.html";
+    await writeFile(path.join(f.project, page), '<section><div style="background-image:url(/api/workflows/example/translation/assets/abc)"><article><div><img src="/api/workflows/example/translation/assets/abc"></div></article></div></section>');
+    const translationFile = path.join(translations, f.id + ".json");
+    await writeFile(translationFile, JSON.stringify({ pages: [{ output: page }], assets: { abc: "brand/person.webp", def: "brand/master.webp" } }));
+    await writeFile(path.join(f.project, "ads/creative-brief.md"), "Use the existing funnel person for the funeral scene.");
+    let contexts = 0;
+    const image = f.deps.image;
+    f.deps.image = async (...args) => {
+      const context = JSON.parse(args[2]);
+      assert.ok([2, 8].includes(context.creativeNumber));
+      assert.equal(context.funnelReferences.images.length, 1);
+      assert.equal(context.funnelReferences.images[0].path, await realpath(photo));
+      assert.deepEqual(context.funnelReferences.images[0].pages, [page]);
+      assert.equal(context.funnelReferences.images[0].hash.length, 64);
+      assert.equal(context.funnelReferences.sheets.length, 1);
+      assert.equal((await sharp(context.funnelReferences.sheets[0]).metadata()).width, 1200);
+      assert.match(context.creativeBrief, /funeral scene/);
+      assert.match(context.rules, /preserve the person's facial identity/);
+      contexts++;
+      return image(...args);
+    };
+    await startAdsWorkflow(f.id, inputs, f.paths, f.deps);
+    const state = await f.done();
+    assert.equal(state!.status, "completed", JSON.stringify(state));
+    assert.equal(contexts, 2);
+    const before = await collectAdsFunnelReferences(f.project, translationFile, path.join(f.root, "sheets"));
+    await sharp({ create: { width: 120, height: 160, channels: 3, background: "blue" } }).webp().toFile(photo);
+    const after = await collectAdsFunnelReferences(f.project, translationFile, path.join(f.root, "sheets"));
+    assert.notEqual(before.images[0].hash, after.images[0].hash);
+    assert.notEqual(before.sheets[0], after.sheets[0]);
+  } finally { await f.cleanup(); }
+});
+
+test("funnel references tolerate missing translation but reject paths or symlinks outside the project", async () => {
+  const f = await fixture();
+  try {
+    const state = path.join(f.root, "translation.json"), work = path.join(f.root, "sheets");
+    assert.deepEqual(await collectAdsFunnelReferences(f.project, state, work), { images: [], sheets: [] });
+    await writeFile(state, JSON.stringify({ pages: [{ output: "../../outside.html" }] }));
+    await assert.rejects(collectAdsFunnelReferences(f.project, state, work));
+    await writeFile(path.join(f.root, "outside.html"), "outside");
+    await symlink(path.join(f.root, "outside.html"), path.join(f.project, "external.html"));
+    await writeFile(state, JSON.stringify({ pages: [{ output: "external.html" }] }));
+    await assert.rejects(collectAdsFunnelReferences(f.project, state, work), /fora do projeto/);
+  } finally { await f.cleanup(); }
 });
 test("Blocking translation errors retain their actual explanation",async()=>{
   const f=await fixture();try{

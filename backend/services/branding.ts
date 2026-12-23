@@ -15,7 +15,7 @@ import { createBundles, bundleTargets } from "./bundles.js";
 import { brandInputs, readInputs, validateInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { imageFormat, animationInfo } from "./mediaCollector.js";
-import { prepareBatchImages, importBatchAsset, type BatchEdit } from "./brandBatch.js";
+import { prepareBatchImages, importBatchAsset, translateSelectedAnimations, verifyBatch, type BatchEdit } from "./brandBatch.js";
 import { adaptAnimation } from "./animation.js";
 import sharp from "sharp";
 import { ensureSourceBackup, rasterLogoReference } from "./mediaSources.js";
@@ -465,13 +465,22 @@ async function prepareBrandPreviewInternal(
       // Files manually placed in brand are only a fallback when no upload exists.
       // Same product without upload: a manual brand reference still wins; otherwise
       // reuse a downloaded photograph from the human selection (documented path).
+      const triage = media.triage;
+      const visibleProduct = new Map(
+        triage?.status === "completed" && triage.reviewVersion === media.reviewVersion
+          ? triage.moved.map(({ path, product }) => [path, product])
+          : [],
+      );
       const automatic = () =>
         prepareProductReference(
           media.projectPath!,
           revision,
           inputs,
-          media.assets ?? [],
-          selection,
+          (media.assets ?? []).map((asset) => ({
+            ...asset,
+            product: visibleProduct.get(asset.original.replace(/^(advertorial|content)\/copy\//, "$1/generator/")),
+          })),
+          selection.map((asset) => ({ ...asset, product: visibleProduct.get(asset.path) })),
         );
       const reference = inputs.productImage
         ? await automatic()
@@ -694,8 +703,7 @@ async function approveBrandBatchInternal(
     !state ||
     !media?.projectPath ||
     (!retry && !["awaiting_approval", "ready_for_media"].includes(state.status)) ||
-    (retry && (!state.approvedAt || !(["failed", "needs_attention"].includes(state.status) ||
-      (state.status === "completed" && state.selection.some((asset) => asset.status !== "completed")))))
+    (retry && (!state.approvedAt || !["failed", "needs_attention", "completed"].includes(state.status)))
   )
     throw Error("O branding ainda não está pronto para aprovação.");
   if (
@@ -732,6 +740,13 @@ async function approveBrandBatchInternal(
 
   enqueue(id, async () => {
     try {
+      if (retry) for (const asset of state.selection) {
+        if (asset.animated && asset.output && /-still\.webp$/i.test(asset.output)) {
+          asset.status = "pending";
+          delete asset.output;
+          delete asset.error;
+        }
+      }
       state.status = "adapting";
       const pending = state.selection.filter((asset) => asset.status !== "completed");
       for (const asset of pending) {
@@ -756,67 +771,92 @@ async function approveBrandBatchInternal(
         id,
         `brand-batch-r${state.revision}${retry ? `-retry-${Date.now()}` : ""}`,
       );
-      const prepared = await prepareBatchImages(media.projectPath!, pending, cache);
-      const prompt = await renderPrompt(paths, "batch", {
-        BRAND_NAME: state.brandName,
-        PRODUCT_POLICY: productEditPolicy(inputs),
-        REFERENCE: safeFile(media.projectPath!, state.master),
-        LOGO: await rasterLogoReference(
-          media.projectPath!,
-          state.logo,
-          path.join(paths.root, "tmp/product-media-jobs", id, "references"),
-        ),
-        MASTER: safeFile(media.projectPath!, state.master),
-        LOCALE: inputs.locale,
-        CURRENCY: inputs.currency,
-        EDITS: JSON.stringify(prepared.images),
-        TRANSLATION: await readFile(
-          path.join(paths.root, "agents/references/translation-prompt.md"),
-          "utf8",
-        ),
-      });
-      const response = await deps.task(
-        prompt,
+      // Captions of animated infographics are repainted by code in every frame. Whatever does
+      // not fit (a product or brand that moves) stays in the image batch below.
+      try {
+        const animations = await translateSelectedAnimations({
+          project: media.projectPath!, selection: pending, revision: state.revision, cache,
+          locale: inputs.locale, brand: state.brandName,
+          references: path.join(paths.root, "agents/references"), task: deps.task,
+        });
+        addUsage(state, animations.usage);
+        state.notes.push(...animations.notes);
+      } catch (error) {
+        state.notes.push(`Legendas dos GIF: ${(error as Error).message}`);
+      }
+      await save(state, paths);
+      const logoReference = await rasterLogoReference(
         media.projectPath!,
-        path.join(paths.root, "agents/references/brand-batch.schema.json"),
-        true,
-        undefined,
-        [],
-        // One request edits the whole selection; completed batches took 6–32 min.
-        BATCH_TIMEOUT_MINUTES,
+        state.logo,
+        path.join(paths.root, "tmp/product-media-jobs", id, "references"),
       );
-      addUsage(state, response.usage);
-      await unchanged(media.projectPath!, state.selection);
-      await mkdir(cache, { recursive: true });
-      await writeFile(
-        path.join(cache, "result.json"),
-        JSON.stringify(response.result, null, 2),
-      );
-      if (!Array.isArray(response.result?.edits))
-        throw Error("A IA não devolveu os resultados da seleção.");
-      state.notes.push(...(Array.isArray(response.result.notes) ? response.result.notes : []));
-
-      for (const asset of pending) {
+      const editImages = async (assets: SelectedAsset[], work: string) => {
+        const prepared = await prepareBatchImages(media.projectPath!, assets, work);
+        const prompt = await renderPrompt(paths, "batch", {
+          BRAND_NAME: state.brandName,
+          PRODUCT_POLICY: productEditPolicy(inputs),
+          REFERENCE: safeFile(media.projectPath!, state.master),
+          LOGO: logoReference,
+          MASTER: safeFile(media.projectPath!, state.master),
+          LOCALE: inputs.locale,
+          CURRENCY: inputs.currency,
+          EDITS: JSON.stringify(prepared.images),
+          TRANSLATION: await readFile(
+            path.join(paths.root, "agents/references/translation-prompt.md"),
+            "utf8",
+          ),
+        });
+        const response = await deps.task(
+          prompt,
+          media.projectPath!,
+          path.join(paths.root, "agents/references/brand-batch.schema.json"),
+          true,
+          undefined,
+          [],
+          // One request edits the whole selection; completed batches took 6–32 min.
+          BATCH_TIMEOUT_MINUTES,
+        );
+        addUsage(state, response.usage);
+        await unchanged(media.projectPath!, state.selection);
+        await writeFile(path.join(work, "result.json"), JSON.stringify(response.result, null, 2));
+        if (!Array.isArray(response.result?.edits))
+          throw Error("A IA não devolveu os resultados da seleção.");
+        state.notes.push(...(Array.isArray(response.result.notes) ? response.result.notes : []));
+        const edits = response.result.edits as BatchEdit[];
+        const check = await verifyBatch(prepared, edits);
+        if (check.rescued.length)
+          state.notes.push(`${check.rescued.length} imagem(ns) vinham gravadas no ficheiro de outra e foram repostas por código.`);
+        for (const asset of assets) {
+          try {
+            delete asset.error;
+            const importNote = await importBatchAsset(
+              media.projectPath!, asset, state.revision, work, prepared, edits, deps.importImage,
+            );
+            if (importNote) state.notes.push(importNote);
+            await save(state, paths);
+          } catch (error) {
+            asset.error = (error as Error).message;
+            state.notes.push(`${asset.path}: ${asset.error}`);
+            await save(state, paths);
+          }
+        }
+        // Only what came back as another picture is asked again; a refused image is not.
+        return assets.filter((asset) => check.missing.some((file) => file === asset.path || file === `${asset.path}#0`));
+      };
+      const edited = pending.filter((asset) => asset.status !== "completed");
+      const wrong = edited.length ? await editImages(edited, cache) : [];
+      if (wrong.length) {
+        state.message = `A repetir ${wrong.length} imagem(ns) que não correspondiam ao original.`;
+        await save(state, paths);
         try {
-          const importNote = await importBatchAsset(
-            media.projectPath!,
-            asset,
-            state.revision,
-            cache,
-            prepared,
-            response.result.edits as BatchEdit[],
-            deps.importImage,
-          );
-          if (importNote) state.notes.push(importNote);
-          await save(state, paths);
-          if (asset.output !== asset.path)
-            await unlink(safeFile(media.projectPath!, asset.path));
+          await editImages(wrong, `${cache}-again`);
         } catch (error) {
-          asset.error = (error as Error).message;
-          state.notes.push(`${asset.path}: ${asset.error}`);
-          await save(state, paths);
+          state.notes.push(`Repetição: ${(error as Error).message}`);
         }
       }
+      for (const asset of pending)
+        if (asset.status === "completed" && asset.output && asset.output !== asset.path)
+          await unlink(safeFile(media.projectPath!, asset.path)).catch(() => {});
 
       // The hero is one more image: its failure is noted, it never stops the product.
       try {

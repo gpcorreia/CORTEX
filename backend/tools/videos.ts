@@ -142,7 +142,7 @@ export async function convertProjectVideosToGifs(
       (await stat(path.resolve(project, relativeSource)).then((s) => s.size > MAX_GIF_BYTES, () => false));
     if (!["mp4", "webm"].includes(video.format) && !bigGif) continue;
     try {
-      if (!/^(?:advertorial|content)\/copy\/[a-z0-9_.()-]+$/i.test(relativeSource))
+      if (!/^(?:advertorial|content)\/copy\/[a-z0-9_.() -]+$/i.test(relativeSource))
         throw Error("Caminho de vídeo inválido.");
       const source = path.resolve(project, relativeSource);
       if (!source.startsWith(path.resolve(project) + path.sep))

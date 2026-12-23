@@ -75,13 +75,28 @@ export async function openFunnelish(options: { root?: string; url?: string; visi
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const context = browser.contexts()[0];
   const page = context.pages()[0] ?? (await context.newPage());
+  // CDP is available before Chrome finishes its initial navigation. Never
+  // interpret an empty/loading tab as an authenticated Funnelish session.
+  try { await page.goto(options.url ?? FUNNELISH_APP + '/funnels', {waitUntil:'domcontentloaded',timeout:60000}); }
+  catch(error){await browser.close().catch(()=>undefined);chrome.kill();throw error;}
   return { browser, context, page, chrome };
 }
 
-/** True when the app shows a logged-in screen (not the login/sign-in form). */
+export class FunnelishLoginRequiredError extends Error {
+  readonly code='FUNNELISH_LOGIN_REQUIRED';
+  constructor(){super("A sessão do Funnelish expirou. Usa 'Ligar ao Funnelish' para iniciar sessão.");}
+}
+
+/** Require positive app evidence after the SPA has resolved authentication. */
 export async function isLoggedIn(page: Page) {
-  if (/\/(log-?in|sign-?in|sign-?up|register|forgot)/i.test(new URL(page.url()).pathname)) return false;
-  return !(await page.locator('input[type="password"]').first().isVisible().catch(() => false));
+  const ready='a.funnel-row__link, [class*="funnel-sidenav"] a, a[href="/funnels"]';
+  if(page.url()==='about:blank')return false;
+  if(new URL(page.url()).origin!==FUNNELISH_APP)return false;
+  await page.waitForFunction(({origin,ready})=>location.origin===origin&&Boolean(document.querySelector('input[type="password"]')||document.querySelector(ready)),{origin:FUNNELISH_APP,ready},{timeout:20000}).catch(()=>undefined);
+  const url=new URL(page.url());
+  if(url.origin!==FUNNELISH_APP||!/^\/funnels(?:\/|$)/.test(url.pathname))return false;
+  if(await page.locator('input[type="password"]').isVisible().catch(()=>false))return false;
+  return page.locator(ready).evaluateAll(elements=>elements.some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;})).catch(()=>false);
 }
 
 /** Close the Chrome window we started (only ours: the dedicated profile). */

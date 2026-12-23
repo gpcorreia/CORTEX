@@ -7,6 +7,7 @@ import type { ComposedPage, TemplateSet } from "./templateComposition.js";
 import type { PageCapture } from "./funnelCapture.js";
 import type { AdaptationOperation, VisualAdaptationPlan } from "./visualAdaptationPlan.js";
 import type { codexTask as CodexTask } from "./codexTask.js";
+import { readFunnelRules } from "./funnelRules.js";
 
 /** AI step that puts competitor sections into our Library components (reviews,
  *  FAQ, comparison table, image/title/text/button features…). On by default
@@ -421,6 +422,7 @@ export async function ensureVisualAdaptationPlan(
     references: {},
   };
   const audit: Record<string, unknown> = {};
+  let rules: string | undefined;
   // The composer checks the capture digest of every page, planned or not.
   for (const page of PAGES) {
     const archive = ctx.captured.find((c) => c.page === page)?.capture.visualArchive;
@@ -455,6 +457,7 @@ export async function ensureVisualAdaptationPlan(
       PRODUCT: ctx.compositionProduct.productName,
       SOURCE_BRAND: ctx.compositionProduct.sourceBrand || "desconhecida",
       DATA: JSON.stringify(data),
+      FUNNEL_RULES: rules ??= await readFunnelRules(root, "composition"),
     };
     const prompt = template.replace(/\{\{([A-Z_]+)\}\}/g, (_m, k) => values[k] ?? "");
     const images = await sectionImages(workDir, source.visualArchive, candidates, page);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startFunnelSetup, getFunnelSetup, loginFunnelish, funnelSetupIdle, type FunnelSetupDeps } from "../backend/services/funnelSetup.js";
 import { funnelName, cleanStepPath } from "../backend/services/funnelishFunnel.js";
+import {FunnelishLoginRequiredError} from '../backend/services/funnelishBrowser.js';
 
 const ID = "aaaaaaaaaaaaaaaaaaaaaaaa";
 async function setup() {
@@ -86,9 +87,14 @@ test("expired login stops for the user and the login resumes the setup", async (
   assert.ok(!t.calls.some((c) => c.startsWith("configure")));
   await loginFunnelish(ID, t.paths, t.deps);
   await funnelSetupIdle();
-  await new Promise((r) => setTimeout(r, 50));
-  await funnelSetupIdle();
   assert.equal((await getFunnelSetup(ID, t.paths))?.status, "completed");
+});
+
+test('a session that expires during navigation requests login instead of a generic click failure',async()=>{
+ const t=await setup();t.deps.configure=async()=>{throw new FunnelishLoginRequiredError();};
+ await startFunnelSetup(ID,t.paths,t.deps);await funnelSetupIdle();
+ assert.equal((await getFunnelSetup(ID,t.paths))?.status,'needs_login');
+ assert.ok(!t.calls.some(c=>c.startsWith('save:')));
 });
 
 test("a failure stops with the reason and is not retried automatically", async () => {
@@ -132,4 +138,20 @@ test("a start that cannot begin is recorded with its reason, for the Retomar but
   assert.match(state!.message, /não começou: A versão aprovada ficou desatualizada/);
   assert.equal((await getFunnelSetup(ID, t.paths))?.status, "failed");
   assert.deepEqual(t.calls, []);
+});
+
+test("concurrent progress notifications cannot overwrite the completed state", async () => {
+  const t = await setup();
+  const savePages = t.deps.savePages;
+  t.deps.savePages = async (session, input) => {
+    for (let i = 0; i < 40; i++) input.log(`Progress ${i}`);
+    return savePages(session, input);
+  };
+  await startFunnelSetup(ID, t.paths, t.deps);
+  await funnelSetupIdle();
+  const state = await getFunnelSetup(ID, t.paths);
+  assert.equal(state?.status, "completed");
+  assert.match(state!.message, /gravadas e verificadas/);
+  const stored = JSON.parse(await readFile(path.join(t.paths.root, "data/funnels", ID + ".json"), "utf8"));
+  assert.equal(stored.status, "completed");
 });

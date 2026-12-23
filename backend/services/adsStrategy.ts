@@ -43,9 +43,11 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
     index++;
     skipBlankLines();
     const ctaLine = /^CTA:\s*(.*?)\s*$/.exec(lines[index] ?? "");
-    if (!ctaLine || !Object.hasOwn(adsCtas, ctaLine[1]))
+    const cta = ctaLine && (Object.keys(adsCtas) as AdsCta[]).find(
+      name => name.toLowerCase() === ctaLine[1].replace(/\s+/g, " ").toLowerCase(),
+    );
+    if (!cta)
       fail("CTA em falta ou não suportado. Usa Learn More ou Shop Now.");
-    const cta = ctaLine![1] as AdsCta;
     index++;
     skipBlankLines();
     const headlineLine = /^H:\s*(.*?)\s*$/.exec(lines[index] ?? "");
@@ -74,7 +76,7 @@ export function parseAdsStrategy(source: string): AdsCopyBlock[] {
     if (index >= lines.length)
       fail(`END_AD em falta para anúncio ${ids.join(", ")}.`);
     const primaryText = text.some((line) => line.trim()) ? text.join("\n") : "";
-    blocks.push({ ids, cta, headline, primaryText });
+    blocks.push({ ids, cta: cta!, headline, primaryText });
     index++;
   }
   if (!blocks.length)

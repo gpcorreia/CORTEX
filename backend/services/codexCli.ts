@@ -18,20 +18,22 @@ export async function findCodex(): Promise<string> {
       return file;
     } catch {}
   }
-  if (process.platform === "win32") {
-    const extensions = path.join(os.homedir(), ".vscode", "extensions");
-    const names = await readdir(extensions).catch(() => []);
-    for (const name of names
-      .filter((n) => n.startsWith("openai.chatgpt-"))
-      .sort()
-      .reverse()) {
-      const file = path.join(
-        extensions,
-        name,
-        "bin",
-        "windows-x86_64",
-        "codex.exe",
-      );
+  // The VS Code extension bundles the CLI, but a server/service often has a
+  // reduced PATH and therefore cannot see it. Keep this fallback platform
+  // aware; this is also where the macOS ARM installation lives.
+  const extensions = path.join(os.homedir(), ".vscode", "extensions");
+  const names = await readdir(extensions).catch(() => []);
+  const targets = process.platform === "win32"
+    ? ["windows-x86_64/codex.exe"]
+    : process.platform === "darwin"
+      ? ["macos-aarch64/codex", "macos-x86_64/codex"]
+      : ["linux-x86_64/codex", "linux-arm64/codex"];
+  for (const name of names
+    .filter((n) => n.startsWith("openai.chatgpt-"))
+    .sort()
+    .reverse()) {
+    for (const target of targets) {
+      const file = path.join(extensions, name, "bin", target);
       try {
         await access(file);
         return file;
