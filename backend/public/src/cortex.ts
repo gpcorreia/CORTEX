@@ -582,6 +582,7 @@ async function loadProductOptions() {
 function productForm() {
   modal(
     "Novo Produto",
+    `<label>Loja<select name="store_id" required><option value="">Selecionar loja</option>${(data.stores ?? []).filter(s => s.status === "active").map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.currency)}</option>`).join("")}</select></label>` +
     field("Nome do produto", "name", "", "text", 'required maxlength="100"') +
       field("Shopify Product ID", "shopify_product_id", "", "text", 'required placeholder="15920136061305"') +
       field("URL do fornecedor", "supplier_url", "", "url", "required") +
@@ -645,10 +646,13 @@ function importShopifyOrdersForm() {
   const defaultDate = data.asOf || to;
   modal(
     "Importar orders do Shopify",
+    `<label>Loja<select id="import-store" name="storeId" required><option value="">Selecionar loja</option>${(data.stores ?? []).filter(s => s.status === "active").map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.currency)}</option>`).join("")}</select></label>` +
     field("De", "from", defaultDate, "date", "required") +
       field("Até", "to", defaultDate, "date", "required") +
-      '<p class="section-note">As orders são importadas para a base de dados e atribuídas às campanhas pelo Shopify Product ID. As páginas seguintes são carregadas automaticamente.</p>',
+      '<p class="section-note">As orders são importadas apenas da loja escolhida e associadas aos produtos dessa loja. As receitas são convertidas para EUR para os relatórios. As páginas seguintes são carregadas automaticamente.</p>',
     async (form) => {
+      const storeId = String(form.get("storeId") ?? "");
+      if (!storeId) throw new Error("Seleciona a loja de onde queres importar orders.");
       const start = String(form.get("from"));
       const end = String(form.get("to"));
       if (!start || !end || start > end)
@@ -657,20 +661,29 @@ function importShopifyOrdersForm() {
       let after = "";
       let imported = 0;
       let skipped = 0;
+      const withoutCost: string[] = [];
+      const missingCost: string[] = [];
+      const missingProducts: string[] = [];
       const missingDailyStats = new Set<string>();
       let pages = 0;
       do {
-        const query = new URLSearchParams({ from: start, to: end });
+        const query = new URLSearchParams({ from: start, to: end, storeId });
         if (after) query.set("after", after);
         const result = await apiRequest<{
           ShopifyOrders?: unknown[];
           importedCount?: number;
           skippedCount?: number;
+          withoutCost?: string[];
+          missingCost?: string[];
+          missingProducts?: string[];
           missingDailyStats?: { campaignId: string; date: string }[];
           pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
         }>(`/api/shopify/orders?${query.toString()}`);
         imported += result.importedCount ?? result.ShopifyOrders?.length ?? 0;
         skipped += result.skippedCount ?? 0;
+        withoutCost.push(...(result.withoutCost ?? []));
+        missingCost.push(...(result.missingCost ?? []));
+        missingProducts.push(...(result.missingProducts ?? []));
         for (const day of result.missingDailyStats ?? []) missingDailyStats.add(`${day.campaignId}/${day.date}`);
         pages += 1;
         after = result.pageInfo?.hasNextPage
@@ -680,7 +693,7 @@ function importShopifyOrdersForm() {
           throw new Error("A importação excedeu 100 páginas. Reduz o intervalo de datas.");
       } while (after);
 
-      toast(`${imported} encomendas importadas; ${skipped} já existiam.${missingDailyStats.size ? ` Falta registar o gasto de publicidade em ${missingDailyStats.size} dia(s) para calcular o lucro desses dias.` : ""}`);
+      toast(`${imported} encomendas importadas; ${skipped} já existiam.${missingProducts.length ? ` Sem produto associado nesta loja (confirma a loja e o Shopify Product ID): ${missingProducts.join(", ")}.` : ""}${missingCost.length ? ` Não importadas, falta o custo da bundle nos parâmetros: ${missingCost.join(", ")}.` : ""}${withoutCost.length ? ` Sem custos preenchidos: ${withoutCost.join(", ")}.` : ""}${missingDailyStats.size ? ` Falta registar o gasto de publicidade em ${missingDailyStats.size} dia(s) para calcular o lucro desses dias.` : ""}`);
       await load();
       return true;
     },

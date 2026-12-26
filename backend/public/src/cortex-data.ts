@@ -74,6 +74,7 @@ export interface Goal {
   achievedValueEur: number | null;
 }
 export interface CortexData {
+  stores?: { id: string; name: string; currency: string; status: string; shopDomain: string }[];
   campaigns: Campaign[];
   expenses: Expense[];
   source?: "supabase";

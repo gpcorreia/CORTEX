@@ -1,11 +1,13 @@
+import { orderRevenueInEur } from "./orderCurrency.js";
 import { shopifyQuery } from "../configs/shopify.js";
-import { physicalOrderQuantity } from "./orderQuantity.js";
+import { orderCosts, physicalOrderQuantity } from "./orderQuantity.js";
 import {
   getProductsByShopifyIds,
   type ProductOrderMapping,
 } from "../repositories/product.repository.js";
 
 type ShopifyLineItem = {
+  title?: string | null;
   quantity: number;
   sku: string | null;
   variantTitle?: string | null;
@@ -24,6 +26,11 @@ type ShopifyOrder = {
   lineItems: { nodes: ShopifyLineItem[]; pageInfo: { hasNextPage: boolean } };
 };
 
+/** The product of an order: the first line that is not the shipping service (alone in the order, it counts). */
+export function mainLineItem<T extends { title?: string | null }>(items: T[]): T | undefined {
+  return items.find((item) => !/\bpriority shipping\b/i.test(item.title ?? "")) ?? items[0];
+}
+
 export type MappedShopifyOrder = {
   store_id: string;
   product_id: string;
@@ -36,10 +43,10 @@ export type MappedShopifyOrder = {
   revenue_eur: number;
   unit_cost_eur: number;
   shipping_cost_eur: number;
+  notes?: string;
 };
 
 const shopifyProductId = (gid: string) => gid.split("/").at(-1) ?? gid;
-const money = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 
 function productFor(
   item: ShopifyLineItem,
@@ -49,23 +56,31 @@ function productFor(
   return id ? products.get(shopifyProductId(id)) : undefined;
 }
 
-export async function mappingShopifyOrders(orders: ShopifyOrder[]): Promise<MappedShopifyOrder[]> {
+/** `missingCost`: orders held back because the product's bundle table has no cost for them. */
+export async function mappingShopifyOrders(orders: ShopifyOrder[], storeId: string, missingCost: string[] = [],
+  dependencies = { products: getProductsByShopifyIds, revenue: orderRevenueInEur }, missingProducts: string[] = []): Promise<MappedShopifyOrder[]> {
   const productIds = orders.flatMap((order) =>
     order.lineItems.nodes.flatMap((item) => item.product ? [item.product.id, shopifyProductId(item.product.id)] : []),
   );
-  const products = await getProductsByShopifyIds(productIds);
+  const products = await dependencies.products(productIds, storeId);
+  if (products.some(product => product.store_id !== storeId)) throw Error("Produto de outra loja recebido na importação.");
   const byShopifyId = new Map(products.map((product) => [shopifyProductId(product.shopify_product_id), product]));
 
-  return orders.flatMap((order) => {
-    // Store one local order per Shopify order. The first line item is the
-    // physical product; Shopify's order total already includes Express Priority
-    // when it was purchased in the same checkout.
-    const item = order.lineItems.nodes[0];
+  const mapOrder = async (order: ShopifyOrder): Promise<MappedShopifyOrder[]> => {
+    // Store one local order per Shopify order: its physical product. Shopify's
+    // order total already includes Express Priority when it was purchased in the
+    // same checkout, and may list it first (#LOV1148, 2026-12-24).
+    const item = mainLineItem(order.lineItems.nodes);
     if (!item) return [];
     const product = productFor(item, byShopifyId);
-    if (!product) return [];
+    if (!product) { missingProducts.push(order.name); return []; }
 
     const quantity = physicalOrderQuantity(item);
+    const costs = orderCosts(item, product);
+    if (!costs) {
+      missingCost.push(order.name);
+      return [];
+    }
 
     return [{
       store_id: product.store_id,
@@ -76,17 +91,21 @@ export async function mappingShopifyOrders(orders: ShopifyOrder[]): Promise<Mapp
       order_number: order.name,
       ordered_at: order.createdAt,
       quantity,
-      revenue_eur: money(Number(order.currentTotalPriceSet.shopMoney.amount)),
-      unit_cost_eur: Number(product.unit_cost_eur),
-      shipping_cost_eur: Number(product.default_shipping_eur),
+      ...await dependencies.revenue(order.currentTotalPriceSet.shopMoney.amount, order.currentTotalPriceSet.shopMoney.currencyCode, order.createdAt.slice(0, 10)),
+      ...costs,
     }];
-  });
+  };
+  const mapped: MappedShopifyOrder[] = [];
+  // One cached historical FX lookup per day, rather than a burst of one request per order.
+  for (const order of orders) mapped.push(...await mapOrder(order));
+  return mapped;
 }
 
 export async function readShopifyOrders(
   from: string,
   to: string,
   after: string | null,
+  store: { id: string; country: string; currency: string },
 ) {
   const shopifyOrders = await shopifyQuery<{
     orders: {
@@ -99,16 +118,21 @@ export async function readShopifyOrders(
         nodes { id name createdAt customer { id } cancelledAt displayFinancialStatus
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           totalRefundedSet { shopMoney { amount currencyCode } }
-          lineItems(first: 100) { nodes { quantity sku variantTitle product { id } } pageInfo { hasNextPage } }
+          lineItems(first: 100) { nodes { title quantity sku variantTitle product { id } } pageInfo { hasNextPage } }
         }
         pageInfo { hasNextPage endCursor }
       }
     }`,
     { filter: `created_at:>=${from} created_at:<=${to}`, after },
+    fetch, store.country,
   );
   
+  if (shopifyOrders.orders.nodes.some(order => order.currentTotalPriceSet.shopMoney.currencyCode !== store.currency))
+    throw Error("A moeda da loja Shopify não corresponde à loja escolhida no Cortex; nenhuma encomenda foi importada.");
+  const missingCost: string[] = [], missingProducts: string[] = [];
   return {
     pageInfo: shopifyOrders.orders.pageInfo,
-    ShopifyOrders : await mappingShopifyOrders(shopifyOrders.orders.nodes),
+    ShopifyOrders : await mappingShopifyOrders(shopifyOrders.orders.nodes, store.id, missingCost, undefined, missingProducts),
+    missingCost, missingProducts,
   };
 }

@@ -1,3 +1,5 @@
+import { resolveStore, assertProductStoreChange } from "../repositories/store.repository.js";
+import { readCortexLink } from "../services/cortexSync.js";
 import type { NextFunction, Request, Response } from "express";
 import { config } from "../config.js";
 import { competitorsFromProducts, type Product } from "../services/research.js";
@@ -21,7 +23,7 @@ export class ProductResearchController {
   constructor(private readonly settings: typeof config, private readonly products: () => Promise<Product[]>) {}
 
   getStatus = (_req: ControllerRequest, res: Response) => {
-    res.json({ app: "ecomm-workspace", inputSchema: 8, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "symbol", "sameProduct", "locale", "currency", "bundles", "upsell", "product"] });
+    res.json({ app: "ecomm-workspace", inputSchema: 10, maxCompetitors: 3, mediaMode: "download-review-only", pid: process.pid, startedAt: this.startedAt, dataDir: this.settings.dataDir, publicDir: this.settings.publicDir, inputFields: ["competitors", "productImage", "createBrand", "symbol", "sameProduct", "locale", "currency", "bundles", "upsell", "product"] });
   };
 
   getResearch = async (_req: ControllerRequest, res: Response, next: NextFunction) => {
@@ -47,7 +49,16 @@ export class ProductResearchController {
       const product = (await this.products()).find((item) => item.id === workflowId);
       if (!product?.approved) { res.status(403).json({ error: "O produto não está aprovado pelo coach. Atualiza a lista." }); return; }
       // Saved parameters start the download by themselves (when automation is enabled).
-      try { res.json(await saveInputs(this.settings.dataDir, product.id, validateInputs(req.body), product.name)); fireHook("afterInputsSaved", product.id, product.name); }
+      try {
+        const inputs = validateInputs(req.body);
+        if (inputs.storeId) {
+          await resolveStore({ storeId: inputs.storeId, currency: inputs.currency });
+          const link = await readCortexLink(product.id);
+          if (link?.productId) await assertProductStoreChange(link.productId, inputs.storeId);
+        }
+        res.json(await saveInputs(this.settings.dataDir, product.id, inputs, product.name));
+        fireHook("afterInputsSaved", product.id, product.name);
+      }
       catch (error) { res.status(400).json({ error: (error as Error).message }); }
     } catch (error) { next(error); }
   };

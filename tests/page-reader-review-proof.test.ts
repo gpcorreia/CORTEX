@@ -1,6 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { validatePageMap } from '../backend/services/pageReader.js';
+
+test('page reader output schema requires every declared field in strict structured output', async () => {
+  const schema = JSON.parse(await readFile(new URL('../agents/references/page-map.schema.json', import.meta.url), 'utf8'));
+  function check(node: any, location: string) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'object') {
+      assert.equal(node.additionalProperties, false, location);
+      assert.deepEqual([...(node.required ?? [])].sort(), Object.keys(node.properties ?? {}).sort(), location);
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (Array.isArray(value)) value.forEach((item, index) => check(item, `${location}.${key}[${index}]`));
+      else if (value && typeof value === 'object') check(value, `${location}.${key}`);
+    }
+  }
+  check(schema, 'page-map');
+});
 
 test('review proof read from an image survives map validation, without accepting invented or invalid figures', () => {
   const items = [

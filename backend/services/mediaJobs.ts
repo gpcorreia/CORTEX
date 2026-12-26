@@ -51,7 +51,7 @@ export interface MediaTriageState {
   status: "queued" | "running" | "completed" | "failed";
   message: string;
   reviewVersion: number;
-  moved: { path: string; product: boolean; foreignText: boolean }[];
+  moved: { path: string; product: boolean; foreignText: boolean; hero?: boolean }[];
   usage?: { inputTokens: number; cachedInputTokens: number; outputTokens: number } | null;
   cached?: boolean;
   /** Automatic attempts made for this download (the first run counts as 1). */

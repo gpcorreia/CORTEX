@@ -13,11 +13,14 @@ import type { FunnelishSession } from "./funnelishBrowser.js";
 import { openPageEditor, stepEditorUrl } from "./funnelishEditor.js";
 import { decodeConfig, encodeConfig, getPage, listFunnelPages, listSteps, productImageFolder, type FunnelishApi } from "./funnelishApi.js";
 import type { Library } from "./funnelishLibrary.js";
-import { convertPage, configTexts, layoutImages, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
+import { STORE_BUNDLES_ID, lostComponents, convertPage, configTexts, layoutImages, storeOfferRows, textOf, walkConfig, type ConvertReport, type NativeConfig } from "./funnelishConvert.js";
 import { extractPageLayout, serveApproved, APPROVED_ORIGIN, type AssetResolver, type LayoutNode } from "./funnelishLayout.js";
 import { localProjectFile } from "./funnelPreview.js";
+import type { Payments } from "./inputs.js";
+import type { StoreOffers } from "./funnelishLibrary.js";
 import { configQaNotes, approvedTextCoverage } from "./funnelQa.js";
 import { captureVerificationPage } from "./pageVerification.js";
+import { dynamicDateScript, withoutDynamicDate } from "./dynamicDate.js";
 
 /** Freeze the editor's `latest` preview alias to the revision under verification. */
 export function revisionPreview(url: string, revision: string | null) {
@@ -66,29 +69,44 @@ export interface SavedPage {
   report: Omit<ConvertReport, "removed"> & { removed: number };
   verification: PageVerification | null;
   error?: string;
-  /** Not sent, and why (a Shopify variant, or a page edited by hand in Funnelish). */
+  /** Not sent, and why (a page edited by hand in Funnelish). */
   skipped?: string;
 }
 
-/** Why a funnel page must not be sent (null: send it). `last` is our latest save of it, if any. */
-export function skipReason(ref: { name: string; lastRevision: string | null }, last: Pick<SavedPage, "revision"> | undefined) {
-  // For now only the Stripe variant of a step is sent (user, 2026-12-18).
-  if (/shopify/i.test(ref.name)) return "variante Shopify: por agora só se envia a variante Stripe";
+/** Why a funnel page must not be sent (null: send it). `last` is our latest record of it, if any. */
+export function skipReason(
+  ref: { name: string; lastRevision: string | null },
+  last: (Pick<SavedPage, "revision"> & Partial<Pick<SavedPage, "baseRevision" | "skipped">>) | undefined,
+) {
   // Changed in Funnelish after our last save: the user edited it by hand, and it is theirs now.
   if (last?.revision && ref.lastRevision && ref.lastRevision !== last.revision)
     return `editada à mão no Funnelish depois da nossa gravação (nossa revisão ${last.revision}, atual ${ref.lastRevision}); não é sobrescrita`;
+  // Never sent (Shopify variants were skipped 2026-12-18 to 2026-12-24) and no longer the revision
+  // seen then: the user built it by hand meanwhile.
+  if (last && !last.revision && last.skipped && last.baseRevision && ref.lastRevision && ref.lastRevision !== last.baseRevision)
+    return `editada à mão no Funnelish sem gravação nossa (revisão inicial ${last.baseRevision}, atual ${ref.lastRevision}); não é sobrescrita`;
   return null;
 }
 const CONVERTER_FILES = ["funnelishConvert.ts", "funnelishLayout.ts", "funnelishLibrary.ts", "libraryAdaptation.ts"];
 const ASSET_UPLOAD_VERSION = "local-svg-as-png-v1";
+/** The sales page variant sent for each kind of payment (user, 2026-12-25): the Shopify variant
+ *  sells on the page itself, the other one goes to the funnel's Stripe checkout. */
+export function unusedVariant(ref: { page: string; name: string }, payments: Payments | undefined, all: { page: string; name: string }[]) {
+  if (ref.page !== "content" || !payments || payments === "both") return null;
+  const shopify = (r: { name: string }) => /shopify/i.test(r.name);
+  // A funnel with a single variant keeps it.
+  if (!all.some((r) => r.page === "content" && shopify(r) === (payments === "shopify"))) return null;
+  if (shopify(ref) === (payments === "shopify")) return null;
+  return `os parâmetros pedem só ${payments === "shopify" ? "Shopify Payments" : "Stripe"}`;
+}
 /** Changes whenever the conversion would produce a different config for the same approved page. */
-export function conversionFingerprint(library: unknown, brandColour?: string) {
+export function conversionFingerprint(library: unknown, brandColour?: string, payments?: Payments, storeOffers?: StoreOffers) {
   const dir = path.dirname(fileURLToPath(import.meta.url));
   const h = createHash("sha256");
   for (const f of CONVERTER_FILES) {
     try { h.update(readFileSync(path.join(dir, f))); } catch { h.update(f); }
   }
-  h.update(ASSET_UPLOAD_VERSION).update(JSON.stringify(library ?? null)).update(brandColour ?? "");
+  h.update(ASSET_UPLOAD_VERSION).update(JSON.stringify(library ?? null)).update(brandColour ?? "").update(JSON.stringify([payments ?? "both", storeOffers ?? null]));
   return h.digest("hex").slice(0, 16);
 }
 export interface SaveRecord {
@@ -300,7 +318,12 @@ function coverage(expected: string[], actual: string) {
   return want.filter((w) => have.has(w)).length / want.length;
 }
 
-const VISIBLE_TEXT = `(() => { const out = []; const w = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) { const p = c.parentElement; if (p && p.offsetParent !== null && c.nodeValue.trim()) out.push(c.nodeValue.trim()); } else if (c.nodeType === 1 && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName)) w(c); } }; w(document.body); return out.join(" "); })()`;
+/** Visible text of a page, without the Funnelish product widgets: the package list and the
+ *  order summary are drawn by Funnelish from the step's products (sent and checked by
+ *  funnelishProducts.ts), while the approved local page still shows the template's sample
+ *  offers. Comparing them failed a correct checkout (Ear Cleaner, 2026-12-23: 94.2%, every
+ *  missing word a sample price or "Priority Shipping"). */
+export const VISIBLE_TEXT = `(() => { const out = []; const w = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) { const p = c.parentElement; if (p && p.offsetParent !== null && c.nodeValue.trim()) out.push(c.nodeValue.trim()); } else if (c.nodeType === 1 && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName) && !(c.classList && (c.classList.contains("product-list") || c.classList.contains("order-summary")))) w(c); } }; w(document.body); return out.join(" "); })()`;
 const IMAGES = `Promise.all([...document.images].map((i) => { i.loading = "eager"; if (i.dataset.src && (!i.getAttribute("src") || i.getAttribute("src").startsWith("data:"))) i.src = i.dataset.src; return i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 8000); }); })).then(() => [...document.images].filter((i) => i.offsetParent !== null).map((i) => ({ src: i.currentSrc || i.src, ok: i.naturalWidth > 0, w: Math.round(i.getBoundingClientRect().width) })))`;
 
 async function scrollThrough(page: Page) {
@@ -405,6 +428,9 @@ export async function verifySavedPage(
   }
 
   // 3. Preview against the approved page, desktop and mobile.
+  // The bundles row of a Shopify variant is not in the approved page: its height is not a difference.
+  const offers = [...storeOfferRows(sent.editor.content).map((r) => `.section_row.el-${r.id}`), `#${STORE_BUNDLES_ID}`];
+  const offersHeight = offers.length ? `[...document.querySelectorAll(${JSON.stringify(offers.join(","))})].reduce((h, r) => h + Math.round(r.getBoundingClientRect().height), 0)` : "0";
   if (!saved.previewUrl) set("pré-visualização", false, "sem URL de pré-visualização");
   else {
     const approved = await session.context.newPage();
@@ -426,7 +452,7 @@ export async function verifySavedPage(
         set(`texto ${label}`, cov >= 0.95, `texto aprovado presente na pré-visualização: ${(cov * 100).toFixed(1)}%`);
         const broken = pImgs.filter((i) => !i.ok);
         set(`imagens ${label}`, broken.length === 0, `${pImgs.length - broken.length}/${pImgs.length} carregadas` + (broken.length ? `; falham: ${broken.slice(0, 3).map((b) => b.src.slice(-50)).join(", ")}` : ""));
-        const pH = (await preview.evaluate("document.documentElement.scrollHeight")) as number;
+        const pH = (await preview.evaluate(`document.documentElement.scrollHeight - ${offersHeight}`)) as number;
         const aH = (await approved.evaluate("document.documentElement.scrollHeight").catch(() => 0)) as number;
         const sw = (await preview.evaluate("document.documentElement.scrollWidth")) as number;
         set(`largura ${label}`, sw <= width + 2, `largura do conteúdo ${sw}px para ${width}px`);
@@ -480,6 +506,11 @@ export interface SaveTarget {
   brandColour?: string;
   /** Reference structures from funnelish-library/components. */
   library?: Library;
+  /** Where the customer pays: decides the sales page variants that are sent. */
+  payments?: Payments;
+  /** Bundles for the Shopify variant (photos project-relative). */
+  storeOffers?: StoreOffers;
+  locale?: string;
 }
 
 /** Steps and pages of the funnel, matched to the six approved pages. */
@@ -528,13 +559,13 @@ export async function saveApprovedPages(
   const refs = await funnelPageRefs(api, target.funnelId);
   const folderId = target.productName ? await productImageFolder(api, target.productName) : 0;
   if (folderId) log(`Imagens na pasta "${target.productName}" da galeria do Funnelish.`);
-  const converter = conversionFingerprint(target.library, target.brandColour);
+  const converter = conversionFingerprint(target.library, target.brandColour, target.payments, target.storeOffers);
   const layoutPage = await session.context.newPage();
   try {
     for (const ref of refs) {
       if (only && !only.includes(ref.page)) continue;
       const key = `${ref.page}:${ref.pageId}`;
-      const skip = skipReason(ref, lastSaved[key]);
+      const skip = unusedVariant(ref, target.payments, refs) ?? skipReason(ref, lastSaved[key]);
       if (skip) {
         record.pages[key] = { ...(lastSaved[key] ?? { page: ref.page, stepId: ref.stepId, pageId: ref.pageId, name: ref.name, abPercent: ref.abPercent, source: "", sourceHash: "", baseRevision: ref.lastRevision, revision: null, savedAt: null, editorUrl: editorUrl(target.funnelId, ref.stepId, ref.pageId), previewUrl: null, report: null as any, verification: null }), skipped: skip };
         await writeSaveRecord(recordFile, record);
@@ -542,6 +573,9 @@ export async function saveApprovedPages(
         continue;
       }
       if (record.pages[key]?.skipped) delete record.pages[key].skipped;
+      const store = ref.page === "content" && /shopify/i.test(ref.name) ? target.storeOffers : undefined;
+      if (ref.page === "content" && ref.abPercent === 0 && (target.payments === "shopify" || target.payments === "stripe"))
+        log(`${ref.name}: ⚠ está a 0% do tráfego. Antes de publicar, passar esta variante para 100% no Funnelish.`);
       const source = target.approved.pages.find((p) => p.competitor === competitor && p.page === ref.page);
       if (!source) throw Error(`Página aprovada em falta: ${ref.page}`);
       const html = await readFile(localProjectFile(target.projectPath, source.output), "utf8");
@@ -557,8 +591,10 @@ export async function saveApprovedPages(
       const dir = path.join(logDir, `${ref.page}-${ref.pageId}`);
       await mkdir(dir, { recursive: true });
       log(`${ref.name}: a ler a versão aprovada.`);
-      const layout = await extractPageLayout(layoutPage, html, resolve);
+      const layout = await extractPageLayout(layoutPage, withoutDynamicDate(html), resolve);
       const asset = await uploadLayoutImages(api, layout.desktop, fileOf, record.assets, log, folderId);
+      const photos = Object.values(store?.images ?? {});
+      const photo = photos.length ? await uploadLayoutImages(api, { kind: "root", style: { desktop: {} }, children: photos.map((src) => ({ kind: "image", img: { src, alt: "", width: 0, height: 0 }, style: { desktop: {} }, children: [] })) }, (src) => localProjectFile(target.projectPath, src), record.assets, log, folderId) : () => null;
       await writeSaveRecord(recordFile, record);
       let sent: NativeConfig;
       let entry: SavedPage;
@@ -573,9 +609,10 @@ export async function saveApprovedPages(
       } else {
         const current = await getPage(api, target.funnelId, ref.stepId, ref.pageId);
         const base: NativeConfig = decodeConfig(current.config);
-        const { config, report } = convertPage(base, layout.desktop, { asset, library: target.library, productName: target.productName, brandColour: target.brandColour, page: ref.page });
+        const { config, report } = convertPage(base, layout.desktop, { asset: (src) => asset(src) ?? photo(src), storeOffers: store, locale: target.locale, library: target.library, productName: target.productName, brandColour: target.brandColour, page: ref.page, pageScript: dynamicDateScript(html) });
         sent = config;
         await writeFile(path.join(dir, "config-enviado.json"), JSON.stringify(config));
+        if (store && store.bundles.some((b) => !store.links?.[b.quantity])) log(`${ref.name}: ⚠ bundles sem link do carrinho Shopify: os botões de compra ficam desativados até os links serem preenchidos.`);
         for (const note of configQaNotes(config)) log(`${ref.name}: ⚠ ${note}`);
         await writeFile(path.join(dir, "layout.json"), JSON.stringify(layout));
         entry = {
@@ -585,6 +622,14 @@ export async function saveApprovedPages(
           report: { ...report, removed: report.removed.length }, verification: null,
         };
         record.pages[key] = entry;
+        // Our own components must arrive as components: rebuilt box by box, the comparison lost its
+        // icons and background and every other check still passed (Towella, 2026-12-25).
+        const lost = lostComponents(layout.desktop, report.library);
+        if (lost.length) {
+          entry.error = `a conversão desfez componentes da biblioteca (${lost.join(", ")}); página não gravada.`;
+          await writeSaveRecord(recordFile, record);
+          throw Error(`${ref.name}: ${entry.error}`);
+        }
         // Nothing reaches Funnelish without the approved copy: below 95% of the
         // approved text blocks in the config, this page is not saved.
         const coverage = await approvedTextCoverage(html, config);

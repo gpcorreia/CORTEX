@@ -11,7 +11,7 @@ import type { TokenUsage } from "./codexTask.js";
  * other than the target market's. Code builds numbered contact sheets locally and the
  * AI classifies them all in a single cheap call; results are cached by content.
  */
-export const TRIAGE_VERSION = "2";
+export const TRIAGE_VERSION = "3";
 /** Workflows whose classification is queued or running in this process. */
 export const triageActive = new Set<string>();
 const TILE = 384,
@@ -33,6 +33,7 @@ export interface TriageVerdict {
   n: number;
   product: boolean;
   foreignText: boolean;
+  hero?: boolean;
   reason: string;
 }
 export type TriageTask = (
@@ -158,7 +159,7 @@ export function parseVerdicts(result: any, count: number): TriageVerdict[] {
     const n = Number(item?.n);
     if (!Number.isInteger(n) || n < 1 || n > count || verdicts.has(n)) continue;
     if (typeof item.product !== "boolean" || typeof item.foreignText !== "boolean") continue;
-    verdicts.set(n, { n, product: item.product, foreignText: item.foreignText, reason: String(item.reason ?? "").slice(0, 200) });
+    verdicts.set(n, { n, product: item.product, foreignText: item.foreignText, ...(item.hero === true ? { hero: true } : {}), reason: String(item.reason ?? "").slice(0, 200) });
   }
   const missing = Array.from({ length: count }, (_, i) => i + 1).filter((n) => !verdicts.has(n));
   if (missing.length) throw Error(`A classificação não respondeu às imagens ${missing.join(", ")}.`);
@@ -233,7 +234,7 @@ export async function classifyDownloadedMedia(options: {
  * are edited (and paid) once. Never overwrites a file already in generator.
  */
 export async function moveToGenerator(project: string, candidates: TriageCandidate[], verdicts: TriageVerdict[]) {
-  const moved: { path: string; from: string; product: boolean; foreignText: boolean; reason: string }[] = [];
+  const moved: { path: string; from: string; product: boolean; foreignText: boolean; hero?: boolean; reason: string }[] = [];
   for (const verdict of verdicts) {
     if (!verdict.product && !verdict.foreignText) continue;
     const candidate = candidates[verdict.n - 1];
@@ -252,7 +253,7 @@ export async function moveToGenerator(project: string, candidates: TriageCandida
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw error;
       }
-      moved.push({ path: target, from, product: verdict.product, foreignText: verdict.foreignText, reason: verdict.reason });
+      moved.push({ path: target, from, product: verdict.product, foreignText: verdict.foreignText, ...(verdict.hero === true ? { hero: true } : {}), reason: verdict.reason });
       break;
     }
   }

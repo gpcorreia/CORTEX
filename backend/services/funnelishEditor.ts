@@ -18,6 +18,16 @@ export async function openPageEditor(page: Page, ref: EditorRef) {
   const rows = page.locator('.variant-row');
   await rows.first().waitFor();
   const variant = rows.filter({ has: page.locator(`img[src*="preview%3D${ref.pageId}%26"], img[src*="preview=${ref.pageId}&"]`) });
+  // The list opens on "Active": a variant at 0% (the Shopify one) is only under "All" (Towella, 2026-12-25).
+  // Without this the step's own "Edit page", which belongs to another variant, was pressed.
+  if (await variant.count() === 0) {
+    const all = page.getByText(/^\s*All\s*·\s*\d+\s*$/).first();
+    const total = Number((await all.textContent({ timeout: 5_000 }).catch(() => ""))?.match(/\d+/)?.[0] ?? 0);
+    if (total > await rows.count()) {
+      await all.click();
+      await variant.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+    }
+  }
   let button = page.getByRole('button', { name: 'Edit page', exact: true });
   if (await variant.count() === 1) {
     await variant.locator('.variant-row__title').click();

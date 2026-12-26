@@ -11,11 +11,12 @@ test('verification screenshots retain the actual middle and bottom beyond 16384 
  const dir=await mkdtemp(path.join(os.tmpdir(),'tall-page-'));
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
-  const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});
-  await page.setContent('<style>html{scroll-behavior:smooth}body{margin:0}section{height:10000px}</style><section style="background:red"></section><section style="background:green"></section><section style="background:blue"></section>');
+  const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,javaScriptEnabled:false});
+  const image=await sharp({create:{width:300,height:300,channels:3,background:'blue'}}).png().toBuffer();
+  await page.setContent('<style>html{scroll-behavior:smooth}body{margin:0}section{height:10000px}</style><section style="background:red"></section><section style="background:green"></section><section style="background:blue"></section><img decoding="async" style="position:absolute;left:0;top:2300px;width:300px;height:300px" src="data:image/png;base64,'+image.toString('base64')+'">');
   const file=path.join(dir,'page.png');await captureVerificationPage(page,file);
   const meta=await sharp(file).metadata();assert.equal(meta.height,30000);assert.equal(meta.width,390);
-  for(const [top,colour] of [[500,[255,0,0]],[18000,[0,128,0]],[29000,[0,0,255]]] as const){
+  for(const [top,colour] of [[500,[255,0,0]],[2400,[0,0,255]],[18000,[0,128,0]],[29000,[0,0,255]]] as const){
    const pixel=await sharp(file).extract({left:10,top,width:1,height:1}).removeAlpha().raw().toBuffer();
    assert.deepEqual([...pixel],colour);
   }

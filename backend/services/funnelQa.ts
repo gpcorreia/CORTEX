@@ -105,6 +105,8 @@ export function configQaNotes(config: unknown, now = new Date()): string[] {
           notes.push(`contador com data fixa já terminada (${d}): a barra esconde-se e a página fica sem urgência. Usar o contador diário.`);
         for (const m of v.matchAll(/<img[^>]+src=["'](https?:\/\/[^"']+)/gi)) if (!OWN_IMAGES.test(m[1])) external.add(m[1]);
         for (const m of v.matchAll(/["'`](https?:\/\/[^"'`\s]+\.(?:jpe?g|png|webp|gif|svg)(?:\?[^"'`\s]*)?)["'`]/gi)) if (!OWN_IMAGES.test(m[1])) external.add(m[1]);
+      } else if (key === "url" && /YOUR_STORE|VARIANT_ID/.test(v)) {
+        notes.push("bundles Shopify com links de carrinho por preencher (YOUR_STORE / VARIANT_ID): pôr os links da loja e confirmar nomes, preços e fotografias antes de dar tráfego.");
       } else if (key === "image" && /^https?:\/\//.test(v) && !OWN_IMAGES.test(v)) external.add(v);
       return;
     }
@@ -140,7 +142,10 @@ export async function approvedTextCoverage(approvedHtml: string, config: unknown
   };
   walk(config);
   const haystack = norm(strings.join(" "));
-  const blocks = [...new Set([...root.querySelectorAll("[data-funnel-block]")].map((e) => (e.textContent || "").replace(/\s+/g, " ").trim()))]
+  // Our comment cards drop the city after the name and the quotes around the text (user, 2026-12-25).
+  const asCard = (e: Element, t: string) => !e.closest('[data-library-adapted="reviews"]') ? t
+    : (t.length <= 40 ? t.split(/\s+[·•|]\s*/)[0] : t).replace(/^[«„“"]\s*|\s*[»”“"]$/gu, "");
+  const blocks = [...new Set([...root.querySelectorAll("[data-funnel-block]")].map((e) => asCard(e, (e.textContent || "").replace(/\s+/g, " ").trim())))]
     .filter((t) => t.length > 3);
   const missing = blocks.filter((t) => !haystack.includes(norm(t)));
   return { total: blocks.length, missing, ratio: blocks.length ? 1 - missing.length / blocks.length : 1 };

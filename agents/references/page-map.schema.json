@@ -51,6 +51,8 @@
         "texts",
         "image",
         "caption",
+        "rating",
+        "reviewCount",
         "reviews",
         "faq"
        ],

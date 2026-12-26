@@ -8,6 +8,7 @@ interface Product {
 }
 
 interface Inputs {
+  storeId?: string;
   competitors: CompetitorInput[];
   advertorialUrl?: string;
   salesPageUrl?: string;
@@ -19,13 +20,17 @@ interface Inputs {
   currency: string;
   bundles?: Bundle[];
   upsell?: { price: number; compareAtPrice: number };
-  product?: { shopifyProductId?: string; unitCostEur?: number; defaultShippingEur?: number; status?: string };
+  payments?: string;
+  bundleUnit?: { name?: string; pieces?: number };
+  product?: { shopifyProductId?: string; unitCostEur?: number; defaultShippingEur?: number; bundleCostsEur?: Record<string, number>; status?: string };
 }
 interface Bundle {
   quantity: number | string;
   price: number | string;
   compareAtPrice: number | string;
   tag?: string;
+  /** Product + shipping, saved apart in product.bundleCostsEur. */
+  cost?: number | string;
 }
 interface CompetitorInput {
   advertorialUrl: string | null;
@@ -111,7 +116,7 @@ function renderBundles(values: Bundle[]) {
   values.forEach((value, i) => {
     const row = document.createElement("div");
     row.dataset.bundle = "";
-    row.className = "grid grid-cols-[4.5rem_1fr_1fr_1.3fr_auto] gap-2 items-end";
+    row.className = "grid grid-cols-[4.5rem_1fr_1fr] sm:grid-cols-[4.5rem_1fr_1fr_1.3fr_1fr_auto] gap-2 items-end";
     const cell = (key: keyof Bundle, label: string, placeholder: string, mode = "decimal") => {
       const wrap = document.createElement("div");
       const input = document.createElement("input");
@@ -120,7 +125,7 @@ function renderBundles(values: Bundle[]) {
       input.className = "field w-full";
       input.inputMode = mode;
       input.placeholder = placeholder;
-      input.value = key === "price" || key === "compareAtPrice" ? moneyText(value[key]) : String(value[key] ?? "");
+      input.value = key === "price" || key === "compareAtPrice" || key === "cost" ? moneyText(value[key]) : String(value[key] ?? "");
       const title = document.createElement("label");
       title.htmlFor = input.id;
       title.className = "label text-xs";
@@ -144,6 +149,7 @@ function renderBundles(values: Bundle[]) {
       cell("price", "Preço de venda", "49,95"),
       cell("compareAtPrice", "Preço riscado", "180"),
       cell("tag", "Tag (opcional)", "2+1 GRATIS", "text"),
+      cell("cost", "Custo total (€)", "7,34"),
       remove,
     );
     rows.append(row);
@@ -153,7 +159,7 @@ function renderBundles(values: Bundle[]) {
 function bundleValues(): Bundle[] {
   return [...el("bundle-rows").querySelectorAll<HTMLElement>("[data-bundle]")].map((row) => {
     const get = (key: string) => row.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value.trim();
-    return { quantity: get("quantity"), price: get("price"), compareAtPrice: get("compareAtPrice"), tag: get("tag") };
+    return { quantity: get("quantity"), price: get("price"), compareAtPrice: get("compareAtPrice"), tag: get("tag"), cost: get("cost") };
   });
 }
 el("add-bundle").onclick = () => {
@@ -170,6 +176,11 @@ el("add-competitor").onclick = () => {
   renderCompetitors(values);
   markDirty();
 };
+// The bundle cards (and what one unit is called on them) exist only on the Shopify page.
+function showBundleUnit() {
+  el("bundle-unit").hidden = el<HTMLSelectElement>("payments").value === "stripe";
+}
+el("payments").addEventListener("change", showBundleUnit);
 async function loadWorkflow(id: string) {
   const view = await api("/api/workflows/" + id);
   if (selected?.id !== id || !dialog.isConnected) return;
@@ -233,12 +244,18 @@ async function openProduct(p: Product) {
   form.reset();
   renderCompetitors([{ advertorialUrl: "", salesPageUrl: "" }]);
   renderBundles([1, 2, 3].map((quantity) => ({ quantity, price: "", compareAtPrice: "", tag: "" })));
+  el<HTMLSelectElement>("payments").value = "stripe";
+  el<HTMLInputElement>("bundle-unit-name").value = "";
+  el<HTMLInputElement>("bundle-unit-pieces").value = "";
+  showBundleUnit();
   el<HTMLInputElement>("upsell-price").value = "";
   el<HTMLInputElement>("upsell-compare").value = "";
+  el<HTMLInputElement>("upsell-cost").value = "";
   el<HTMLInputElement>("product-shopify-id").value = "";
   el<HTMLInputElement>("product-unit-cost").value = "";
   el<HTMLInputElement>("product-shipping").value = "";
   el<HTMLSelectElement>("product-status").value = "active";
+  el<HTMLSelectElement>("cortex-store").value = "";
   inputsDirty = false;
   if (pollTimer) clearTimeout(pollTimer);
   el("workflow").hidden = true;
@@ -250,11 +267,14 @@ async function openProduct(p: Product) {
   dialog.hidden = false;
   try {
     const status = await api("/api/status");
-    if (status.inputSchema !== 8)
+    if (status.inputSchema !== 10)
       throw new Error(
         "O servidor está desatualizado. Não foram guardados inputs.",
       );
-    const record = await api(`/api/inputs/${p.id}`);
+    const [record, stores] = await Promise.all([api(`/api/inputs/${p.id}`), api("/api/stores").catch(() => ({ stores: [] }))]);
+    const storeSelect = el<HTMLSelectElement>("cortex-store");
+    storeSelect.innerHTML = '<option value="">Automática pela moeda (produto novo)</option>';
+    for (const store of stores.stores ?? []) if (store.status === "active") storeSelect.add(new Option(`${store.name} · ${store.currency}`, store.id));
     if (selected?.id !== p.id || !dialog.isConnected) return;
     if (record) {
       const v = record.inputs as Inputs;
@@ -271,7 +291,15 @@ async function openProduct(p: Product) {
       el<HTMLInputElement>("same-product").checked = v.sameProduct === true;
       el<HTMLSelectElement>("locale").value = v.locale;
       el<HTMLSelectElement>("currency").value = v.currency ?? "";
-      if (v.bundles?.length) renderBundles(v.bundles);
+      storeSelect.value = v.storeId ?? "";
+      // Saved before this choice existed: both variants were sent.
+      el<HTMLSelectElement>("payments").value = v.payments ?? "both";
+      el<HTMLInputElement>("bundle-unit-name").value = v.bundleUnit?.name ?? "";
+      el<HTMLInputElement>("bundle-unit-pieces").value = String(v.bundleUnit?.pieces ?? "");
+      showBundleUnit();
+      const costs = v.product?.bundleCostsEur ?? {};
+      if (v.bundles?.length) renderBundles(v.bundles.map((b) => ({ ...b, cost: costs[String(b.quantity)] })));
+      el<HTMLInputElement>("upsell-cost").value = v.bundles?.some((b) => Number(b.quantity) === 1) ? "" : moneyText(costs["1"]);
       el<HTMLInputElement>("upsell-price").value = moneyText(v.upsell?.price);
       el<HTMLInputElement>("upsell-compare").value = moneyText(v.upsell?.compareAtPrice);
       el<HTMLInputElement>("product-shopify-id").value = v.product?.shopifyProductId ?? "";
@@ -348,10 +376,17 @@ form.addEventListener("submit", async (e) => {
   button.disabled = true;
   message("form-status", "A validar aprovação e guardar…");
   try {
-    const bundles = bundleValues().filter((b) => b.quantity || b.price || b.compareAtPrice);
+    const filled = bundleValues().filter((b) => b.quantity || b.price || b.compareAtPrice || b.cost);
+    const bundles = filled.map(({ cost: _cost, ...b }) => b);
     if (!bundles.length) throw new Error("Indica pelo menos uma bundle (quantidade, preço de venda e preço riscado).");
     const upsellPrice = el<HTMLInputElement>("upsell-price").value.trim(),
       upsellCompare = el<HTMLInputElement>("upsell-compare").value.trim();
+    // One unit has one cost: the bundle of 1, when it exists, also covers the upsell.
+    const upsellCost = el<HTMLInputElement>("upsell-cost").value.trim();
+    const bundleCostsEur = {
+      ...(upsellCost ? { "1": upsellCost } : {}),
+      ...Object.fromEntries(filled.filter((b) => b.cost || Number(b.quantity) === 1).map((b) => [String(Number(b.quantity)), b.cost])),
+    };
     await api(`/api/inputs/${selected.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -363,12 +398,16 @@ form.addEventListener("submit", async (e) => {
         productImage,
         locale: el<HTMLSelectElement>("locale").value,
         currency: el<HTMLSelectElement>("currency").value,
+        storeId: el<HTMLSelectElement>("cortex-store").value,
         bundles,
+        payments: el<HTMLSelectElement>("payments").value,
+        bundleUnit: { name: el<HTMLInputElement>("bundle-unit-name").value.trim(), pieces: el<HTMLInputElement>("bundle-unit-pieces").value.trim() },
         upsell: upsellPrice || upsellCompare ? { price: upsellPrice, compareAtPrice: upsellCompare } : null,
         product: {
           shopifyProductId: el<HTMLInputElement>("product-shopify-id").value.trim(),
           unitCostEur: el<HTMLInputElement>("product-unit-cost").value.trim(),
           defaultShippingEur: el<HTMLInputElement>("product-shipping").value.trim(),
+          bundleCostsEur,
           status: el<HTMLSelectElement>("product-status").value,
         },
       }),

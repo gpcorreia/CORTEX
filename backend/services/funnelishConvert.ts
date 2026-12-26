@@ -4,7 +4,7 @@
 // this same config when it saves, so html and config come from one composition.
 import { readFileSync } from "node:fs";
 import type { LayoutNode, LayoutStyle, Box4 } from "./funnelishLayout.js";
-import { buildComparison, buildReviews, detectComparison, detectReviews, reviewsGridId, type Library } from "./funnelishLibrary.js";
+import { buildComparison, buildReviews, buildStoreBundles, detectComparison, detectReviews, reviewsGridId, type Library, type StoreOffers } from "./funnelishLibrary.js";
 import { reviewsCarouselCss } from "./libraryAdaptation.js";
 
 type Json = any;
@@ -29,6 +29,13 @@ export interface ConvertOptions {
   brandColour?: string;
   /** Funnel page (advertorial, content, checkout…): theme rules apply per page. */
   page?: string;
+  /** Shopify variant of the sales page: the bundles that go under the comments. */
+  storeOffers?: StoreOffers;
+  /** Market of the page, for what the template brings from its own (Dutch) market. */
+  locale?: string;
+  /** Our own page script (today's date, dynamicDate.ts): kept in a custom-code block,
+   *  where Funnelish runs it. Competitor scripts never get here. */
+  pageScript?: string;
 }
 export interface ConvertReport {
   kept: number;
@@ -411,6 +418,9 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     if (n.type === "custom" && l.html !== undefined && typeof st.desktop.html === "string") {
       // Custom code is kept: only its text is the approved copy (e.g. a stock bar label).
       // Digits are left out: counters and progress bars animate at runtime.
+      // The template's own widget with the approved (translated) words: same markup, same order.
+      const words = replaceTexts(st.desktop.html, l.html);
+      if (words !== null && words !== st.desktop.html) (st.desktop.html = words), (changed = true);
       const before = textOf(st.desktop.html).replace(/\d+/g, "#"), after = textOf(l.html).replace(/\d+/g, "#");
       if (before && after && before !== after) report.warnings.push(`custom ${n.id}: texto difere do aprovado (mantido o código nativo)`);
     }
@@ -510,6 +520,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     const t = templateNode(l);
     // Samples the composition hid inside approved content are not part of the page.
     if (!t && l.sample) return [];
+    // Template samples hidden on the sales page (stock bar, "BESTEL SNEL", the Veloma comments) only
+    // left hidden Dutch code behind (user, 2026-12-25).
+    if (t && l.sample && opts.page === "content") return [];
+    // iDEAL, Bancontact and bpost are Dutch and Belgian: no other market gets the template's strip.
+    if (t && opts.locale && !/^(nl|fr-BE)/i.test(opts.locale) && MARKET_LOGOS.test(String(styleOf(t).desktop?.image ?? ""))) return [];
     if (t) {
       if (t.type === "container") return [containerFromTemplate(t, l)];
       patchTemplate(t, l);
@@ -639,7 +654,20 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
         }
         return "";
       };
-      const desktopCss = geometry(d, l.widths), mobileCss = geometry(l.style.mobile, l.mobileWidths);
+      // One row of columns, or a stack: the native widths already say it, no code needed.
+      const native = (s: LayoutStyle | undefined, widths?: number[]) => {
+        if (!s) return true;
+        if (s.display?.includes("grid")) return s.gridColumns === 1 || s.gridColumns === slots.length;
+        if (/^(auto|scroll)$/.test(s.overflowX ?? "")) return false;
+        // flex-wrap that never wraps: the columns fit in one row.
+        return !!s.direction?.startsWith("column") || (widths?.length === slots.length && widths.reduce((a, b) => a + b, 0) <= 101);
+      };
+      const plain = native(d, l.widths) && native(l.style.mobile, l.mobileWidths);
+      if (plain && rowOnPhone && l.mobileWidths?.length === slots.length) {
+        st.mobile = { ...(st.mobile ?? {}), orientation: "row", children: order.map((from, i) => ({ width: Math.round(l.mobileWidths![from]), type: "%", index: i })) };
+        st.responsive = { ...(st.responsive ?? {}), children: true };
+      }
+      const desktopCss = plain ? "" : geometry(d, l.widths), mobileCss = plain ? "" : geometry(l.style.mobile, l.mobileWidths);
       if (desktopCss || mobileCss) {
         const css = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, n.id);
         styleOf(css).desktop.html = `<style>@media(min-width:768px){${desktopCss}}@media(max-width:767px){${mobileCss}}</style>`;
@@ -671,6 +699,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     walk(layout);
     return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   })();
+  const reviewNodes = new Set<number>(), tableNodes = new Set<number>();
   const fromLibrary = (l: LayoutNode, parent: number): { nodes: Json[]; background?: string } | null => {
     const lib = opts.library;
     if (!lib || l.kind !== "section" || !l.scope) return null;
@@ -680,6 +709,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
       report.library.push(`reviews: ${reviews.cards.length} cartões`);
       const node = buildReviews(lib.reviews!, reviews, image, newId, parent);
       walkConfig(node, () => report.created++);
+      reviewNodes.add(node.id);
       if (reviews.cards.length <= 3) return { nodes: [node] };
       // More than three cards slide in one row, as on the approved page.
       const carousel = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, parent);
@@ -690,6 +720,7 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     if (table) {
       report.library.push(`comparison-table: ${table.features.length} linhas`);
       const n = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, parent);
+      tableNodes.add(n.id);
       styleOf(n).desktop.html = buildComparison(lib.comparison!, table, { productName: opts.productName ?? "", brandColour, image });
       return { nodes: [n], background: brandColour };
     }
@@ -806,6 +837,30 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   };
   for (const top of layout.children) place(top);
   flush();
+  joinReviews(sections, reviewNodes, tableNodes);
+  const bundles = opts.storeOffers?.bundles.length && opts.library?.bundles ? opts.storeOffers : undefined;
+  if (bundles) {
+    const holder = fresh("container", { kind: "container", style: { desktop: {} }, children: [] }, 0);
+    const code = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, holder.id);
+    styleOf(code).desktop.html = buildStoreBundles(opts.library!.bundles!, bundles, { brandColour, image: (src) => imageUrl(src, "fotografia da bundle"), pageText: layoutText(layout) });
+    // The page finds the target of a click by its id, and only a CSS ID gives an element one.
+    state(holder).data = { ...(state(holder).data ?? {}), cssId: STORE_BUNDLES_ID };
+    styleOf(holder).desktop.orientation = "column";
+    styleOf(holder).desktop.children = slotsFor([0]);
+    styleOf(holder).desktop.margin = { top: 30, right: 0, bottom: 30, left: 0 };
+    holder.children = [{ ...slotsFor([0])[0], children: [code] }];
+    placeStoreBundles(sections, holder, reviewNodes, () => section({ kind: "section", scope: "store", style: { desktop: {} }, children: [{ kind: "row", scope: "store", style: { desktop: {} }, widths: [100], children: [{ kind: "column", scope: "store", style: { desktop: {} }, children: [] }] }] }));
+    report.library.push(`shopify-bundles: ${bundles.bundles.length} bundles`);
+  }
+  if (opts.pageScript) {
+    const holder = [...sections].reverse().find((s) => s.children?.[0]?.children?.length);
+    const column = holder?.children[0].children[holder.children[0].children.length - 1];
+    if (column) {
+      const code = fresh("custom", { kind: "custom", style: { desktop: {} }, children: [] }, holder.children[0].id);
+      styleOf(code).desktop.html = opts.pageScript;
+      (column.children ??= []).push(code);
+    } else report.warnings.push("script da data do dia sem lugar na página");
+  }
 
   // Source substitutions can leave a chain of empty containers, or even a
   // complete row/section with nothing in it. Keep native template nodes,
@@ -820,6 +875,11 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
     return false;
   });
   const config: NativeConfig = { ...work, editor: { ...work.editor, content: { ...work.editor.content, children: pruneEmpty(sections) } } };
+  if (bundles) {
+    ctasTo(config.editor.content, "#" + STORE_BUNDLES_ID);
+    loadBeforeScroll(config.editor.content);
+  } else keepStoreOffers(target.editor.content, config.editor.content);
+  loadedFonts(config.editor.content, created, reviewNodes);
   tintStickyBars(config.editor.content, brandColour);
   themeNatives(config.editor.content, brandColour, opts.page);
   advertorialTitleGutters(config.editor.content, opts.page);
@@ -828,6 +888,131 @@ export function convertPage(target: NativeConfig, layout: LayoutNode, opts: Conv
   walkConfig(config.editor.content, (n) => n.id !== undefined && present.add(String(n.id)));
   for (const id of original.keys()) if (!present.has(id)) report.removed.push(+id);
   return { config: clone(config), report };
+}
+
+const clicksOf = (n: Json): Json[] => n.parent_states?.default?.states?.default?.interaction?.onClick ?? [];
+/** Rows of a page whose buttons open the store's cart (the Shopify variant's bundles). */
+export function storeOfferRows(content: Json): Json[] {
+  return (content.children ?? []).flatMap((s: Json) => s?.children ?? []).filter((row: Json) => {
+    let found = false;
+    walkConfig(row, (n) => { if (clicksOf(n).some((c) => c.action === "goto-url" && /\/cart\//i.test(c.url ?? ""))) found = true; });
+    return found;
+  });
+}
+
+/** The Shopify variant of the sales page sells on the page itself: its CTAs scroll to a row of
+ *  bundles whose buttons open the store's cart. The approved page follows the Stripe variant and
+ *  has no such row, so the conversion dropped it and left the CTAs pointing at nothing (or at the
+ *  Stripe checkout). The row goes back as it is, above the contact block, and every "next step"
+ *  goes to it. Pages without cart buttons are not touched. */
+export function keepStoreOffers(template: Json, content: Json) {
+  const rows = storeOfferRows(template);
+  if (!rows.length) return;
+  const home = template.children.find((s: Json) => s?.children?.includes(rows[0]));
+  const sections: Json[] = content.children;
+  const present = new Set<string>();
+  walkConfig(content, (n) => { if (n.id !== undefined) present.add(String(n.id)); });
+  const missing = clone(rows.filter((r: Json) => !present.has(String(r.id))));
+  if (missing.length) {
+    const kept = sections.find((s) => s.id === home.id);
+    if (kept) kept.children = [...missing, ...(kept.children ?? [])];
+    else {
+      const after = new Set(template.children.slice(template.children.indexOf(home) + 1).map((s: Json) => s.id));
+      const at = sections.findIndex((s) => after.has(s.id));
+      sections.splice(at < 0 ? sections.length : at, 0, { ...clone(home), children: missing });
+    }
+  }
+  ctasTo(content, "#" + rows[0].id);
+}
+
+/** Every buy button, and every link to the bundles row it had before, scrolls to `element`. */
+function ctasTo(content: Json, element: string) {
+  walkConfig(content, (n) => {
+    for (const c of clicksOf(n)) if (c.action === "next-step" || c.action === "goto-element" && /^#(\d+|bundles)$/.test(c.element ?? "")) Object.assign(c, { action: "goto-element", element, url: "", target: "" });
+  });
+}
+
+/** A lazy image without a height takes no room until it loads. Loading while the page scrolls to the
+ *  bundles, it pushed them 1462px below the screen (Towella on the phone, 2026-12-26). */
+function loadBeforeScroll(content: Json) {
+  walkConfig(content, (n) => {
+    if (n.type !== "image") return;
+    const desktop = styleOf(n).desktop;
+    if (desktop && !desktop.size?.height) desktop.lazyload = { ...(desktop.lazyload ?? {}), booleanValue: false };
+  });
+}
+
+export const STORE_BUNDLES_ID = "bundles";
+const MARKET_LOGOS = /exec-3eb13012/;
+const lastColumn = (section: Json): Json | null => {
+  const row = section?.children?.at(-1);
+  return row?.type === "row" && row.children?.length === 1 ? row.children[0] : null;
+};
+const holds = (column: Json | null, ids: Set<number>) => !!column?.children?.some((n: Json) => ids.has(n.id));
+
+/** The comments go in the row above them, as the user placed them (Towella, 2026-12-25), when that
+ *  row is one column of the page's own text; a comparison table keeps its section to itself. */
+function joinReviews(sections: Json[], reviews: Set<number>, tables: Set<number>) {
+  const i = sections.findIndex((s) => holds(lastColumn(s), reviews));
+  const above = lastColumn(sections[i - 1]);
+  if (i < 1 || !above?.children?.length || holds(above, tables) || styleOf(sections[i - 1]).desktop?.sticky?.enabled || sections[i].children.length !== 1) return;
+  const parent = sections[i - 1].children.at(-1).id;
+  above.children.push(...lastColumn(sections[i])!.children.map((n: Json) => ({ ...n, parent })));
+  sections.splice(i, 1);
+}
+
+/** The bundles follow the comments. Without comments: a section of their own above the contacts. */
+function placeStoreBundles(sections: Json[], holder: Json, reviews: Set<number>, empty: () => Json) {
+  for (const s of sections) {
+    const column = lastColumn(s);
+    if (!holds(column, reviews)) continue;
+    holder.parent = s.children.at(-1).id;
+    column!.children.push(holder);
+    return;
+  }
+  const s = empty();
+  holder.parent = s.children[0].id;
+  s.children[0].children[0].children = [holder];
+  const footer = sections.findIndex((x) => JSON.stringify(x).includes("mailto:") || /@[\w-]+\.\w+/.test(textOf(JSON.stringify(x))));
+  sections.splice(footer < 0 ? sections.length : footer, 0, s);
+}
+
+/** Fonts the funnel pages load. Any other family fell back to Times (the FAQ and the comments
+ *  title on Towella, 2026-12-25); those texts take Poppins, the funnel's font. */
+const LOADED_FONTS = /^(poppins|montserrat|outfit|roboto|)$/i;
+function loadedFonts(content: Json, created: Set<number>, reviews: Set<number>) {
+  const visit = (n: Json, own: boolean) => {
+    own ||= created.has(n.id) || reviews.has(n.id);
+    const st = own ? n.parent_states?.default?.states?.default?.style : undefined;
+    for (const view of ["desktop", "tablet", "mobile"]) {
+      const font = st?.[view]?.font;
+      if (font?.fontFamily && !LOADED_FONTS.test(font.fontFamily)) font.fontFamily = "Poppins";
+    }
+    if (own && typeof n.content === "string")
+      n.content = n.content.replace(/font-family:\s*([^;"]+)/gi, (all: string, family: string) => LOADED_FONTS.test(family.split(",")[0].replace(/['"]|&quot;/g, "").trim()) ? all : "font-family: Poppins");
+    for (const c of n.children ?? []) if (c && typeof c === "object") visit(c, own);
+  };
+  visit(content, false);
+}
+
+/** Library components of the approved page that the conversion did not rebuild as such. */
+export function lostComponents(layout: LayoutNode, built: string[]) {
+  let tables = 0;
+  const walk = (n: LayoutNode) => { if (n.comparison && !n.sample) tables++; n.children.forEach(walk); };
+  walk(layout);
+  return tables > built.filter((b) => b.startsWith("comparison-table")).length ? ["comparison-table"] : [];
+}
+
+const layoutText = (n: LayoutNode): string => n.sample ? "" : [n.kind === "custom" ? textOf(n.html ?? "") : n.text ?? "", ...n.children.map(layoutText)].join(" ");
+
+/** `code` with the texts of `approved`, one by one, when both have the same pieces of text. */
+export function replaceTexts(code: string, approved: string): string | null {
+  const TOKENS = /(<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<!--[\s\S]*?-->|<[^>]+>)/gi;
+  const own = code.split(TOKENS), other = approved.split(TOKENS).filter((t, i) => i % 2 === 0 && t.trim());
+  const at = own.flatMap((t, i) => (i % 2 === 0 && t.trim() ? [i] : []));
+  if (!at.length || at.length !== other.length) return null;
+  at.forEach((i, k) => { if (own[i].trim() !== other[k].trim()) own[i] = own[i].replace(/\S[\s\S]*\S|\S/, () => other[k].trim()); });
+  return own.join("");
 }
 
 /** src="…" / url(…) pointing at an approved local asset inside HTML. */

@@ -25,6 +25,7 @@ import {
 } from "./funnelPreview.js";
 import { renderComposedPage, renderFixedPage } from "./templateComposition.js";
 import type { FinalPage } from "./templateComposition.js";
+import { withReviewCards } from "./reviewCards.js";
 import { buildTranslationContext, approvedGuaranteeTranslation } from "./translationContext.js";
 import { logWorkflowEvent } from "./workflowRun.js";
 import { compositionPrompt, validateCompositionPlan, type CompositionPlan } from "./compositionPlan.js";
@@ -32,6 +33,7 @@ import { ensurePageMaps, readPageMaps } from "./pageReader.js";
 import { verifyPages, assertPageVerification } from './pageVerification.js';
 import {localizePeople,localizeByline} from './pageMap.js';
 import { applyMappedOfferPrices } from './libraryAdaptation.js';
+import { applyDynamicDates, captureDate } from './dynamicDate.js';
 
 export interface TranslationState extends RunnerLease {
   productId: string;
@@ -687,6 +689,12 @@ async function makePreviews(
     let html = p.fixed?renderFixedPage(p.capture, media):renderComposedPage(p.capture, translations, ctx.inputs.locale, media);
     const map = maps?.pages[`${p.competitor}/${p.page}`];
     if (map && p.page === 'content') html = applyMappedOfferPrices(html, map, ctx.compositionProduct);
+    if (p.page === 'content') html = withReviewCards(html);
+    if (!p.fixed) {
+      const dated = applyDynamicDates(html, ctx.inputs.locale, captureDate(p.capture.visualArchive));
+      html = dated.html;
+      for (const d of dated.dates) state.notes.push(`${p.page}: «${d}» era a data do dia na captura; passa a mostrar a data de cada visita.`);
+    }
     try{
       const old=await readFile(path.join(ctx.project,output),'utf8');
       if(old!==html){

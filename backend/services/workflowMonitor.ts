@@ -218,6 +218,7 @@ export async function workflowView(id: string, paths = jobPaths, opts: { light?:
     currency: record.inputs.currency,
     bundles: record.inputs.bundles ?? null,
     upsell: record.inputs.upsell ?? null,
+    payments: record.inputs.payments ?? null,
     competitorCount: record.inputs.competitors?.length ?? 1,
     hasProductImage: Boolean(record.inputs.productImage),
     inputError,

@@ -68,6 +68,8 @@ export interface LayoutNode {
   title?: string;
   /** Button sub-headline as approved ("" when none is shown). */
   subtitle?: string;
+  /** Our comparison table, read by its own classes (it carries data-library-adapted). */
+  comparison?: { title: string; subtitle: string | null; otherName: string; productName: string; productImage: string | null; features: string[] };
   /** FAQ shown open. */
   open?: boolean;
   slides?: string[];
@@ -269,11 +271,12 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
   const scopeOf = (el) => { const s = el.closest("[data-composition-scope]"); return s && root.contains(s) ? s.getAttribute("data-composition-scope") : undefined; };
   const base = (kind, el, extra) => Object.assign({ kind, eid: eid(el), scope: scopeOf(el), sample: !!el.closest("[data-hidden-template-sample]") || undefined, style: { desktop: {} }, children: [] }, extra || {});
 
+  const richCode = (el) => !!el.querySelector("img,svg,picture,video,iframe,table,ul,ol,form,input,button,a[href],details") || [...el.querySelectorAll("*")].some((e) => !/^(STYLE|SCRIPT)$/.test(e.tagName) && decorated(e));
   const element = (w) => {
     const a = w.firstElementChild; if (!a) return null;
     const cls = a.classList;
-    if (cls.contains("container-wrapper")) {
-      const c = a.querySelector(":scope > .container");
+    if (cls.contains("container-wrapper") || cls.contains("container")) {
+      const c = cls.contains("container") ? a : a.querySelector(":scope > .container");
       const boxes = c ? [...c.children].filter((b) => b.classList.contains("container-box")) : [];
       const cw = c ? c.getBoundingClientRect().width : 0;
       const n = base("container", w, { widths: boxes.map((b) => cw ? Math.round(b.getBoundingClientRect().width / cw * 1000) / 10 : 0) });
@@ -286,7 +289,11 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       if (order.some((v, i) => v !== i)) n.visualOrder = order;
       return n;
     }
-    const para = a.querySelector(":scope > .paragraph"), head = a.querySelector(":scope > .headline");
+    // Funnelish nests a text as wrapper › .el-N › .paragraph (template, Organizer) or, in
+    // other editor versions, wrapper › .paragraph.el-N (Ear Cleaner, 2026-12-23: 32 texts
+    // were read as "unknown" and published as custom-code blocks). Both are the same element.
+    const para = cls.contains("paragraph") ? a : a.querySelector(":scope > .paragraph"),
+      head = cls.contains("headline") ? a : a.querySelector(":scope > .headline");
     if (para || head) {
       const outer = para || head, inner = outer.querySelector(".paragraph-inner,.headline-inner") || outer;
       const block = inner.firstElementChild || inner;
@@ -322,6 +329,9 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
       // advertorial in 429 KB of HTML) is page content: read natively like any other site.
       // Small widgets (stock bar, review card, badge row) have no headings and stay code.
       if (inner.querySelector("h1,h2,h3") && inner.querySelectorAll("p").length >= 5) return raw(inner);
+      // Only headings and paragraphs (a shipping note): native texts, not a block of code.
+      const plainText = inner.querySelector("h1,h2,h3,h4,p") && words(inner) && !richCode(inner);
+      if (plainText) { const texts = raw(inner); if (texts.length && texts.every((t) => /^(headline|paragraph)$/.test(t.kind))) return texts; }
       const n = base("custom", w, { html: pinStyles(inner) }); n.style.desktop = style(a); return n;
     }
     if (cls.contains("faq-wrapper")) {
@@ -450,7 +460,21 @@ export const EXTRACT_LAYOUT = String.raw`(rootSelector, desktopContainers) => {
   };
 
   // A library block (our reviews) is one section, so section 5 recognises it whole.
-  const libraryBlock = (el) => { const n = base("section", el); n.style.desktop = style(el); n.children = walk(el); return n; };
+  // The comparison table is read field by field: rebuilding it from its boxes lost the icons
+  // (SVG), the dark background and the columns (Towella, 2026-12-25).
+  const libraryBlock = (el) => {
+    const n = base("section", el); n.style.desktop = style(el); n.children = walk(el);
+    if (el.getAttribute("data-library-adapted") === "comparison-table") {
+      const field = (s) => { const e = el.querySelector(s); return e && !hiddenWithin(e) ? words(e) : ""; };
+      const photo = el.querySelector(".vc-product .vc-product-image");
+      n.comparison = {
+        title: field(".vc-title"), subtitle: field(".vc-subtitle") || null, otherName: field(".vc-other .vc-product-name"),
+        productName: field(".vc-product .vc-product-name"), productImage: photo ? srcOf(photo) : null,
+        features: [...el.querySelectorAll(".vc-product .vc-feature-text")].map(words).filter(Boolean),
+      };
+    }
+    return n;
+  };
   const walk = (parent) => {
     const out = [];
     for (const el of parent.children) {

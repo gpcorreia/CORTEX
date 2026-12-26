@@ -12,7 +12,7 @@ try {
   const u=new URL(route.request().url());
   if(route.request().method()==='POST') {writes.push({path:u.pathname,body:route.request().postDataJSON()});return route.fulfill({json:record});}
   if(u.pathname==='/api/inputs/'+id)return route.fulfill({json:record});
-  if(u.pathname==='/api/status')return route.fulfill({json:{inputSchema:8}});
+  if(u.pathname==='/api/status')return route.fulfill({json:{inputSchema:10}});
   if(u.pathname==='/api/workflows/'+id)return route.fulfill({json:view});
   if(u.pathname.includes('cortex-shell'))return route.fulfill({body:'',contentType:'text/javascript'});
   const file=u.pathname.startsWith('/workflows/')?'workflows.html':u.pathname.slice(1);

@@ -67,7 +67,11 @@ function instantiate(doc: Document, catalogue: Catalogue, name: string, view: st
     (e as HTMLElement).style.maxWidth = '100%';
   }
   for (const [key, value] of Object.entries(component.inheritedStyle?.[view] || {}))
-    if (["font-family", "color", "text-align"].includes(key)) (e as HTMLElement).style.setProperty(key, value);
+    // The comparison table aligns its own rows (left on desktop, centred on phones).
+    if (["font-family", "color", "text-align"].includes(key) && !(name === "comparison-table" && key === "text-align")) (e as HTMLElement).style.setProperty(key, value);
+  // Its own base alignment: a centred competitor container would otherwise centre
+  // the desktop rows that wrap; the template centres header and phone rows itself.
+  if (name === "comparison-table") (e as HTMLElement).style.setProperty("text-align", "left");
   if (component.viewportWide)
     e.setAttribute("style", (e.getAttribute("style") || "") + ";width:100vw;max-width:none;margin-left:calc(50% - 50vw);margin-right:calc(50% - 50vw)");
   return e;
@@ -380,6 +384,16 @@ export function adaptMappedReviews(root: Element, map: PageMap, snapshot: Visual
         const texts=review.texts.map(n=>mapped.copy(n)).filter((e):e is HTMLElement=>Boolean(e));
         if(texts.length!==review.texts.length) throw Error(`Texto de comentário em falta: ${section.name}`);
         bind(field(4+2*k),texts,i=>i===0&&texts.length>1?'strong':'span');
+        // Keep the source's verification/date line, even when it was not
+        // classified as the review body by the semantic reader.
+        const index=offset+k;
+        const start=Math.min(...[review.photo,review.name,...review.texts].filter(n=>n>0));
+        const next=section.reviews[index+1];
+        const end=next?Math.min(...[next.photo,next.name,...next.texts].filter(n=>n>0)):Infinity;
+        for(const n of section.items.filter(n=>n>=start&&n<end&&(map.kinds?.[n-1]==='text'||map.keys[n-1]?.startsWith('t:'))&&n!==review.name&&!review.texts.includes(n))){
+          const meta=mapped.copy(n,'span');
+          if(meta){meta.setAttribute('data-review-source-meta','');meta.setAttribute('style','display:block;font-size:12px;line-height:1.4;margin-top:8px');field(4+2*k).append(meta);}
+        }
         const photo=mapped.get(review.photo)?.element;
         if(photo){image(2*k).setAttribute('src',photo.getAttribute('src')||'');image(2*k).removeAttribute('srcset');}
         else hide(image(2*k).closest('.element-wrapper')||image(2*k));
@@ -417,9 +431,12 @@ export function adaptLibraryComponents(root: Element, catalogue: Catalogue, view
   return trace;
 }
 
-/** A column-oriented comparison needs shared rows, including when it has more
- * alternatives than the two-product library component can represent. */
-export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: VisualSnapshot, product: { productName: string; logo: string; colour: string }) {
+/** A mapped comparison goes into OUR comparison-table (user rule, repeated on
+ * Ear Cleaner / Aurelo 2026-12-23): the alternatives become one card named after
+ * all of them ("Andere merken / Andere oplossingen") with crosses, the product card
+ * gets the checks, whatever ✓ the competitor gave an alternative. The generic
+ * shared-row table is only the fallback when the component cannot hold the rows. */
+export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: VisualSnapshot, product: { productName: string; logo: string; colour: string }, catalogue: Catalogue = {}, view = 'desktop') {
   for (const section of map.sections) {
     const mapped = new MappedView(map, root, snapshot);
     const anchor = mapped.start(new Set(section.items));
@@ -427,8 +444,10 @@ export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: Visua
     const doc = root.ownerDocument;
     let replacement: Element | undefined;
     if (section.role === 'comparison') {
+      replacement = mappedRowComparison(doc, mapped, section, root, catalogue, view, map);
       const candidates = [anchor, ...anchor.querySelectorAll('*')];
       for (const candidate of candidates) {
+        if (replacement) break;
         const columns = [...candidate.children].filter(e => !e.matches('style,script'));
         if (columns.length < 3 || columns.length > 6) continue;
         const featureIndex = columns.findIndex(c => topMarked(c).filter(e => text(e).length > 8).length >= 3);
@@ -440,6 +459,8 @@ export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: Visua
           const kids = [...e.children].filter(c => !c.matches('style,script'));
           return kids.length === columns.length && e !== candidate && !e.contains(candidate) && !candidate.contains(e) && kids.every(c => topMarked(c).length <= 2 && !c.querySelector('img'));
         });
+        const library = libraryComparison(doc, mapped, section, root, catalogue, view, columns, others, features, header);
+        if (library) { replacement = library; break; }
         const component = doc.createElement('section');
         component.setAttribute('data-mapped-comparison', '');
         const style = doc.createElement('style');
@@ -494,6 +515,62 @@ export function adaptMappedCommerce(root: Element, map: PageMap, snapshot: Visua
       const consumed = new Set(section.items); mapped.cut(n => consumed.has(n)); marker.replaceWith(replacement);
     }
   }
+}
+
+/** A comparison can be built as repeated label/check/cross rows rather than
+ * independent columns. The semantic item order supplies the same Library fields. */
+function mappedRowComparison(doc: Document, mapped: MappedView, section: PageMap['sections'][number], root: Element, catalogue: Catalogue, view: string, map: PageMap) {
+  const rows: number[] = [];
+  for (let i=0;i<section.items.length;i++) {
+    const n=section.items[i];
+    if (map.kinds[n-1]!=='text'||n===section.title||n===section.subtitle) continue;
+    let pictures=0;
+    for(let j=i+1;j<section.items.length&&map.kinds[section.items[j]-1]==='image';j++)pictures++;
+    if(pictures>=2&&pictures<=5)rows.push(n);
+  }
+  if(rows.length<3||rows.length>8)return;
+  const component=instantiate(doc,catalogue,'comparison-table',view);
+  if(!component)return;
+  const field=(n:number)=>component.querySelector(`[data-component-field="f${n}"]`)!;
+  const order=new Map([...root.querySelectorAll('*')].map((e,i)=>[e,i]));
+  const headings=[...new Set([section.title,section.subtitle])].filter(n=>n&&mapped.get(n)).sort((a,b)=>(order.get(mapped.get(a)!.element)??0)-(order.get(mapped.get(b)!.element)??0));
+  for(let i=0;i<2;i++){const copy=mapped.copy(headings[i]);if(copy)bind(field(i+1),[copy]);else hide(field(i+1));}
+  const names=section.items.filter(n=>n<rows[0]&&map.kinds[n-1]==='text'&&!headings.includes(n)).map(n=>mapped.copy(n)).filter((e):e is HTMLElement=>Boolean(e));
+  if(names.length)bind(field(3),names);else hide(field(3));
+  for(let i=0;i<8;i++){const target=component.querySelector(`[data-component-field="f${4+i}"]`);if(!target)continue;const copy=rows[i]&&mapped.copy(rows[i]);if(copy)bind(target,[copy]);else target.replaceChildren();}
+  component.setAttribute('data-library-adapted','comparison-table');
+  return component;
+}
+
+function libraryComparison(doc: Document, mapped: MappedView, section: PageMap['sections'][number], root: Element, catalogue: Catalogue, view: string,
+  columns: Element[], others: Element[], features: Element[], header: Element | undefined) {
+  if (features.length < 3 || features.length > 8) return null;
+  // The product's column carries one extra picture (its logo above the icons).
+  const alternatives = others.filter(c => c.querySelectorAll('img').length === features.length);
+  if (alternatives.length !== others.length - 1) return null;
+  const component = instantiate(doc, catalogue, 'comparison-table', view);
+  if (!component) return null;
+  const field = (k: string) => component.querySelector(`[data-component-field="${k}"]`)!;
+  const order = new Map([...root.querySelectorAll('*')].map((e, i) => [e, i]));
+  const headings = [...new Set([section.subtitle, section.title])].filter(n => n && mapped.get(n))
+    .sort((a, b) => (order.get(mapped.get(a)!.element) ?? 0) - (order.get(mapped.get(b)!.element) ?? 0))
+    .map(n => mapped.copy(n, 'span')).filter(Boolean) as Element[];
+  if (headings[0]) bind(field('f1'), [headings[0]]); else hide(field('f1'));
+  if (headings[1]) bind(field('f2'), [headings[1]]); else hide(field('f2'));
+  const slots = header ? [...header.children].filter(e => !e.matches('style,script')) : [];
+  const names = alternatives.map(c => slots[columns.indexOf(c)]).filter(Boolean).map(slot => topMarked(slot)).filter(list => list.length);
+  const name = field('f3');
+  name.replaceChildren();
+  names.forEach((list, i) => { const part = doc.createElement('span'); bind(part, list); if (i) name.append(doc.createTextNode(' / ')); name.append(part); });
+  if (!names.length) hide(name);
+  for (let i = 0; i < 8; i++) {
+    const f = component.querySelector(`[data-component-field="f${4 + i}"]`);
+    if (!f) continue;
+    if (features[i]) bind(f, [features[i]]);
+    else f.replaceChildren(); // finishComparison removes empty rows on both sides
+  }
+  component.setAttribute('data-library-adapted', 'comparison-table');
+  return component;
 }
 
 /** Change only the two monetary amounts of a mapped single-unit final offer,

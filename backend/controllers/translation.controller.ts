@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { datesAsOf } from "../services/dynamicDate.js";
 import { readFile } from "node:fs/promises";
 import {
   approveTranslation,
@@ -10,7 +11,9 @@ import { workflowView } from "../services/workflowMonitor.js";
 import { localProjectFile } from "../services/funnelPreview.js";
 import { getMediaJob, jobPaths, type JobPaths } from "../services/mediaJobs.js";
 import { codexTask } from "../services/codexTask.js";
-import { startFunnelSetup } from "../services/funnelSetup.js";
+import { startFunnelSetup, storePreviewInput } from "../services/funnelSetup.js";
+import { withReviewCards } from "../services/reviewCards.js";
+import { withStoreBundles } from "../services/storePreview.js";
 
 const action =
   (task: (id: string) => Promise<unknown>, status = 200, paths:JobPaths=jobPaths): RequestHandler<any> =>
@@ -54,7 +57,17 @@ export function createTranslationController(paths=jobPaths,task=codexTask,onAppr
           localProjectFile(view.projectPath, page.output),
           "utf8",
         );
-        res.type("html").send(savedHtml);
+        // Only Shopify Payments: the bundles are on the page. Both: the Shopify version is ?store=shopify.
+        const store = page.page === "content" ? await storePreviewInput(req.params.id, paths) : null;
+        // Pages composed before the cards had this look show it too: it is how they are sent.
+        let html = page.page === "content" ? withReviewCards(savedHtml) : savedHtml;
+        if (store && (store.payments === "shopify" || req.query.store === "shopify")) {
+          const photos: Record<string, string> = {};
+          for (const file of Object.values(store.offers.images))
+            photos[file] = await readFile(localProjectFile(view.projectPath, file)).then((b) => `data:image/${file.endsWith(".png") ? "png" : "webp"};base64,${b.toString("base64")}`, () => "");
+          html = withStoreBundles(html, { ...store, image: (file) => photos[file] });
+        }
+        res.type("html").send(datesAsOf(html));
       } catch {
         res.status(404).json({ error: "Pré-visualização indisponível." });
       }

@@ -574,7 +574,7 @@ export async function renderPrompt(
     return [key, value];
   }));
   const instructions: Record<string, string> = {
-    triage: "Classify every numbered tile (#1 to TILES) in the attached contact sheets; return exactly one item per tile number. product=true when the physical product sold on these pages (PRODUCT; compare with the reference photo when one is attached) is visible in the tile at any size or angle: packshot, in use, worn, held, packaging, bundle or composed into an infographic. foreignText=true when the tile shows readable words that are not in LANGUAGE, including English, or a price in a currency other than CURRENCY, or a flag, plug, map or other national symbol of a country other than the market of LOCALE (it must be localized); ignore a brand name alone, numbers or units alone and text too small to read. People, scenes, icons, before/after photos and diagrams without the product and without such text are false/false. reason: at most 12 words. Do not create, edit or move files.",
+    triage: "Classify every numbered tile (#1 to TILES) in the attached contact sheets; return exactly one item per tile number. product=true when the physical product sold on these pages (PRODUCT; compare with the reference photo when one is attached) is visible in the tile at any size or angle: packshot, in use, worn, held, packaging, bundle or composed into an infographic. foreignText=true when the tile shows readable words that are not in LANGUAGE, including English, or a price in a currency other than CURRENCY, or a flag, plug, map or other national symbol of a country other than the market of LOCALE (it must be localized); ignore a brand name alone, numbers or units alone and text too small to read. People, scenes, icons, before/after photos and diagrams without the product and without such text are false/false. hero=true only for a complete photographic hero composition containing an identifiable person showing the actual product concern, the product, and before/after or circular inserts. Product-only photos, infographics, diagrams and testimonial photos are hero=false, even if a filename or URL contains hero or main-image. Classify from visible content only. reason: at most 12 words. Do not create, edit or move files.",
     names: "Suggest exactly three distinct, single-word brand names: one product adaptation and two creative related names. Do not create files or images.",
     branding: "Create the chosen transparent SVG logo at LOGO_TARGET as one clean, premium wordmark in a single coherent typeface. Obey SYMBOL_POLICY exactly for the standalone logo; never add a symbol when it forbids one, and always include the requested symbol when it requires one. Derive a coherent premium logo colour from the dominant accent colour of REFERENCE, preserving sufficient contrast. The standalone logo is displayed on white navigation bars and its colour is reused behind white button text: it must keep at least 4.5:1 contrast against #FFFFFF, so never use white, cream, pastel or other light colours for it (a light colour printed on dark packaging is not the brand colour). On the product itself, keep the packaging's original label colour whenever the logo colour would not be legible on that packaging. Write the exact brand name and place ™ tightly against the upper-right edge of the final letter: its left edge must be no more than 0.08em from the final visible glyph, optically attached to the wordmark rather than floating as a separate element, and proportionally small but legible. Include no other wording. Crop the SVG viewBox tightly around the complete wordmark and ™, plus the symbol only when requested, with small visually equal padding on every side; never leave a large transparent tail, and center the complete logo inside that final canvas. Then obey REFERENCE_POLICY and use the available image-editing capability to create one transparent product master at MASTER_TARGET from REFERENCE while preserving the exact referenced product. Never use another project image as a product substitute. Replace visible competitor branding with the approved brand name and never place ™ on product packaging, a product master, a bundle or an edited product occurrence. Use expert conversion-focused visual judgement to decide whether the standalone logo's symbol improves the product's recognition, hierarchy and premium appearance; include the symbol on the product only when it genuinely fits the packaging, otherwise use the brand name alone. If the authoritative reference product is genuinely unbranded, keep it unbranded and do not add the logo anywhere on the product. Never create HTML, browser, canvas, download or conversion helper files as a substitute for the requested product master. When a replacement is required, the product wordmark must match LOGO_TARGET's name, typeface, proportions and colour while omitting ™. Then create each requested photographic bundle at its exact BUNDLE_TARGETS target, using the finished MASTER_TARGET as the only product reference and the bundle photography rules in the shared prompt. Keep the scene consistent across quantities. These photographic bundle images are part of this same operation. Do not edit generator media, suggest names, validate results, wait for approval, or request fields other than the stated Data.",
     batch: "Edit the complete supplied EDITS selection in this single operation. Treat every EDITS path as an isolated source-to-output unit: the output for a path must derive only from that same path, and must never borrow a scene, layout, text block, product, offer or ingredient section from another edit in the batch. Read only from source and write every generated result exclusively to that edit's exact outputTarget. Never overwrite, rename, delete or otherwise modify path or source. Use LOGO and MASTER only as approved visual references, never as replacement compositions. Replace branding only when competitor branding is visibly present in that same source image; if its product is genuinely unbranded, preserve it unbranded and never add BRAND_NAME or LOGO to it. Follow PRODUCT_POLICY, translate visible source-language text to LOCALE using the Translation reference, and preserve each source's product facts, composition, dimensions, transparency and animation-frame consistency. Return keep only when an image genuinely needs no branding or text change; otherwise return that edit's outputTarget as the generated output. Do not approve, retry, create bundles, change workflow state, or communicate with the user.",
@@ -619,6 +619,17 @@ function heroPath(relative: string) {
   return /(?:^|[-_])(hero|main(?:[-_ ]|%20)?image)(?:[-_.]|$)/i.test(path.basename(relative));
 }
 
+/** A filename is not visual evidence: packshots are often named `hero`. */
+export function hasVerifiedHero(
+  selection: Pick<SelectedAsset, "path" | "status" | "generatedSource">[],
+  classified: { path: string; hero?: boolean }[] = [],
+) {
+  return selection.some((asset) =>
+    (asset.status === "completed" && !!asset.generatedSource && heroPath(asset.generatedSource)) ||
+    classified.some((item) => item.path === asset.path && item.hero === true),
+  );
+}
+
 async function ensureGeneratedHero(
   state: BrandState,
   media: Awaited<ReturnType<typeof getMediaJob>>,
@@ -628,11 +639,7 @@ async function ensureGeneratedHero(
   force = false,
 ) {
   if (!media?.projectPath) return false;
-  const current = await selectedImages(media.projectPath);
-  const suppliedHero = media.assets.some((asset) =>
-    asset.selected && /(?:^|[-_])(hero|main(?:[-_ ]|%20)?image)(?:[-_.]|$)/i.test(asset.sourceUrl),
-  );
-  if (!force && (current.some((asset) => heroPath(asset.path)) || suppliedHero)) {
+  if (!force && hasVerifiedHero(state.selection, media.triage?.moved)) {
     state.notes.push("Hero existente detetado; não foi criada uma segunda versão.");
     return false;
   }

@@ -231,12 +231,33 @@
           <option value="PLN">PLN — Zlóti polaco</option>
           <option value="BRL">BRL — Real brasileiro</option>
         </select>
+        <label class="label" for="cortex-store">Loja no Cortex</label>
+        <select id="cortex-store" class="field w-full"><option value="">Automática pela moeda (produto novo)</option></select>
+        <p class="text-xs text-slate-500 mt-2 mb-5">Escolhe a loja antes de criar o produto. Sem escolha, um produto novo usa a única loja ativa da moeda indicada; produtos existentes conservam a loja.</p>
+        <label class="label" for="payments">Pagamentos</label>
+        <select id="payments" required class="field w-full">
+          <option value="stripe">Stripe</option>
+          <option value="shopify">Shopify Payments</option>
+          <option value="both">Os dois</option>
+        </select>
+        <p class="text-xs text-slate-500 mt-2 mb-5">Decide que versão da sales page vai para o Funnelish. Stripe: os botões abrem o checkout do funil. Shopify Payments: os botões descem até às bundles, no fim da página, e cada bundle abre o carrinho do Shopify.</p>
+        <div id="bundle-unit" hidden class="grid grid-cols-2 gap-3 mb-5">
+          <div>
+            <label class="label" for="bundle-unit-name">Nome de uma unidade (opcional)</label>
+            <input id="bundle-unit-name" class="field w-full" maxlength="30" placeholder="Ex.: sett">
+          </div>
+          <div>
+            <label class="label" for="bundle-unit-pieces">Peças por unidade (opcional)</label>
+            <input id="bundle-unit-pieces" class="field w-full" inputmode="numeric" placeholder="Ex.: 8">
+          </div>
+        </div>
         <fieldset class="border border-slate-200 rounded-lg p-4 mb-5">
           <legend class="text-sm font-semibold px-1">Bundles do checkout</legend>
           <p class="text-xs text-slate-500 mb-3">
             Uma linha por bundle: quantidade, preço de venda e preço riscado. A tag aparece no
             produto do checkout; vazia, usa a promoção da quantidade (3 = 2+1 grátis, 5 = 3+2
-            grátis) ou a poupança. As fotografias das bundles são criadas no Brand &amp; Media.
+            grátis) ou a poupança. O custo total (opcional) é produto + shipping dessa bundle; vazio, é
+            calculado com o custo unitário e o shipping abaixo. As fotografias das bundles são criadas no Brand &amp; Media.
           </p>
           <div id="bundle-rows" class="space-y-2"></div>
           <button id="add-bundle" type="button" class="secondary text-sm mt-3">+ Adicionar bundle</button>
@@ -251,6 +272,10 @@
             <div>
               <label class="label" for="upsell-compare">Preço riscado</label>
               <input id="upsell-compare" class="field w-full" inputmode="decimal" placeholder="70">
+            </div>
+            <div class="col-span-2">
+              <label class="label" for="upsell-cost">Custo total (€) — só se não houver bundle de 1</label>
+              <input id="upsell-cost" class="field w-full" inputmode="decimal" placeholder="6,44">
             </div>
           </div>
         </fieldset>

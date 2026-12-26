@@ -13,16 +13,26 @@ import sharp from 'sharp';
 import {pageItems} from './pageReader.js';
 
 export const VERIFICATION_VERSION=1;
-const SCREENSHOT_VERSION=3;
+const SCREENSHOT_VERSION=4;
 
 /** Chromium can repeat the top of a very tall page at its texture limit.
  * Capture small scrolled tiles so the reviewer sees the actual bottom too. */
 export async function captureVerificationPage(page: Page, file: string) {
+ const paint = async () => {
+  await page.evaluate(async () => {
+  await Promise.all([...document.images].filter(i => {const r=i.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;}).map(i=>i.decode().catch(()=>undefined)));
+  });
+  // Verification disables page scripts: requestAnimationFrame callbacks can
+  // remain suspended there. Allow Chromium to paint from outside that realm.
+  await page.waitForTimeout(100);
+ };
+ await paint();
  const size=await page.evaluate(()=>({width:innerWidth,viewportHeight:innerHeight,height:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)}));
  if(size.height<=14000){await page.screenshot({path:file,fullPage:true,animations:'disabled'});return;}
  const layers: {input:Buffer;left:number;top:number}[]=[];
  for(let y=0;y<size.height;y+=size.viewportHeight){
   const top=await page.evaluate(y=>{window.scrollTo({top:y,left:0,behavior:'instant'});return window.scrollY;},y);
+  await paint();
   const shot=await page.screenshot({animations:'disabled',scale:'css'});
   const input=await sharp(shot).extract({left:0,top:y-top,width:size.width,height:Math.min(size.viewportHeight,size.height-y)}).png().toBuffer();
   layers.push({input,left:0,top:y});

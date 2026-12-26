@@ -28,7 +28,13 @@ export interface UpsellInput {
   price: number;
   compareAtPrice: number;
 }
+/** Where the customer pays (user, 2026-12-25): it decides which variants of the sales page
+ *  section 5 sends. Absent in older records: both, as until then. */
+export type Payments = "stripe" | "shopify" | "both";
+export const paymentsOf = (inputs?: Pick<Inputs, "payments"> | null): Payments => inputs?.payments ?? "both";
 export interface Inputs {
+  /** Optional explicit Cortex store; otherwise new products resolve uniquely by currency. */
+  storeId?: string;
   competitors: CompetitorInput[];
   createBrand: boolean;
   symbol?: boolean;
@@ -38,6 +44,9 @@ export interface Inputs {
   currency: string;
   bundles?: BundleInput[];
   upsell?: UpsellInput;
+  payments?: Payments;
+  /** How one unit is called on the Shopify bundle cards ("sett") and how many pieces it has. */
+  bundleUnit?: { name?: string; pieces?: number };
   /** The product row in Cortex (ec_products), created when the parameters are saved. All optional. */
   product?: ProductRecordInput;
 }
@@ -46,7 +55,31 @@ export interface ProductRecordInput {
   shopifyProductId?: string;
   unitCostEur?: number;
   defaultShippingEur?: number;
+  /** Product and shipping together, one total per units sold ({"2": 7.34}). Wins over the two
+   *  fields above (see bundleCosts). Kept here, not in the bundles, so a new
+   *  cost never redoes the brand or the funnel products. */
+  bundleCostsEur?: Record<string, number>;
   status: ProductStatus;
+}
+/** One entry of ec_products.bundle_costs_eur: what a bundle costs us, product and shipping. */
+export interface BundleCost {
+  quantity: number;
+  cost_eur: number;
+}
+/** The cost of every bundle (and of the single upsell unit, when no bundle has one unit):
+ *  the total typed for it or, without totals, units × unit cost + shipping (user, 2026-12-24:
+ *  the server does the sum and the database keeps only the totals). Null: no costs filled in. */
+export function bundleCosts(inputs: Pick<Inputs, "bundles" | "upsell" | "product">): BundleCost[] | null {
+  const { bundles = [], upsell, product } = inputs;
+  const quantities = bundles.map((b) => b.quantity);
+  const typed = product?.bundleCostsEur ?? {};
+  const unit = quantities.some((q) => typed[q] !== undefined) ? undefined : product?.unitCostEur;
+  if (quantities.length && !quantities.includes(1) && (upsell || typed[1] !== undefined)) quantities.unshift(1);
+  const costs = quantities.flatMap((quantity) => {
+    const total = typed[quantity] ?? (unit === undefined ? undefined : quantity * unit + (product?.defaultShippingEur ?? 0));
+    return total ? [{ quantity, cost_eur: Math.round(total * 10000) / 10000 }] : [];
+  });
+  return costs.length ? costs : null;
 }
 /** Shopify product: the numeric id, also when pasted as a gid:// or admin link. */
 export function shopifyId(value: unknown) {
@@ -74,6 +107,23 @@ export function validateProduct(v: Record<string, unknown>): { product?: Product
   if (id) out.shopifyProductId = id;
   if (unit !== undefined) out.unitCostEur = unit;
   if (ship !== undefined) out.defaultShippingEur = ship;
+  if (p.bundleCostsEur !== undefined && p.bundleCostsEur !== null) {
+    if (typeof p.bundleCostsEur !== "object" || Array.isArray(p.bundleCostsEur)) throw new Error("Custos por bundle inválidos.");
+    const costs: Record<string, number> = {};
+    for (const [quantity, value] of Object.entries(p.bundleCostsEur)) {
+      if (!/^([1-9]|1[0-2])$/.test(quantity)) throw new Error("Custos por bundle: a quantidade tem de estar entre 1 e 12.");
+      const total = cost(value, `Bundle de ${quantity}: custo total`);
+      if (total === undefined) continue;
+      if (total === 0) throw new Error(`Bundle de ${quantity}: o custo total tem de ser maior que zero.`);
+      costs[quantity] = total;
+    }
+    // All or none: an order of a bundle left out would be saved without its cost.
+    const bundles = Array.isArray(v.bundles) ? v.bundles.map((b: any) => String(Number(b?.quantity))) : [];
+    const missing = bundles.filter((q) => costs[q] === undefined);
+    if (bundles.some((q) => costs[q] !== undefined) && missing.length)
+      throw new Error(`Indica o custo total de todas as bundles (falta: ${missing.join(", ")}) ou deixa todos vazios.`);
+    if (Object.keys(costs).length) out.bundleCostsEur = costs;
+  }
   return { product: out };
 }
 const money = (value: unknown, label: string) => {
@@ -113,11 +163,29 @@ export function validateOffers(v: Record<string, unknown>) {
   }
   return out;
 }
+export function validatePayments(v: Record<string, unknown>): Pick<Inputs, "payments" | "bundleUnit"> {
+  const out: Pick<Inputs, "payments" | "bundleUnit"> = {};
+  if (v.payments !== undefined && v.payments !== null && v.payments !== "") {
+    if (!["stripe", "shopify", "both"].includes(v.payments as string))
+      throw new Error("Escolhe os pagamentos: Stripe, Shopify Payments ou os dois.");
+    out.payments = v.payments as Payments;
+  }
+  const unit = v.bundleUnit as Record<string, unknown> | undefined | null;
+  if (unit && typeof unit === "object") {
+    const name = typeof unit.name === "string" ? unit.name.trim().slice(0, 30) : "";
+    const empty = unit.pieces === undefined || unit.pieces === null || unit.pieces === "";
+    const pieces = Number(unit.pieces);
+    if (!empty && (!Number.isInteger(pieces) || pieces < 1 || pieces > 100))
+      throw new Error("Peças por unidade: indica um número inteiro entre 1 e 100.");
+    if (name || !empty) out.bundleUnit = { ...(name ? { name } : {}), ...(empty ? {} : { pieces }) };
+  }
+  return out;
+}
 /** What the brand depends on: prices, tags and the upsell can change without redoing
  *  the logo, master and bundle photos; only the bundle quantities count. Records
  *  without offers hash exactly as before. */
 export function brandInputs(inputs: Inputs) {
-  const { bundles, upsell: _upsell, product: _product, ...rest } = inputs;
+  const { bundles, upsell: _upsell, product: _product, payments: _payments, bundleUnit: _unit, storeId: _store, ...rest } = inputs;
   return bundles ? { ...rest, bundles: bundles.map((b) => b.quantity) } : rest;
 }
 export function validateInputs(value: unknown): Inputs {
@@ -230,8 +298,10 @@ export function validateInputs(value: unknown): Inputs {
     throw new Error("Escolhe se o produto é igual ao do concorrente.");
   if (v.createBrand && !productImage && v.sameProduct !== true)
     throw new Error("Com branding, a fotografia do produto é obrigatória.");
+  if (v.storeId !== undefined && v.storeId !== "" && (typeof v.storeId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v.storeId))) throw Error("Seleciona uma loja válida.");
   return {
     competitors,
+    ...(v.storeId ? { storeId: v.storeId } : {}),
     createBrand: v.createBrand,
     // Saved records created before this option preserve the previous behaviour.
     symbol: v.symbol === undefined ? true : v.symbol,
@@ -240,6 +310,7 @@ export function validateInputs(value: unknown): Inputs {
     locale: v.locale,
     currency: v.currency,
     ...validateOffers(v),
+    ...validatePayments(v),
     ...validateProduct(v),
   };
 }

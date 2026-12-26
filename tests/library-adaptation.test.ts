@@ -153,6 +153,24 @@ function commerceFixture(body:string) {
  return {d,root,snapshot,map,number:(key:string)=>items.findIndex(i=>i.key.startsWith(key))+1};
 }
 
+test('a mapped comparison arranged in rows uses the Library component and retains its labels',async()=>{
+ const f=commerceFixture('<section><h2 data-funnel-block="title">Product versus alternatives</h2><p data-funnel-block="subtitle">Compare them</p><img src="/product.webp"><p data-funnel-block="other">Ordinary towel</p>'+['Heavyweight cotton','Long fibres','Soft after washing','No lint','Dries quickly'].map((s,i)=>`<div><p data-funnel-block="row${i}">${s}</p><img src="/yes.svg"><img src="/no.svg"></div>`).join('')+'</section>');
+ f.map.sections=[{role:'comparison',name:'Comparison',items:f.map.keys.map((_,i)=>i+1),title:f.number('t:title'),subtitle:f.number('t:subtitle'),texts:[],reviews:[],faq:[],image:0,caption:0}];
+ adaptMappedCommerce(f.root,f.map,f.snapshot,{productName:'Towella',logo:'',colour:'#333'},await catalogue(),'mobile');
+ const c=f.root.querySelector('[data-library-adapted="comparison-table"]')!;assert.ok(c);
+ assert.equal(c.querySelector('[data-component-field="f3"]')!.textContent,'Ordinary towel');
+ assert.equal(c.querySelector('[data-component-field="f8"]')!.textContent,'Dries quickly');
+ assert.equal(c.querySelector('[data-component-field="f4"]')!.getAttribute('data-funnel-block'),'row0');
+});
+
+test('mapped reviews retain the source verification status and date',async()=>{
+ const f=commerceFixture('<section><h2 data-funnel-block="title">Reviews</h2><article><img src="/photo.webp"><p data-funnel-block="name">Alice</p><p data-funnel-block="proof">Verified buyer · 5 December 2026</p><p data-funnel-block="body">Soft towels after every wash.</p></article></section>');
+ f.map.sections=[{role:'reviews',name:'Reviews',items:f.map.keys.map((_,i)=>i+1),title:f.number('t:title'),subtitle:0,texts:[],reviews:[{name:f.number('t:name'),nameText:'Alice',texts:[f.number('t:body')],photo:f.number('i:/photo')}],faq:[],image:0,caption:0}];
+ adaptMappedReviews(f.root,f.map,f.snapshot,await catalogue(),'desktop');
+ assert.equal(f.root.querySelector('[data-review-source-meta]')!.textContent,'Verified buyer · 5 December 2026');
+ assert.equal(f.root.querySelector('[data-review-source-meta]')!.getAttribute('data-funnel-block'),'proof');
+});
+
 test('mapped column comparisons preserve every outcome and alternative in shared rows without competitor branding',()=>{
  const icons=(name:string)=>['yes','no','yes'].map(value=>`<div><img src="/${name}-${value}.png"></div>`).join('');
  const f=commerceFixture(`<section><h2 data-funnel-block="heading">Product comparison</h2><div><div></div><div></div><div><p data-funnel-block="brands">Other brands</p></div><div><p data-funnel-block="methods">Other methods</p></div></div><div><div>${['First benefit','Second benefit','Third benefit'].map((s,i)=>`<p data-funnel-block="feature${i}">${s}</p>`).join('')}</div><div><img src="/old-logo.png">${icons('product')}</div><div>${icons('brands')}</div><div>${icons('methods')}</div></div></section><p data-funnel-block="following">Following content stays</p>`);
@@ -196,4 +214,25 @@ test('a reused rating image above a guarantee cannot move mapped reviews before 
  const guarantee=f.root.querySelector('[data-funnel-block="guarantee"]')!,component=f.root.querySelector('[data-library-adapted="reviews"]')!;
  assert.ok(component);assert.ok(f.root.innerHTML.indexOf('data-funnel-block="guarantee"')<f.root.innerHTML.indexOf('data-library-adapted="reviews"'), f.root.innerHTML.slice(0,200));
  assert.equal(component.querySelector('[data-component-image="i0"]')?.getAttribute('src'),'https://source/photo.png');
+});
+
+test('mapped comparison with several alternatives goes into OUR comparison-table: one alternatives card with crosses, product card with checks (Ear Cleaner 2026-12-23)',async()=>{
+ const icons=(name:string)=>['yes','no','yes'].map(value=>`<div><img src="/${name}-${value}.png"></div>`).join('');
+ const f=commerceFixture(`<section><p data-funnel-block="eyebrow">What makes it special?</p><h2 data-funnel-block="heading">NewBrand vs. other products</h2><div><div></div><div></div><div><p><span data-funnel-block="brands1">Other</span> <span data-funnel-block="brands2">brands</span></p></div><div><p data-funnel-block="methods">Other methods</p></div></div><div><div>${['First benefit','Second benefit','Third benefit'].map((s,i)=>`<p data-funnel-block="feature${i}">${s}</p>`).join('')}</div><div><img src="/old-logo.png">${icons('product')}</div><div>${icons('brands')}</div><div>${icons('methods')}</div></div></section><p data-funnel-block="following">Following content stays</p>`);
+ const items=f.map.keys.map((_,i)=>i+1).filter(n=>n!==f.number('t:following'));
+ const cat=await catalogue();cat['comparison-table'].inheritedStyle={desktop:{'text-align':'center',color:'rgb(17, 17, 17)'}};
+ f.map.sections=[{role:'comparison',name:'Comparison',items,title:f.number('t:heading'),subtitle:f.number('t:eyebrow'),texts:[],reviews:[],faq:[],image:0,caption:0}];
+ adaptMappedCommerce(f.root,f.map,f.snapshot,{productName:'NewBrand',logo:'brand/logo.svg',colour:'#345678'},cat,'desktop');
+ assert.equal(f.root.querySelector('[data-mapped-comparison]'),null,'no generic table when the Library component fits');
+ const c=f.root.querySelector('[data-library-adapted="comparison-table"]')!;
+ assert.ok(c);
+ assert.match(c.getAttribute('style')||'',/text-align:\s*left/,'own base alignment, not the competitor container centre');
+ assert.match(c.getAttribute('style')||'',/color/,'other inherited styles stay');
+ assert.equal(c.querySelector('[data-component-field="f1"]')!.textContent,'What makes it special?');
+ assert.equal(c.querySelector('[data-component-field="f2"]')!.textContent,'NewBrand vs. other products');
+ assert.equal(c.querySelector('[data-component-field="f3"]')!.textContent!.replace(/\s+/g,' '),'Other brands / Other methods');
+ assert.deepEqual([4,5,6].map(i=>c.querySelector(`[data-component-field="f${i}"]`)!.textContent),['First benefit','Second benefit','Third benefit']);
+ assert.equal(c.querySelector('[data-component-field="f4"]')!.getAttribute('data-funnel-block'),'feature0','rows keep their translation markers');
+ assert.ok(!c.innerHTML.includes('/old-logo.png')&&!c.innerHTML.includes('-yes.png'),'competitor icons and logo are not carried over');
+ assert.ok(f.root.querySelector('[data-funnel-block="following"]'));
 });

@@ -14,7 +14,61 @@ import {
   materializeVisualArchive,
   responsiveCapturedWidths,
   fillHero,
+  templateTranslationBlocks,
+  pruneMappedSource,
+  hideUnprovenSidebarRecommendation,
 } from "../backend/services/visualComposition.js";
+
+test('removing the competitor sidebar releases its grid column for the retained article',()=>{
+ const d=parseHTML('<html><body><div data-visual-node="grid"><article data-visual-node="article" data-funnel-block="article">Article copy stays</article><aside data-visual-node="aside" data-funnel-block="sidebar">Competitor sidebar</aside></div></body></html>').document;
+ const snapshot:any={nodes:[{id:'grid',style:{display:'grid'},rect:{x:0,y:0,width:1100,height:500}},{id:'article',style:{display:'block'},rect:{x:0,y:0,width:700,height:500}},{id:'aside',style:{display:'block'},rect:{x:800,y:0,width:300,height:500}}],occurrences:[]};
+ const map:any={keys:['t:article#1','t:sidebar#1'],sections:[{role:'story',items:[1]},{role:'sidebar',items:[2]}]};
+ pruneMappedSource(d.body,map,snapshot);
+ assert.equal(d.querySelector('aside'),null);assert.match(d.body.textContent!,/Article copy stays/);
+ assert.equal((d.querySelector('[data-visual-node="grid"]') as HTMLElement).style.gridTemplateColumns,'minmax(0, 1fr)');
+});
+
+test('the template expert recommendation stays hidden without source evidence',()=>{
+ const d=parseHTML('<html><body><aside><div class="element-wrapper"><p>Aanbevolen door experts in Nederland en België</p><p>★★★★★</p></div><p data-funnel-block="real">A real source benefit</p></aside></body></html>').document;
+ hideUnprovenSidebarRecommendation(d.querySelector('aside')!);
+ assert.ok(d.querySelector('[data-hidden-template-sample]'));
+ assert.equal(d.querySelector('[data-funnel-block="real"]')!.closest('[data-hidden-template-sample]'),null);
+});
+
+test('a hero testimonial extracted as a direct text node keeps a translatable marker', () => {
+ const hero=parseHTML('<html><body><section><p>Long Testimonial</p></section></body></html>').document.querySelector('section')!;
+ const review={id:'review',source:'I flera år letade jag efter handdukar som på hotell. Nu har jag hittat dem och de håller sig mjuka efter varje tvätt.',kind:'html' as const,section:'hero',textNode:0};
+ fillHero(hero,{productName:'Towella',storeName:'Towella',colour:'#333',master:'',logo:''},empty(),{}, {usps:[],review});
+ const field=hero.querySelector('[data-funnel-text~="review"]')!;
+ assert.ok(field);assert.equal(field.getAttribute('data-funnel-text-review'),'0');
+ const capture={...empty('<html><body>'+hero.outerHTML+'</body></html>'),blocks:[review],visualVariants:{}};
+ assert.match(renderComposedPage(capture,{review:'Jeg lette i flere år etter håndklær som på hotell. Nå har jeg funnet dem.'},'nb-NO',{}),/Jeg lette/);
+});
+
+test('non-Dutch template UI enters translation without wrapping layout nodes or changing source fields', () => {
+ const d=parseHTML('<html><body><button>BESTEL <strong>NU</strong> MET KORTING</button><p data-funnel-block="source">Already bound</p><main data-composition-scope="source"><p>Original copy</p></main><p data-hidden-template-sample>Sample</p></body></html>').document;
+ const blocks:any[]=[];templateTranslationBlocks(d.body,'nb-NO',blocks);
+ assert.deepEqual(blocks.map(b=>b.source),['BESTEL','NU','MET KORTING']);
+ assert.equal(d.querySelector('button')!.children.length,1);
+ assert.equal(d.querySelector('[data-funnel-block="source"]')!.textContent,'Already bound');
+ const ui:Record<string,string>={'BESTEL':'BESTILL','NU':'NÅ','MET KORTING':'MED RABATT'};
+ const html=renderComposedPage({...empty(d.documentElement.outerHTML),blocks,visualVariants:{}},Object.fromEntries(blocks.map(b=>[b.id,ui[b.source]])),'nb-NO',{});
+ assert.match(html,/BESTILL/);assert.doesNotMatch(html,/BESTEL/);
+});
+
+test('formatted monetary values stay outside UI translation and do not duplicate at non-breaking spaces',()=>{
+ const d=parseHTML('<html><body><p><strong>1&#160;278,00&#160;kr</strong></p><button>BESTEL NU</button></body></html>').document;
+ const blocks:any[]=[];templateTranslationBlocks(d.body,'nb-NO',blocks);
+ assert.deepEqual(blocks.map(b=>b.source),['BESTEL NU']);
+ const html=renderComposedPage({...empty(d.documentElement.outerHTML),blocks,visualVariants:{}},Object.fromEntries(blocks.map(b=>[b.id,'BESTILL NÅ'])),'nb-NO',{});
+ assert.equal(parseHTML(html).document.querySelector('strong')!.textContent,'1\u00a0278,00\u00a0kr');
+});
+
+test('the localized promise does not repeat the product name already before the hero separator',()=>{
+ const html='<html><body><h1><strong data-funnel-text="brand" data-funnel-text-brand="0">Towella</strong>™ | <span data-funnel-block="promise">Source</span></h1></body></html>';
+ const result=renderComposedPage({...empty(html),blocks:[{id:'brand',source:'Towella',kind:'html',section:'template-ui',textNode:0},{id:'promise',source:'Source',kind:'html',section:'hero'}],visualVariants:{},approvedFacts:{productName:'Towella'}},{brand:'Towella',promise:'Towella håndklesett i 8 deler'},'nb-NO',{});
+ assert.match(parseHTML(result).document.querySelector('h1')!.textContent!,/^Towella™ \| håndklesett i 8 deler$/);
+});
 
 test('the generated animated hero wins over an edited competitor still; a manual choice remains authoritative', () => {
  const source={...empty(),media:[{id:'visualHero',url:'https://competitor.test/hero.webp',kind:'image' as const}]};
@@ -630,4 +684,13 @@ test("the template's reviews block takes the competitor's first reviews, the mar
   const { document: d2 } = parseHTML(`<html><body><div class="container_224139"><h2>x</h2></div></body></html>`);
   fillTopReviews(d2 as any, parseHTML("<html><body><main></main></body></html>").document.querySelector("main")!, { block: ".container_224139", cards: [] }, {}, { blocks: [] } as any);
   assert.equal(d2.querySelector(".container_224139")!.getAttribute("data-hidden-template-sample"), "true");
+});
+
+test("a press image keeps the competitor's displayed width (strip of logos, Ear Cleaner 2026-12-24)", async () => {
+  const { pressImageStyle } = await import("../backend/services/visualComposition.js");
+  const { parseHTML } = await import("linkedom");
+  const img = parseHTML('<img data-visual-node="v280">').document.querySelector("img")!;
+  const snapshot = { nodes: [{ id: "v280", rect: { x: 0, y: 0, width: 1170, height: 153 } }] } as any;
+  assert.match(pressImageStyle(snapshot, img), /^width:1170px!important;max-width:100%!important/);
+  assert.match(pressImageStyle({ nodes: [] } as any, img), /^width:140px!important/, "unknown geometry keeps the single-logo size");
 });

@@ -79,7 +79,9 @@ export function buildShopifyProductCsv(record: Parameters, name: string, handle:
     if (record.inputs.currency === "EUR" && record.inputs.product?.unitCostEur !== undefined)
       row["Cost per item"] = (record.inputs.product.unitCostEur * variant.quantity).toFixed(2);
     if (!index) Object.assign(row, {
-      Title: name, Vendor: name, Published: "false", "Gift Card": "false",
+      Title: name, Vendor: name,
+      // A cart link only opens for a product published in the online store (Towella, 2026-12-26).
+      Published: record.inputs.payments && record.inputs.payments !== "stripe" ? "true" : "false", "Gift Card": "false",
       Status: record.inputs.product?.status === "inactive" ? "draft" : record.inputs.product?.status ?? "active",
       ...(imageUrl ? { "Image Src": imageUrl, "Image Position": "1", "Image Alt Text": name } : {}),
     });

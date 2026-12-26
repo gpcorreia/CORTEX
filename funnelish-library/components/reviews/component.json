@@ -71,7 +71,7 @@
         "textAlign": "center"
        },
        "cssGradient": "",
-       "backgroundColor": "",
+       "backgroundColor": "#ffffff",
        "backgroundImage": "",
        "backgroundStyle": "cover",
        "backgroundPosition": "top",
@@ -287,7 +287,7 @@
                "margin": {
                 "top": 10,
                 "right": 250,
-                "bottom": 0,
+                "bottom": 10,
                 "left": 250
                },
                "padding": {
@@ -315,7 +315,7 @@
                },
                "backgroundColor": "",
                "font": {
-                "fontFamily": "",
+                "fontFamily": "Poppins",
                 "fontSize": 30,
                 "color": null,
                 "fontStyling": {
@@ -443,7 +443,7 @@
                },
                "backgroundColor": "",
                "font": {
-                "fontFamily": "",
+                "fontFamily": "Poppins",
                 "fontSize": 30,
                 "color": null,
                 "fontStyling": {
@@ -585,12 +585,7 @@
                    "align": true,
                    "maxWidth": true
                   },
-                  "mobile": {
-                   "size": {
-                    "width": "366",
-                    "height": "328"
-                   }
-                  },
+                  "mobile": {},
                   "tablet": {},
                   "desktop": {
                    "sticky": {
@@ -603,15 +598,15 @@
                     "top": 0,
                     "left": 0,
                     "right": 0,
-                    "bottom": 4
+                    "bottom": 0
                    },
                    "image": "https://img.funnelish.com/113091/0/1796818039-vlm396-bot1.webp",
                    "previewProductImage": false,
                    "alt": "",
-                   "fitImage": "",
+                   "fitImage": "cover",
                    "size": {
-                    "width": "345",
-                    "height": "313"
+                    "width": null,
+                    "height": null
                    },
                    "lazyload": {
                     "booleanValue": true
@@ -914,7 +909,7 @@
                        "justifyContent": "center",
                        "margin": {
                         "top": 7,
-                        "left": 0,
+                        "left": 5,
                         "right": 0,
                         "bottom": 0
                        },
@@ -1169,9 +1164,9 @@
                   "desktop": {
                    "padding": {
                     "top": 0,
-                    "right": 10,
+                    "right": 0,
                     "bottom": 10,
-                    "left": 10
+                    "left": 0
                    },
                    "textShadows": {
                     "angle": 0,
@@ -1235,6 +1230,125 @@
                }
               }
              }
+            },
+            {
+             "id": 127132,
+             "type": "headline",
+             "parent": 296420,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "justifyContent": "center",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 5,
+                    "left": 5,
+                    "right": 5,
+                    "bottom": 5
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "backgroundColor": "",
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true
+                  },
+                  "mobile": {
+                   "visible": true
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "dataBindings": {
+                   "text": {
+                    "type": "text",
+                    "fallback": true
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "content": "<h2>★★★★★</h2>",
+             "selected": false
             }
            ]
           }
@@ -1263,7 +1377,7 @@
                "margin": {
                 "top": 0,
                 "right": 0,
-                "bottom": 10,
+                "bottom": 20,
                 "left": 0
                }
               },
@@ -1727,7 +1841,7 @@
                        "justifyContent": "center",
                        "margin": {
                         "top": 7,
-                        "left": 0,
+                        "left": 5,
                         "right": 0,
                         "bottom": 0
                        },
@@ -1982,9 +2096,9 @@
                   "desktop": {
                    "padding": {
                     "top": 0,
-                    "right": 10,
+                    "right": 0,
                     "bottom": 10,
-                    "left": 10
+                    "left": 0
                    },
                    "textShadows": {
                     "angle": 0,
@@ -2001,9 +2115,9 @@
                    },
                    "margin": {
                     "top": 10,
-                    "left": 5,
-                    "right": 5,
-                    "bottom": 0
+                    "right": 10,
+                    "bottom": 0,
+                    "left": 10
                    },
                    "backgroundColor": null,
                    "font": {
@@ -2048,6 +2162,125 @@
                }
               }
              }
+            },
+            {
+             "id": 127132,
+             "type": "headline",
+             "parent": 267527,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "justifyContent": "center",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 5,
+                    "left": 5,
+                    "right": 5,
+                    "bottom": 5
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "backgroundColor": "",
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true
+                  },
+                  "mobile": {
+                   "visible": true
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "dataBindings": {
+                   "text": {
+                    "type": "text",
+                    "fallback": true
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "content": "<h2>★★★★★</h2>",
+             "selected": false
             }
            ]
           }
@@ -2074,9 +2307,9 @@
               "mobile": {
                "font": {},
                "margin": {
-                "top": 10,
-                "right": 10,
-                "bottom": 10,
+                "top": 0,
+                "right": 0,
+                "bottom": 20,
                 "left": 0
                }
               },
@@ -2098,7 +2331,7 @@
                "margin": {
                 "top": 0,
                 "right": 10,
-                "bottom": 0,
+                "bottom": 10,
                 "left": 0
                },
                "orientation": "column",
@@ -2233,7 +2466,7 @@
                    "image": "https://img.funnelish.com/113091/0/1793542026-Gemini_Generated_Image_fsynj6fsynj6fsyn.webp",
                    "previewProductImage": false,
                    "alt": "",
-                   "fitImage": "scale-down",
+                   "fitImage": "cover",
                    "size": {
                     "width": null,
                     "height": null
@@ -2539,7 +2772,7 @@
                        "justifyContent": "center",
                        "margin": {
                         "top": 7,
-                        "left": 0,
+                        "left": 5,
                         "right": 0,
                         "bottom": 0
                        },
@@ -2794,9 +3027,9 @@
                   "desktop": {
                    "padding": {
                     "top": 0,
-                    "right": 10,
+                    "right": 0,
                     "bottom": 10,
-                    "left": 10
+                    "left": 0
                    },
                    "textShadows": {
                     "angle": 0,
@@ -2813,9 +3046,9 @@
                    },
                    "margin": {
                     "top": 10,
-                    "left": 5,
-                    "right": 5,
-                    "bottom": 0
+                    "right": 10,
+                    "bottom": 0,
+                    "left": 10
                    },
                    "backgroundColor": null,
                    "font": {
@@ -2860,6 +3093,125 @@
                }
               }
              }
+            },
+            {
+             "id": 127132,
+             "type": "headline",
+             "parent": 986567,
+             "labelTitle": "My Block",
+             "labelColor": "#449CF4",
+             "parent_states": {
+              "default": {
+               "states": {
+                "default": {
+                 "style": {
+                  "responsive": {
+                   "visible": true,
+                   "font": true
+                  },
+                  "desktop": {
+                   "visible": true,
+                   "justifyContent": "center",
+                   "margin": {
+                    "top": 10,
+                    "left": 0,
+                    "right": 0,
+                    "bottom": 0
+                   },
+                   "padding": {
+                    "top": 5,
+                    "left": 5,
+                    "right": 5,
+                    "bottom": 5
+                   },
+                   "minMaxWidth": {
+                    "min": null,
+                    "max": null
+                   },
+                   "minMaxHeight": {
+                    "min": null,
+                    "max": null
+                   },
+                   "sticky": {
+                    "enabled": false,
+                    "position": "top",
+                    "distance": 0
+                   },
+                   "zIndex": {
+                    "number": null,
+                    "append": ""
+                   },
+                   "backgroundColor": "",
+                   "font": {
+                    "fontFamily": "Poppins",
+                    "fontSize": 18,
+                    "color": null,
+                    "fontStyling": {
+                     "bold": false,
+                     "italic": false,
+                     "line-through": false,
+                     "underline": false
+                    },
+                    "textAlign": "center"
+                   },
+                   "lineHeight": {
+                    "append": "x",
+                    "placeholder": "normal",
+                    "number": 1.5,
+                    "min": 0
+                   },
+                   "letterSpacing": {
+                    "append": "px",
+                    "placeholder": "normal",
+                    "number": null
+                   },
+                   "border": {
+                    "top": {
+                     "style": "solid"
+                    },
+                    "right": {
+                     "style": "solid"
+                    },
+                    "bottom": {
+                     "style": "solid"
+                    },
+                    "left": {
+                     "style": "solid"
+                    },
+                    "radius": {
+                     "topLeft": {},
+                     "topRight": {},
+                     "bottomRight": {},
+                     "bottomLeft": {}
+                    }
+                   },
+                   "shadows": [],
+                   "textShadows": []
+                  },
+                  "tablet": {
+                   "visible": true
+                  },
+                  "mobile": {
+                   "visible": true
+                  }
+                 },
+                 "data": {
+                  "cssId": "",
+                  "dataBindings": {
+                   "text": {
+                    "type": "text",
+                    "fallback": true
+                   }
+                  }
+                 },
+                 "interaction": {},
+                 "name": ""
+                }
+               }
+              }
+             },
+             "content": "<h2>★★★★★</h2>",
+             "selected": false
             }
            ]
           }
@@ -2886,9 +3238,9 @@
               "mobile": {
                "font": {},
                "margin": {
-                "top": 10,
-                "right": 10,
-                "bottom": 0,
+                "top": 0,
+                "right": 0,
+                "bottom": 20,
                 "left": 0
                }
               },
@@ -2910,7 +3262,7 @@
                "margin": {
                 "top": 0,
                 "right": 10,
-                "bottom": 0,
+                "bottom": 10,
                 "left": 0
                },
                "orientation": "column",
@@ -3027,7 +3379,7 @@
            "margin": {
             "top": 0,
             "left": 50,
-            "right": 50,
+            "right": 40,
             "bottom": 40
            },
            "orientation": "row",

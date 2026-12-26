@@ -144,10 +144,132 @@ test("the sticky CTA bar takes a light tint of the theme colour, not the templat
   assert.equal(plain.parent_states.default.states.default.style.desktop.backgroundColor, "#F5A623");
 });
 
-test("section 5 never sends a Shopify variant nor a page edited by hand after our save", async () => {
+test("section 5 sends both sales page variants but never a page edited by hand", async () => {
   const { skipReason } = await import("../backend/services/funnelishSave.js");
-  assert.match(String(skipReason({ name: "Sales Page · SHOPIFY CHECKOUT", lastRevision: "B" }, undefined)), /Shopify/);
+  const shopify = { name: "Sales Page · SHOPIFY CHECKOUT", lastRevision: "B" };
+  assert.equal(skipReason(shopify, undefined), null);
+  // Skipped by the old Stripe-only rule: sent now, unless the user built it by hand meanwhile.
+  assert.equal(skipReason(shopify, { revision: null, baseRevision: "B", skipped: "variante Shopify" }), null);
+  assert.match(String(skipReason(shopify, { revision: null, baseRevision: "A", skipped: "variante Shopify" })), /editada à mão/);
+  assert.match(String(skipReason(shopify, { revision: "A" })), /editada à mão/);
   assert.equal(skipReason({ name: "Sales Page · STRIPE CHECKOUT", lastRevision: "A" }, { revision: "A" }), null);
   assert.match(String(skipReason({ name: "Sales Page · STRIPE CHECKOUT", lastRevision: "B" }, { revision: "A" })), /editada à mão/);
   assert.equal(skipReason({ name: "Advertorial · Advertorial", lastRevision: "X" }, undefined), null);
+});
+
+// ---- Towella, 2026-12-25: what the user corrected by hand on the sales page ----
+const target0 = () => ({ editor: { content: { id: "root", children: [] } }, page: { style: { desktop: {} } }, mode: "funnel_page", editor_version: "2.0", struct_version: "responsive" }) as any as NativeConfig;
+const cdn = (s: string) => "https://images.funnelish.com/x/" + s;
+const scope = "source-content-desktop";
+function ownComparison(): LayoutNode {
+  // As section 4 composes it: one SVG icon per row, so nothing in the boxes says ✓ or ✗.
+  const rows = () => container(...FEATURES.map((f) => box(container(box(), box(text("paragraph", `<p>${f}</p>`))))));
+  return L("section", { scope, children: [text("headline", "<h2>Towella mot et vanlig håndkle</h2>"), container(box(rows()), box(rows(), img("master.webp", 270, 270)))],
+    comparison: { title: "Towella mot et vanlig håndkle", subtitle: "Sammenlign selv.", otherName: "Vanlig håndkle", productName: "Towella™", productImage: "master.webp", features: FEATURES } });
+}
+function towellaReviews(): LayoutNode {
+  const s = reviewsSection();
+  s.scope = scope;
+  const walk = (n: LayoutNode) => {
+    if (n.img?.src === "stars.webp") Object.assign(n.img, { width: 131, height: 20 });
+    if (n.text?.startsWith("Klant")) Object.assign(n, text("headline", `<h2><strong>${n.text}</strong><span> · Oslo</span></h2>`));
+    else if (n.text?.startsWith(LONG)) Object.assign(n, text("paragraph", `<p><span>«${LONG}»</span><span style="display:block"><span>★★★★★</span>&nbsp;<strong>Verifisert kunde</strong><span> · 5. desember 2026</span></span></p>`));
+    n.children.forEach(walk);
+  };
+  walk(s);
+  return s;
+}
+const nodesOf = (config: NativeConfig) => { const all: any[] = []; walkConfig(config.editor.content, (n) => all.push(n)); return all; };
+const styleOf = (n: any) => n.parent_states.default.states.default.style.desktop;
+
+test("our own comparison table reaches Funnelish as the component, with its icons and background", async () => {
+  const { lostComponents } = await import("../backend/services/funnelishConvert.js");
+  const page = L("root", { children: [ownComparison()] });
+  const { config, report } = convertPage(target0(), page, { asset: cdn, library, productName: "Towella", brandColour: "#3B3025" });
+  const html = nodesOf(config).filter((n) => n.type === "custom").map((n) => styleOf(n).html).join("");
+  assert.equal(html.match(/class="vc-icon vc-cross"/g)?.length, FEATURES.length);
+  assert.equal(html.match(/class="vc-icon vc-check"/g)?.length, FEATURES.length);
+  assert.match(html, /Vanlig håndkle/);
+  assert.equal(styleOf(config.editor.content.children[0]).backgroundColor, "#3B3025");
+  assert.deepEqual(lostComponents(page, report.library), []);
+  assert.deepEqual(lostComponents(page, []), ["comparison-table"], "a table taken apart is reported");
+});
+
+test("comments follow the user's cards: star strip is not a photo, no city, no quotes, proof line apart", () => {
+  const data = detectReviews(towellaReviews())!;
+  assert.ok(data, "a 131px star strip must not reject the card");
+  assert.equal(data.cards[0].verified, "★★★★★ Verifisert kunde · 5. desember 2026");
+  const { config } = convertPage(target0(), L("root", { children: [towellaReviews()] }), { asset: cdn, library, productName: "Towella" });
+  const texts = nodesOf(config).filter((n) => /headline|paragraph/.test(n.type)).map((n) => n.content);
+  assert.ok(texts.includes("<h2>Klant 1</h2>"), "the city goes");
+  assert.ok(!texts.some((t) => /[«»]/.test(t)));
+  assert.equal(texts.filter((t) => /Verifisert kunde/.test(t)).length, 3);
+  // Without a proof line in the source, none is shown.
+  const plain = convertPage(target0(), L("root", { children: [{ ...reviewsSection(), scope }] }), { asset: cdn, library });
+  assert.ok(!nodesOf(plain.config).some((n) => /★★★★★<\/h2>/.test(n.content ?? "")));
+});
+
+test("the Shopify variant sells under the comments: bundles from the parameters and every buy button scrolls to them", () => {
+  const risk = L("section", { scope, eid: "70", children: [L("row", { scope, widths: [100], children: [L("column", { scope, children: [text("headline", "<h2>Helt uten risiko</h2>"), L("button", { scope, html: "Kjøp", text: "Kjøp", href: "#next-step" })] })] })] });
+  const page = () => L("root", { children: [ownComparison(), risk, towellaReviews(), L("section", { scope, children: [text("paragraph", "<p>support@louvidian.com</p>")] })] });
+  const storeOffers = { bundles: [{ quantity: 2, price: 2249, compareAtPrice: 4498 }, { quantity: 1, price: 1299, compareAtPrice: 2598 }], locale: "nb-NO", currency: "NOK", brand: "Towella", unit: { name: "sett", pieces: 8 }, images: { 1: "pack-1.webp", 2: "pack-2.webp" }, links: { 1: "https://shop.example/cart/11:1" } };
+  const { config } = convertPage(target0(), page(), { asset: cdn, library, productName: "Towella", brandColour: "#3B3025", page: "content", storeOffers });
+  const nodes = nodesOf(config), holder = nodes.find((n) => n.parent_states?.default?.states?.default?.data?.cssId === "bundles");
+  assert.ok(holder);
+  const row = nodes.find((n) => n.id === holder.parent), column = row.children[0].children;
+  assert.match(JSON.stringify(column[0]), /Helt uten risiko/, "same row as the block above the comments");
+  assert.equal(column.at(-1), holder, "right after the comments");
+  assert.match(JSON.stringify(column.at(-2)), /Klant 1/);
+  const code = styleOf(holder.children[0].children[0]).html, cfg = JSON.parse(code.match(/const CONFIG = (\{[\s\S]*?\n\});/)![1]);
+  assert.deepEqual(cfg.offers.map((o: any) => [o.quantity, o.price, o.checkoutUrl]), [[1, 1299, "https://shop.example/cart/11:1"], [2, 2249, ""]]);
+  assert.equal(cfg.offers[0].image, cdn("pack-1.webp"));
+  assert.deepEqual([cfg.labels.set, cfg.labels.buyNow, cfg.rating, cfg.freeShipping], ["sett", "Kjøp nå", 4.8, false], "the page says 4,8/5 and does not promise free shipping");
+  const clicks = nodes.flatMap((n) => n.parent_states?.default?.states?.default?.interaction?.onClick ?? []);
+  assert.ok(clicks.length && clicks.every((c: any) => c.action === "goto-element" && c.element === "#bundles"));
+  // Images without a reserved height load at once, or the scroll stops short of the bundles.
+  assert.ok(nodes.filter((n) => n.type === "image" && !styleOf(n).size?.height).every((n) => styleOf(n).lazyload?.booleanValue === false));
+  // The Stripe variant keeps its next step and has no bundles.
+  const stripe = nodesOf(convertPage(target0(), page(), { asset: cdn, library, page: "content" }).config);
+  assert.ok(stripe.some((n) => n.parent_states?.default?.states?.default?.interaction?.onClick?.[0]?.action === "next-step"));
+});
+
+test("the payments of the parameters decide which sales page variants are sent", async () => {
+  const { unusedVariant } = await import("../backend/services/funnelishSave.js");
+  const all = [{ page: "content", name: "Sales Page · STRIPE CHECKOUT" }, { page: "content", name: "Sales Page · SHOPIFY CHECKOUT" }, { page: "checkout", name: "Checkout · Checkout" }];
+  const sent = (p: any, refs = all) => refs.filter((r) => !unusedVariant(r, p, refs)).map((r) => r.name.split(" · ")[1].split(" ")[0]);
+  assert.deepEqual(sent("shopify"), ["SHOPIFY", "Checkout"]);
+  assert.deepEqual(sent("stripe"), ["STRIPE", "Checkout"]);
+  assert.deepEqual(sent("both"), ["STRIPE", "SHOPIFY", "Checkout"]);
+  assert.deepEqual(sent(undefined), ["STRIPE", "SHOPIFY", "Checkout"]);
+  assert.deepEqual(sent("shopify", [all[0], all[2]]), ["STRIPE", "Checkout"], "a funnel with one variant keeps it");
+});
+
+test("template widgets take the approved words and texts only use fonts the pages load", async () => {
+  const { replaceTexts } = await import("../backend/services/funnelishConvert.js");
+  const own = '<style>.a{color:red}</style><!-- PAGO --><div><svg><path d="M1"/></svg><span>\n  Veilig betalen\n</span><span>90 dagen garantie</span></div>';
+  assert.equal(replaceTexts(own, "<div><span>Sikker betaling</span><span>90 dagers garanti</span></div>"), own.replace("Veilig betalen", "Sikker betaling").replace("90 dagen garantie", "90 dagers garanti"));
+  assert.equal(replaceTexts(own, "<p>Bare én</p>"), null);
+  const faq = L("faq", { scope, title: "Hva?", html: "<p>Svar</p>", style: style({ fontFamily: "open-sans" }) });
+  const { config } = convertPage(target0(), L("root", { children: [L("section", { scope, children: [faq] })] }), { asset: cdn, library });
+  assert.equal(styleOf(nodesOf(config).find((n) => n.type === "faq")).font.fontFamily, "Poppins");
+});
+
+test("columns that fit in one row need no block of CSS", () => {
+  const cols = (widths: number[]) => L("container", { scope, widths, mobileWidths: widths.map(() => 100), children: widths.map((_, i) => box(text("paragraph", `<p>Kolonne ${i}</p>`))),
+    style: { desktop: { display: "flex", direction: "row", flexWrap: "wrap" } as any, mobile: { display: "flex", direction: "column", flexWrap: "wrap" } as any } });
+  const codes = (widths: number[]) => nodesOf(convertPage(target0(), L("root", { children: [cols(widths)] }), { asset: cdn }).config).filter((n) => n.type === "custom").length;
+  assert.equal(codes([15, 70, 15]), 0);
+  assert.equal(codes([50, 50, 50, 50]), 1, "two rows still need it");
+});
+
+test("card photos fill the card in Funnelish, and the score glued to its label is read", async () => {
+  const { buildStoreBundles } = await import("../backend/services/funnelishLibrary.js");
+  const { config } = convertPage(target0(), L("root", { children: [towellaReviews()] }), { asset: cdn, library, productName: "Towella" });
+  // No size at all: a height alone shrinks the photo, both make Funnelish's image server stretch it.
+  const photos = nodesOf(config).filter((n) => n.type === "image").map(styleOf).filter((s) => /photo\d/.test(s.image));
+  assert.equal(photos.length, 3);
+  for (const s of photos) assert.deepEqual([s.size.width, s.size.height, s.maxWidth], [null, null, undefined]);
+  const offers = { bundles: [{ quantity: 1, price: 1299, compareAtPrice: 2598 }], locale: "nb-NO", currency: "NOK", brand: "Towella", images: {} };
+  const rating = (pageText: string) => JSON.parse(buildStoreBundles(library.bundles!, offers, { brandColour: "#3B3025", image: (s) => s, pageText }).match(/const CONFIG = (\{[\s\S]*?\n\});/)![1]).rating;
+  assert.deepEqual([rating("Utmerket4,7  2 000+ Anmeldelser"), rating("14,7 / 5"), rating("Pris 4,5 kg")], [4.7, 0, 0]);
 });

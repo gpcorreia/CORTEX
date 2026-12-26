@@ -8,11 +8,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["n", "product", "foreignText", "reason"],
+        "required": ["n", "product", "foreignText", "hero", "reason"],
         "properties": {
           "n": { "type": "integer" },
           "product": { "type": "boolean" },
           "foreignText": { "type": "boolean" },
+          "hero": { "type": "boolean" },
           "reason": { "type": "string" }
         }
       }

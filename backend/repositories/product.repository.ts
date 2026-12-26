@@ -1,3 +1,4 @@
+import { resolveStore, assertProductStoreChange, type StoreSelection } from "./store.repository.js";
 import { supabase } from "../configs/supabase.js";
 import type { CandidateInput, CandidatePayload } from "../services/productResearchCandidates.js";
 import { downloadImage, PRODUCT_RESEARCH_BUCKET, type ImageStore } from "../services/productResearchImages.js";
@@ -32,6 +33,8 @@ type Product = {
   supplier_url: string;
   unit_cost_eur: number;
   default_shipping_eur: number;
+  /** Total cost (product + shipping) of each bundle; null: use the two fields above. */
+  bundle_costs_eur?: { quantity: number; cost_eur: number }[] | null;
   status: "active" | "inactive";
   image_url: string | null;
 };
@@ -48,7 +51,14 @@ export type ProductOrderMapping = Pick<
   | "shopify_product_id"
   | "unit_cost_eur"
   | "default_shipping_eur"
+  | "bundle_costs_eur"
 >;
+
+/** PostgREST's "unknown column" while scripts/bundle_costs_migration.sql has not been run. */
+const dbError = (error: { message: string } | null | undefined) =>
+  /bundle_costs_eur/.test(error?.message ?? "")
+    ? "falta a coluna bundle_costs_eur; corre scripts/bundle_costs_migration.sql no editor SQL da Supabase."
+    : error?.message ?? "resposta vazia";
 
 export type ProductCostById = Pick<
   Product,
@@ -58,22 +68,11 @@ export type ProductCostById = Pick<
 
 
 export async function createProduct(
-  product: Pick<Product, "name" | "sku" | "shopify_product_id" | "supplier_url" | "unit_cost_eur" | "default_shipping_eur" | "status">,
+  product: { store_id?: string } & Pick<Product, "name" | "sku" | "shopify_product_id" | "supplier_url" | "unit_cost_eur" | "default_shipping_eur" | "status">,
   image?: Express.Multer.File
 ): Promise<Product> {
 
-  const { data: store, error: storeError } = await supabase
-    .from("ec_stores")
-    .select("id")
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
-
-  if (storeError || !store) {
-    throw new Error(
-      `Erro ao obter a loja ativa: ${storeError?.message ?? "nenhuma loja ativa encontrada"}`,
-    );
-  }
+  const store = await resolveStore({ storeId: product.store_id });
 
   const insertData = {
     ...product,
@@ -135,16 +134,18 @@ export async function getProductById(
 
 export async function getProductsByShopifyIds(
   shopifyProductIds: string[],
+  storeId: string,
 ): Promise<ProductOrderMapping[]> {
   const ids = [...new Set(shopifyProductIds.filter(Boolean))];
   if (!ids.length) return [];
 
   const { data, error } = await supabase
     .from("ec_products")
-    .select("id, store_id, shopify_product_id, unit_cost_eur, default_shipping_eur")
+    .select("id, store_id, shopify_product_id, unit_cost_eur, default_shipping_eur, bundle_costs_eur")
+    .eq("store_id", storeId)
     .in("shopify_product_id", ids);
 
-  if (error) throw new Error(`Erro ao buscar produtos: ${error.message}`);
+  if (error) throw new Error(`Erro ao buscar produtos: ${dbError(error)}`);
   return (data ?? []) as ProductOrderMapping[];
 }
 
@@ -242,18 +243,21 @@ function normalizeUrlForDb(value: string) {
     
 
 /** Fields the workflow keeps in step with its parameters and brand (ec_products). */
-export type WorkflowProductFields = Partial<Pick<Product, "name" | "unit_cost_eur" | "default_shipping_eur" | "image_url">> & { shopify_product_id?: string | null; status?: "active" | "inactive" | "archived" };
+export type WorkflowProductFields = Partial<Pick<Product, "name" | "unit_cost_eur" | "default_shipping_eur" | "bundle_costs_eur" | "image_url">> & { shopify_product_id?: string | null; status?: "active" | "inactive" | "archived" };
 
 /** Insert a product for a workflow into the active store; returns its id. */
-export async function insertWorkflowProduct(fields: WorkflowProductFields & { name: string }): Promise<string> {
-  const { data: store, error: storeError } = await supabase.from("ec_stores").select("id").eq("status", "active").limit(1).maybeSingle();
-  if (storeError || !store) throw new Error(`Erro ao obter a loja ativa: ${storeError?.message ?? "nenhuma loja ativa encontrada"}`);
+export async function insertWorkflowProduct(fields: WorkflowProductFields & { name: string }, selection: StoreSelection = {}): Promise<string> {
+  const store = await resolveStore(selection);
   const { data, error } = await supabase.from("ec_products").insert({ ...fields, store_id: store.id }).select("id").single();
-  if (error || !data) throw new Error(`Erro ao criar o produto: ${error?.message ?? "resposta vazia"}`);
+  if (error || !data) throw new Error(`Erro ao criar o produto: ${dbError(error)}`);
   return data.id as string;
 }
 
-export async function updateWorkflowProduct(id: string, fields: WorkflowProductFields): Promise<void> {
-  const { error } = await supabase.from("ec_products").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw new Error(`Erro ao atualizar o produto: ${error.message}`);
+export async function updateWorkflowProduct(id: string, fields: WorkflowProductFields, selection: StoreSelection = {}): Promise<void> {
+  // Only an explicit choice can move a product. Composite foreign keys protect products
+  // that already have campaigns/orders: a conflicting update fails without changing data.
+  if (selection.storeId) await assertProductStoreChange(id, selection.storeId);
+  const payload = { ...fields, ...(selection.storeId ? { store_id: (await resolveStore(selection)).id } : {}) };
+  const { error } = await supabase.from("ec_products").update({ ...payload, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(`Erro ao atualizar o produto: ${dbError(error)}`);
 }

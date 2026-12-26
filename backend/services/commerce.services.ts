@@ -158,6 +158,7 @@ export async function getCommerceData() {
   );
 
   return {
+    stores: rows.stores.map(store => ({ id: text(store.id), name: text(store.name), currency: text(store.currency), status: text(store.status), shopDomain: text(store.shop_domain) })),
     campaigns,
     expenses,
     source: "supabase" as const,

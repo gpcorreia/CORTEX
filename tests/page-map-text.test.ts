@@ -14,6 +14,15 @@ function view(html: string, ids: string[]) {
   return { document, mapped: new MappedView(map, document.body, snapshot) };
 }
 
+test('a small unnumbered icon follows the dropped section after retained editorial content',()=>{
+ const {document,mapped}=view('<p data-funnel-block="keep">Delivery information</p><div><img src="/support.png"></div><p data-funnel-block="drop">Competitor contact details</p>',['keep','drop']);
+ const img=document.querySelector('img')!;
+ const metric=mapped.snapshot.nodes.find(n=>n.id===img.getAttribute('data-visual-node'))!;metric.rect.width=35;metric.rect.height=35;
+ mapped.cut(n=>n===2);
+ assert.equal(document.querySelector('img'),null);
+ assert.match(document.body.textContent!,/Delivery information/);
+});
+
 test('cut removes obsolete text markers while retaining a nested rating and its translation', () => {
   const { document, mapped } = view('<span data-funnel-text="b61 b63 b61" data-funnel-text-b61="0" data-funnel-text-b63="2">Excellent <strong data-funnel-block="b62">4.7</strong> reviews</span>', ['b61', 'b62', 'b63']);
   mapped.cut(n => n !== 2);

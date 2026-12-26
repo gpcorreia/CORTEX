@@ -447,3 +447,72 @@ test('native editorial grids and scrolling rows retain measured viewport geometr
     assert.equal((await verifyNativeSlotGeometry(page,config)).ok,false);
   } finally {await browser.close();}
 });
+
+test("Funnelish texts are native in both editor nestings: wrapper › el-N › paragraph and wrapper › paragraph.el-N (browser)", async () => {
+  // Ear Cleaner (2026-12-23): the competitor's Funnelish version puts .paragraph/.headline
+  // straight under the element wrapper; 32 texts became custom-code blocks in the editor.
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    const html = `<html><body><main data-composition-scope="source">
+      <div class="element-wrapper" data-eid="1"><div class="el-1"><div class="paragraph"><div class="paragraph-inner"><p>Template nesting text</p></div></div></div></div>
+      <div class="element-wrapper" data-eid="2"><div class="paragraph el-2"><div class="paragraph-inner"><p>Flat nesting paragraph</p></div></div></div>
+      <div class="element-wrapper" data-eid="3"><div class="headline el-3"><div class="headline-inner"><h2>Flat nesting headline</h2></div></div></div>
+    </main></body></html>`;
+    const { desktop } = await extractPageLayout(page, html);
+    const kinds: Record<string, string> = {};
+    const walk = (n: LayoutNode) => { if (n.text) kinds[n.text] = n.kind; n.children.forEach(walk); };
+    walk(desktop);
+    assert.equal(kinds["Template nesting text"], "paragraph");
+    assert.equal(kinds["Flat nesting paragraph"], "paragraph");
+    assert.equal(kinds["Flat nesting headline"], "headline");
+    assert.ok(!Object.values(kinds).includes("unknown"));
+  } finally { await browser.close(); }
+});
+
+test("section 5 text check ignores the Funnelish package list and order summary (browser)", async () => {
+  // Ear Cleaner (2026-12-23): the live checkout showed the parameter packs while the approved
+  // page kept the template's sample offers; the check failed a correct checkout at 94.2%.
+  const { VISIBLE_TEXT } = await import("../backend/services/funnelishSave.js");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<body><h2>Kies je aanbieding</h2><div class="product-list"><p>3 x Sample 72% KORTING</p></div><div class="order-summary"><p>Priority Shipping</p></div><p>90 dagen garantie</p></body>`);
+    const text = (await page.evaluate(VISIBLE_TEXT)) as string;
+    assert.match(text, /Kies je aanbieding.*90 dagen garantie/);
+    assert.doesNotMatch(text, /72%|Priority Shipping/);
+  } finally { await browser.close(); }
+});
+
+test("the Shopify variant keeps its bundles row and its CTAs lead to it, not to the Stripe checkout", async () => {
+  const { configQaNotes } = await import("../backend/services/funnelQa.js");
+  const click = (n: any, c: any) => { st(n).interaction = { onClick: [c] }; return n; };
+  const build = (sameSection: boolean) => {
+    const t = target();
+    const cart = click(node("button", 31, {}, { content: "IN WINKELWAGEN" }), { url: "www.YOUR_STORE.com/cart/VARIANT_ID:1", target: "", action: "goto-url" });
+    const offers = node("row", 30, { children: [{ width: 100, children: [cart] }] }, { cols: "one" });
+    const first = (t.editor.content as any).children[0];
+    if (sameSection) first.children.push(offers);
+    else (t.editor.content as any).children.push(node("section", 29, { children: [offers] }, { width: "full" }));
+    return t;
+  };
+  const layout: LayoutNode = { kind: "root", style: { desktop: {} }, children: [
+    { kind: "section", eid: "1", style: { desktop: {} }, children: [{ kind: "row", eid: "2", style: { desktop: {} }, children: [
+      { kind: "column", style: { desktop: {} }, children: [{ kind: "button", eid: "13", text: "Bestel nu", style: { desktop: {} }, children: [] }] },
+    ] }] },
+  ] } as any;
+  const actions = (c: NativeConfig) => { const out: any[] = []; walkConfig(c.editor.content, (n) => { for (const a of st0(n)) out.push([n.id, a.action, a.element || a.url]); }); return out; };
+  const st0 = (n: any) => n.parent_states?.default?.states?.default?.interaction?.onClick ?? [];
+  for (const same of [true, false]) {
+    const { config, report } = convertPage(build(same), layout, { asset: () => null, page: "content" });
+    const found = actions(config);
+    assert.deepEqual(found.find(([id]) => id === 13), [13, "goto-element", "#30"]);
+    assert.deepEqual(found.filter(([id]) => id === 31), [[31, "goto-url", "www.YOUR_STORE.com/cart/VARIANT_ID:1"]]);
+    assert.ok(!found.some(([, action]) => action === "next-step"));
+    assert.ok(!report.removed.includes(30) && !report.removed.includes(31));
+    assert.equal(configQaNotes(config).filter((n) => /VARIANT_ID/.test(n)).length, 1);
+  }
+  // The Stripe variant has no cart buttons: its CTAs still go to the next step.
+  const stripe = convertPage(target(), layout, { asset: () => null, page: "content" }).config;
+  assert.deepEqual(actions(stripe).find(([id]) => id === 13)?.[1], "next-step");
+});

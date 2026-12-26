@@ -1,15 +1,16 @@
+import type { StoreSelection } from "../repositories/store.repository.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite } from "./atomicWrite.js";
-import { readInputs } from "./inputs.js";
+import { bundleCosts, readInputs, type BundleCost } from "./inputs.js";
 import { jobPaths, type JobPaths } from "./mediaJobs.js";
 import { prepareShopifyBundleImages, shopifyCsvSignature, writeShopifyProductCsv, type BundleImages, type ShopifyCsvState } from "./shopifyProductCsv.js";
 
 /**
  * The workflow is where products and campaigns are born in Cortex (user, 2026-12-20):
  * saving the parameters creates the product (ec_products) with what is known then
- * (Shopify id, unit cost, default shipping, status, product photo); choosing the brand in
+ * (Shopify id, total cost of each bundle, status, product photo); choosing the brand in
  * Brand & Media renames it (no ™, no market); the Ads session, once the funnel exists and the
  * Meta file is generated, creates the campaign (ec_campaigns, active, "NL - Brand", funnel URL,
  * start date, daily budget). Each step only creates once and updates afterwards.
@@ -18,8 +19,8 @@ import { prepareShopifyBundleImages, shopifyCsvSignature, writeShopifyProductCsv
  */
 
 export interface CortexRepository {
-  insertProduct(fields: ProductRow & { name: string }): Promise<string>;
-  updateProduct(id: string, fields: ProductRow): Promise<void>;
+  insertProduct(fields: ProductRow & { name: string }, store?: StoreSelection): Promise<string>;
+  updateProduct(id: string, fields: ProductRow, store?: StoreSelection): Promise<void>;
   uploadImage(objectPath: string, bytes: Buffer, contentType: string): Promise<string>;
   insertCampaign(fields: CampaignRow & { productId: string }): Promise<string>;
   updateCampaign(id: string, fields: CampaignRow): Promise<void>;
@@ -29,6 +30,7 @@ export interface ProductRow {
   shopify_product_id?: string | null;
   unit_cost_eur?: number;
   default_shipping_eur?: number;
+  bundle_costs_eur?: BundleCost[] | null;
   status?: "active" | "inactive" | "archived";
   image_url?: string | null;
 }
@@ -106,23 +108,26 @@ async function syncProduct(id: string, repo: CortexRepository, paths: JobPaths, 
     const brand = await brandFile(id, paths);
     const name = plainProductName(brand?.brandName || record.productName || "") || "Produto sem nome";
     const p = record.inputs.product;
+    const costs = bundleCosts(record.inputs);
     const fields: ProductRow = {
       name,
       shopify_product_id: p?.shopifyProductId ?? null,
-      unit_cost_eur: p?.unitCostEur ?? 0,
-      default_shipping_eur: p?.defaultShippingEur ?? 0,
+      bundle_costs_eur: costs,
+      // The two older columns are only for products without the bundle table.
+      ...(costs ? {} : { unit_cost_eur: p?.unitCostEur ?? 0, default_shipping_eur: p?.defaultShippingEur ?? 0 }),
       status: p?.status ?? "active",
     };
     const image = await productImage(id, paths, record.inputs.productImage, record.projectPath);
     const imageHash = image ? createHash("sha256").update(image.bytes).digest("hex").slice(0, 16) : null;
-    if (!link.productId) link.productId = await repo.insertProduct({ ...fields, name });
+    const store = { storeId: record.inputs.storeId, currency: record.inputs.currency };
+    if (!link.productId) link.productId = await repo.insertProduct({ ...fields, name }, store);
     if (image && imageHash !== link.image) {
       fields.image_url = await repo.uploadImage(`products/${link.productId}-${imageHash}.${image.ext}`, image.bytes, image.contentType);
       link.image = imageHash;
       link.imageUrl = fields.image_url;
     }
     if (image && imageHash === link.image && link.imageUrl) fields.image_url = link.imageUrl;
-    await repo.updateProduct(link.productId, fields);
+    await repo.updateProduct(link.productId, fields, store);
     link.productName = name;
     link.error = null;
   } catch (error) {

@@ -408,14 +408,25 @@ export function responsiveCapturedWidths(root: Element, snapshot: VisualSnapshot
     e.style.marginRight = 'calc(50% - 50vw)';
   }
 }
+export function pruneMappedSource(root: Element, map: PageMap, snapshot: VisualSnapshot) {
+  const metrics=new Map(snapshot.nodes.map(n=>[n.id,n]));
+  const grids=[...root.querySelectorAll('*')].filter(e=>metrics.get(e.getAttribute('data-visual-node')||'')?.style.display==='grid')
+    .map(element=>({element,children:[...element.children].filter(e=>!e.matches('style,script,link')).length}));
+  const mapped=new MappedView(map,root,snapshot);
+  const dropped=new Set(map.sections.filter(s=>isDropped(s.role)).flatMap(s=>s.items));
+  mapped.cut(n=>dropped.has(n));
+  for(const {element,children} of grids)if(children>1&&root.contains(element)&&[...element.children].filter(e=>!e.matches('style,script,link')).length===1){
+    (element as HTMLElement).style.gridTemplateColumns='minmax(0, 1fr)';
+    (element as HTMLElement).style.columnGap='0px';
+  }
+}
+
 function sourceBody(bundle: VisualBundle, page: "advertorial" | "content", map?: PageMap, source?: PageCapture, view = "desktop") {
   const d = parseHTML(bundle.html).document;
   responsiveCapturedWidths(d.body, bundle.snapshot);
   if (map && source) {
     annotateEditorial(d.body, source, view);
-    const mapped = new MappedView(map, d.body, bundle.snapshot);
-    const dropped = new Set(map.sections.filter(s => isDropped(s.role)).flatMap(s => s.items));
-    mapped.cut(n => dropped.has(n));
+    pruneMappedSource(d.body,map,bundle.snapshot);
     return { doc: d, main: d.body as Element, actions: [], sidebar: undefined };
   }
   const actions: {
@@ -1149,6 +1160,36 @@ function fillFromBlock(target: Element, block: TextBlock) {
     target.setAttribute("data-funnel-block", block.id);
   }
 }
+
+/** Localize the existing template UI when the destination is not Dutch.
+ * Source copy and already bound fields retain their original cache keys. */
+export function templateTranslationBlocks(root: Element, locale: string, blocks: TextBlock[]) {
+  if (/^nl(?:-|$)/i.test(locale)) return;
+  const walker = root.ownerDocument.createTreeWalker(root, 4);
+  let node: Node | null;
+  const candidates: Node[] = [];
+  while ((node = walker.nextNode())) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('style,script,noscript,[data-composition-scope],[data-hidden-template-sample],[data-funnel-block],[data-funnel-text]')) continue;
+    candidates.push(node);
+  }
+  for (const node of candidates) {
+    const parent = node.parentElement!;
+    const source = (node.nodeValue || '').replace(/\s+/g,' ').trim();
+    const monetary=/^[\d\s.,€$£¥]+\s*(?:kr|[A-Z]{3})?$/i;
+    if (!/[\p{L}]{2}/u.test(source) || /^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(source) || monetary.test(source) || monetary.test((parent.textContent||'').trim())) continue;
+    // Keep a direct-text marker stable after serializing and parsing HTML:
+    // linkedom splits entity-encoded non-breaking spaces into sibling nodes.
+    node.nodeValue=(node.nodeValue||'').replace(/\s+/g,' ');
+    const id = 'ui' + sha(source);
+    const index = [...parent.childNodes].findIndex(child => child === node);
+    const ids = (parent.getAttribute('data-funnel-text') || '').split(/\s+/).filter(Boolean);
+    if (!ids.includes(id)) ids.push(id);
+    parent.setAttribute('data-funnel-text', ids.join(' '));
+    parent.setAttribute('data-funnel-text-' + id, String(index));
+    if (!blocks.some(b => b.id === id)) blocks.push({id,source,kind:'html',section:'template-ui',textNode:index});
+  }
+}
 /** Hide an optional template element (sample scarcity/urgency/price) without data. */
 /** A row (icon box + text box) whose text was hidden would still show its icon
  *  (an empty ✓ for USP 4–5, an empty red discount pill): hide the whole row. */
@@ -1178,6 +1219,12 @@ function hideOptional(e: Element | null | undefined) {
     wrapper.style.display = "none";
     wrapper.setAttribute("data-hidden-template-sample", "true");
   }
+}
+
+/** The Library's sample expert recommendation is not product evidence. */
+export function hideUnprovenSidebarRecommendation(sidebar: Element) {
+  for(const e of sidebar.querySelectorAll('p'))
+    if(/Aanbevolen\s+door\s+(?:experts|specialisten|professionals)/i.test(e.textContent||'')&&!e.matches('[data-funnel-block],[data-funnel-text]')&&!e.querySelector('[data-funnel-block],[data-funnel-text]')) hideOptional(e);
 }
 
 export function fillHero(
@@ -1373,8 +1420,7 @@ export function fillHero(
   if (testimonial && sourceTestimonial && alreadyShown)
     hideOptional(testimonialCard(testimonial, hero)); // no duplicate quote
   else if (testimonial && sourceTestimonial) {
-    testimonial.innerHTML = sourceTestimonial.source;
-    testimonial.setAttribute("data-funnel-block", sourceTestimonial.id);
+    fillFromBlock(testimonial, sourceTestimonial);
     if(facts.reviewPhoto){
       for(let box:Element|null=testimonial.parentElement;box&&hero.contains(box);box=box.parentElement){
         const avatar=[...box.querySelectorAll('img')].find(i=>{
@@ -1444,6 +1490,14 @@ export function finishComparison(root: Document | Element, p: Pick<CompositionPr
       photo.setAttribute("alt", p.productName);
     }
   }
+}
+
+/** A press image keeps the width the competitor showed it at: one image can be a
+ *  strip of four logos (Ear Cleaner 2026-12-24), which a fixed 140px made illegible. */
+export function pressImageStyle(snapshot: Pick<VisualSnapshot, "nodes">, source: Element) {
+  const shown = snapshot.nodes.find(node => node.id === source.getAttribute("data-visual-node"))?.rect.width;
+  const width = shown && shown > 20 ? Math.round(shown) : 140;
+  return `width:${width}px!important;max-width:100%!important;height:auto!important;object-fit:contain`;
 }
 
 /** Use the Library's real benefit components, never a hand-written replica. */
@@ -1916,6 +1970,7 @@ function fillShellFields(
   if (page === "advertorial" && components.sidebar) {
     const sidebar = d.querySelector(components.sidebar);
     if (sidebar) {
+      hideUnprovenSidebarRecommendation(sidebar);
       const usps = [...sidebar.querySelectorAll("p")].filter((e) =>
         /^USP\d?$/i.test(visibleText(e)),
       );
@@ -2658,7 +2713,7 @@ export async function composeVisualPages(
                   const copy = semanticMap.kinds[n - 1] === "text" ? mapped.copy(n, "p") : source.cloneNode(true) as Element;
                   if (copy) {
                     if (copy.matches("img,video"))
-                      copy.setAttribute("style", "width:140px!important;max-width:100%!important;height:auto!important;object-fit:contain");
+                      copy.setAttribute("style", pressImageStyle(original.snapshot, source));
                     else (copy as HTMLElement).style.maxWidth = "100%";
                     proof.append(copy);
                   }
@@ -2721,7 +2776,7 @@ export async function composeVisualPages(
               (button.closest('.btn-container')||button).remove();
           }
           if (semanticMap && page === 'content' && !['template','source'].includes(stage))
-            adaptMappedCommerce(body.main,semanticMap,original.snapshot,p);
+            { adaptMappedCommerce(body.main,semanticMap,original.snapshot,p,components.adaptationCatalogue||{},view); finishComparison(body.doc,p); }
           if (semanticMap && page === 'content' && !['template','source'].includes(stage))
             adaptMappedReviews(body.main,semanticMap,original.snapshot,components.adaptationCatalogue||{},view,await ensureMarketFlags(project,projectLocale(project)));
           if(semanticMap && page==='content'){
@@ -2837,6 +2892,7 @@ export async function composeVisualPages(
         if (!["template", "source"].includes(stage)) {
           authorizedTemplateText(d, p);
           nativeDisclosures(d);
+          if (!fixed) templateTranslationBlocks(d.body, p.locale || projectLocale(project), blocks);
         }
         // Checkout, upsells and thank-you pages: our logo and the funnel colour too.
         if (fixed && !["template", "source"].includes(stage)) brandFixedPage(d, visual.components || {}, p);

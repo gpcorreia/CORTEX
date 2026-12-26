@@ -35,3 +35,23 @@ test('editor handles noopener tabs and rejects a different page before any save'
     assert.equal(context.pages().length, 1);
   } finally { await browser.close(); }
 });
+
+test('a variant at 0% is hidden by the Active filter: it is found under All, never swapped for the visible one', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const context = await browser.newContext();
+    const row = (id: number) => `<div class="variant-row"><img src="data:image/png,preview%3D${id}%26"><span class="variant-row__title" onclick="chosen=${id};document.querySelector('[role=dialog]').hidden=false">Variant ${id}</span></div>`;
+    await context.route('https://app.funnelish.com/**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+      <button data-testid="step-header-edit" onclick="edit(1)">Edit page</button>
+      <button onclick="document.body.insertAdjacentHTML('beforeend', inactive)">All · 2</button><button>Active · 1</button>
+      ${row(1)}<div role="dialog" hidden><button onclick="edit(chosen)">Edit page</button></div>
+      <script>var chosen=0, inactive=${JSON.stringify(row(2))};function edit(id){window.open('https://editor.v2.funnelish.com/?mode=funnel_page&funnel=10&step=20&sessionId=test&page='+id)}</script>` }));
+    await context.route('https://editor.v2.funnelish.com/**', r => r.fulfill({ contentType: 'text/html', body: 'Native editor' }));
+    for (const pageId of [2, 1]) {
+      const page = await context.newPage();
+      const editor = await openPageEditor(page, { funnelId: 10, stepId: 20, pageId });
+      assert.equal(new URL(editor.url()).searchParams.get('page'), String(pageId));
+      await editor.close(); await page.close();
+    }
+  } finally { await browser.close(); }
+});

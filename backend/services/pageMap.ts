@@ -152,7 +152,7 @@ export function mergeItems(desktop: Found[], mobile: Found[], limit = 900): (Pag
 export class MappedView {
   readonly numbers = new Map<Element, number[]>();
   private readonly byNumber = new Map<number, { element: Element; block?: string }[]>();
-  constructor(readonly map: PageMap, readonly root: Element, snapshot: VisualSnapshot) {
+  constructor(readonly map: PageMap, readonly root: Element, readonly snapshot: VisualSnapshot) {
     const index = new Map(map.keys.map((k, i) => [k, i + 1]));
     const last = new Map<string, number>();
     map.keys.forEach((k, i) => last.set(base(k), i + 1));
@@ -185,6 +185,11 @@ export class MappedView {
 
   /** Removes the largest boxes that hold only dropped items; returns what left. */
   cut(drop: (n: number) => boolean, removed: (e: Element) => void = () => {}) {
+    const metrics = new Map(this.snapshot.nodes.map(n => [n.id,n]));
+    const smallDecoration = (e: Element) => {
+      const images=[...(e.matches('img,svg')?[e]:[]),...e.querySelectorAll('img,svg')];
+      return !textOf(e) && images.length>0 && images.every(image=>{const r=metrics.get(image.getAttribute('data-visual-node')||'')?.rect;return r&&r.width<=40&&r.height<=40;});
+    };
     const count = (e: Element): [number, number] => {
       let keep = 0, gone = 0;
       for (const n of this.numbers.get(e) || []) if (n < 0 || drop(n)) gone++; else keep++;
@@ -205,7 +210,7 @@ export class MappedView {
         if (state[i] === "plain") {
           // Dividers and icons follow their neighbours: beside only dropped boxes they go too.
           const before = state.slice(0, i).reverse().find((s) => s !== "plain"), after = state.slice(i + 1).find((s) => s !== "plain");
-          if (!(before || after) || before === "keep" || after === "keep") return;
+          if (!(before || after) || ((before === "keep" || after === "keep") && !(after === "gone" && smallDecoration(c)))) return;
         }
         removed(c);
         c.remove();

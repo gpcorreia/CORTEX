@@ -372,11 +372,12 @@ export function renderComposedPage(capture:PageCapture,translations:Record<strin
   applyMedia(d,capture,media);
   if(capture.approvedFacts?.productName){
     const name=capture.approvedFacts.productName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    const repeated=new RegExp('^((?:\\s*<[^>]+>)*\\s*)'+name+'[™®]?\\s*(?:[—–:-]|\\|)\\s*','i');
+    const repeated=new RegExp('^((?:\\s*<[^>]+>)*\\s*)'+name+'[™®]?(?=\\s|<|$)\\s*(?:[—–:-]|\\|)?\\s*','i');
     const labelled=new RegExp('^'+name+'[™®]?\\s*\\|','i');
     for(const field of d.querySelectorAll('[data-funnel-block],[data-funnel-text]')){
       const heading=field.parentElement?.closest('p,h1,h2,h3');
-      if(heading&&heading!==field&&labelled.test((heading.textContent||'').trim()))
+      const before=heading?.innerHTML.slice(0,heading.innerHTML.indexOf(field.outerHTML)).replace(/<[^>]*>/g,'').trim()||'';
+      if(heading&&heading!==field&&labelled.test(before))
         field.innerHTML=field.innerHTML.replace(repeated,'$1');
     }
   }

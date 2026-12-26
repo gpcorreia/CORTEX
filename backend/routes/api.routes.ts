@@ -1,3 +1,4 @@
+import { listStores } from "../repositories/store.repository.js";
 import { Router } from "express";
 import multer from "multer";
 import type { config } from "../config.js";
@@ -46,6 +47,7 @@ export function apiRoutes(
 
   router.get("/status", controller.getStatus);
   router.get("/commerce", getCommerce);
+  router.get("/stores", async (_req, res) => { res.json({ stores: await listStores() }); });
   router.get("/research", controller.getResearch);
   router.get("/competitors", competitorController.getCompetitors);
   router.get("/product-research/candidates", controller.listCandidates);

@@ -37,6 +37,12 @@ export const env = {
   get shopifyDomain() {
     return setting("SHOPIFY_SHOP_DOMAIN");
   },
+  /** Store of one market only (SHOPIFY_SHOP_DOMAIN_NO); empty: the market uses the main store. */
+  shopifyMarket(country: string) {
+    const c = /^[A-Z]{2}$/.test(country) ? country : "";
+    const own = (name: string) => (c ? setting(`${name}_${c}`) : "");
+    return { domain: own("SHOPIFY_SHOP_DOMAIN"), token: own("SHOPIFY_ADMIN_ACCESS_TOKEN"), clientId: own("SHOPIFY_CLIENT_ID"), clientSecret: own("SHOPIFY_CLIENT_SECRET") };
+  },
   get shopifyToken() {
     return setting("SHOPIFY_ADMIN_ACCESS_TOKEN");
   },

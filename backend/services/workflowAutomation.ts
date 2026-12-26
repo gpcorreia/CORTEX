@@ -177,7 +177,7 @@ export async function continueAfterDownload(
       const counts = `${moved.filter((m) => m.product).length} com o produto, ${moved.filter((m) => m.foreignText).length} com texto por traduzir`;
       await saveTriage(id, paths, {
         reviewVersion,
-        moved: moved.map(({ path, product, foreignText }) => ({ path, product, foreignText })),
+        moved: moved.map(({ path, product, foreignText, hero }) => ({ path, product, foreignText, ...(hero === true ? { hero: true } : {}) })),
         usage: result.usage,
         cached: result.cached,
         status: "completed",

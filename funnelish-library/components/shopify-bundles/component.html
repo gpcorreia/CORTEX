@@ -1,0 +1,1510 @@
+<!-- ========================================
+     01. GENERAL CONFIGURATION
+     Filled by section 5 from the parameters
+======================================== -->
+
+<script>
+(function () {
+
+    const CONFIG = __BUNDLES_CONFIG__;
+
+
+    /* ====================================
+       INTERNAL COMPONENT INITIALIZATION
+       DO NOT EDIT BELOW
+    ==================================== */
+
+    const script = document.currentScript;
+
+    function initialize() {
+
+        let root = script.nextElementSibling;
+
+        while (root && !root.matches(".bundle-offers")) {
+            root = root.nextElementSibling;
+        }
+
+        if (!root || root.dataset.initialized === "true") {
+            return;
+        }
+
+        const grid = root.querySelector(".bo-grid");
+
+        if (!grid) return;
+
+        root.dataset.initialized = "true";
+
+
+        /* ====================================
+           AUTOMATIC COLOR GENERATION
+        ==================================== */
+
+        const validHex = /^#[0-9a-fA-F]{6}$/;
+
+        const brand = validHex.test(CONFIG.brandColor)
+            ? CONFIG.brandColor
+            : "#514536";
+
+        function hexToRgb(hex) {
+
+            return [
+                parseInt(hex.slice(1, 3), 16),
+                parseInt(hex.slice(3, 5), 16),
+                parseInt(hex.slice(5, 7), 16)
+            ];
+
+        }
+
+        function mixColors(color1, color2, weight) {
+
+            const a = hexToRgb(color1);
+            const b = hexToRgb(color2);
+
+            return "#" + a.map(function (value, index) {
+
+                return Math.round(
+                    value * weight +
+                    b[index] * (1 - weight)
+                ).toString(16).padStart(2, "0");
+
+            }).join("");
+
+        }
+
+        function transparentColor(hex, opacity) {
+
+            const rgb = hexToRgb(hex);
+
+            return `rgba(${rgb.join(",")},${opacity})`;
+
+        }
+
+        function luminance(hex) {
+
+            const rgb = hexToRgb(hex).map(function (value) {
+
+                const channel = value / 255;
+
+                return channel <= 0.04045
+                    ? channel / 12.92
+                    : Math.pow(
+                        (channel + 0.055) / 1.055,
+                        2.4
+                    );
+
+            });
+
+            return (
+                rgb[0] * 0.2126 +
+                rgb[1] * 0.7152 +
+                rgb[2] * 0.0722
+            );
+
+        }
+
+        function contrastColor(hex) {
+
+            return luminance(hex) > 0.179
+                ? "#000000"
+                : "#FFFFFF";
+
+        }
+
+        const hoverColor = mixColors(
+            brand,
+            "#000000",
+            0.85
+        );
+
+        const colors = {
+
+            "--brand-color": brand,
+
+            "--brand-hover": hoverColor,
+
+            "--brand-dark": mixColors(
+                brand, "#000000", 0.55
+            ),
+
+            "--brand-light": mixColors(
+                brand, "#FFFFFF", 0.15
+            ),
+
+            "--brand-soft": mixColors(
+                brand, "#FFFFFF", 0.07
+            ),
+
+            "--brand-transparent": transparentColor(
+                brand, 0.10
+            ),
+
+            "--text-color": mixColors(
+                brand, "#202020", 0.20
+            ),
+
+            "--muted-color": mixColors(
+                brand, "#666666", 0.25
+            ),
+
+            "--border-color": mixColors(
+                brand, "#FFFFFF", 0.18
+            ),
+
+            "--shadow-color": transparentColor(
+                brand, 0.12
+            ),
+
+            "--shadow-hover": transparentColor(
+                brand, 0.23
+            ),
+
+            "--button-text": contrastColor(brand),
+
+            "--hover-text": contrastColor(hoverColor)
+
+        };
+
+        Object.entries(colors).forEach(function (entry) {
+
+            root.style.setProperty(entry[0], entry[1]);
+
+        });
+
+
+        /* ====================================
+           CURRENCY FORMATTING
+        ==================================== */
+
+        const moneyFormatter = new Intl.NumberFormat(
+
+            CONFIG.locale,
+
+            {
+                style: "currency",
+                currency: CONFIG.currency,
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2
+            }
+
+        );
+
+        const ratingFormatter = new Intl.NumberFormat(
+
+            CONFIG.locale,
+
+            {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1
+            }
+
+        );
+
+        function formatMoney(value) {
+
+            /* 1124.5 -> "1 124,50 kr", 1299 -> "1 299 kr" */
+            return Number.isInteger(Math.round(value * 100) / 100)
+                ? moneyFormatter.format(value)
+                : new Intl.NumberFormat(CONFIG.locale, { style: "currency", currency: CONFIG.currency }).format(value);
+
+        }
+
+        function formatRating(value) {
+
+            return ratingFormatter.format(value);
+
+        }
+
+
+        /* ====================================
+           HTML AND URL VALIDATION
+        ==================================== */
+
+        function escapeHTML(value) {
+
+            return String(value).replace(
+
+                /[&<>"']/g,
+
+                function (character) {
+
+                    return {
+
+                        "&": "&amp;",
+                        "<": "&lt;",
+                        ">": "&gt;",
+                        '"': "&quot;",
+                        "'": "&#39;"
+
+                    }[character];
+
+                }
+
+            );
+
+        }
+
+        function normalizeUrl(value) {
+
+            if (typeof value !== "string") {
+                return null;
+            }
+
+            let url = value.trim();
+
+            if (
+                !url ||
+                /YOUR_STORE|VARIANT_ID|URL_IMAGEM|URL_CHECKOUT/i.test(url)
+            ) {
+                return null;
+            }
+
+            if (url.startsWith("www.")) {
+
+                url = "https://" + url;
+
+            }
+
+            try {
+
+                const parsed = new URL(url);
+
+                if (
+                    parsed.protocol !== "https:" &&
+                    parsed.protocol !== "http:"
+                ) {
+                    return null;
+                }
+
+                return parsed.href;
+
+            } catch {
+
+                return null;
+
+            }
+
+        }
+
+
+        /* ====================================
+           AUTOMATIC PRICE CALCULATIONS
+        ==================================== */
+
+        const offers = CONFIG.offers
+
+            .filter(function (offer) {
+
+                return (
+
+                    Number.isFinite(offer.price) &&
+
+                    Number.isFinite(offer.originalPrice) &&
+
+                    Number.isInteger(offer.quantity) &&
+
+                    offer.quantity > 0 &&
+
+                    offer.price > 0 &&
+
+                    offer.originalPrice > 0
+
+                );
+
+            })
+
+            .map(function (offer) {
+
+                const savings = Math.max(
+
+                    0,
+
+                    Math.round(
+                        (offer.originalPrice - offer.price) * 100
+                    ) / 100
+
+                );
+
+                const discount = Math.floor(
+
+                    savings / offer.originalPrice * 100
+
+                );
+
+                return {
+
+                    ...offer,
+
+                    savings: savings,
+
+                    discount: discount,
+
+                    unitPrice: offer.price / offer.quantity,
+
+                    totalPieces:
+                        offer.quantity * CONFIG.piecesPerSet,
+
+                    validImage: normalizeUrl(offer.image),
+
+                    validCheckout: normalizeUrl(offer.checkoutUrl)
+
+                };
+
+            });
+
+
+        /* ====================================
+           AUTOMATIC BEST VALUE
+        ==================================== */
+
+        const bestValueOffer = offers.reduce(
+
+            function (best, current) {
+
+                if (!best) return current;
+
+                return current.unitPrice < best.unitPrice
+                    ? current
+                    : best;
+
+            },
+
+            null
+
+        );
+
+
+        /* ====================================
+           GENERATE OFFER CARDS
+        ==================================== */
+
+        function renderOffer(offer) {
+
+            const labels = CONFIG.labels;
+
+            const isFeatured =
+                offer.quantity === CONFIG.bestsellerQuantity;
+
+            const isBestValue =
+
+                CONFIG.autoBestValue &&
+
+                bestValueOffer &&
+
+                offer.quantity === bestValueOffer.quantity;
+
+            const hasDiscount = offer.savings > 0;
+
+
+            /* HEADER */
+
+            let headerText = labels.standardOffer;
+
+            if (hasDiscount && offer.discount > 0) {
+
+                headerText =
+                    `${labels.save} ${offer.discount} %`;
+
+            }
+
+            if (isBestValue) {
+
+                headerText = labels.bestValue;
+
+            }
+
+            if (isFeatured) {
+
+                headerText = labels.bestseller;
+
+            }
+
+
+            /* PRODUCT IMAGE */
+
+            const imageHTML = offer.validImage
+
+                ? `
+                    <img
+                        class="bo-image"
+                        src="${escapeHTML(offer.validImage)}"
+                        alt="${offer.quantity} ${escapeHTML(labels.set)}"
+                        loading="lazy"
+                        decoding="async"
+                    >
+                `
+
+                : `
+                    <div class="bo-image-placeholder">
+                        ${offer.quantity} ${escapeHTML(labels.set)}
+                    </div>
+                `;
+
+
+            /* PIECES */
+
+            const piecesHTML = CONFIG.showPieces
+
+                ? `
+                    <p class="bo-pieces">
+                        ${offer.totalPieces}
+                        ${escapeHTML(labels.pieces)}
+                    </p>
+                `
+
+                : "";
+
+
+            /* RATING */
+
+            const ratingHTML = CONFIG.showRating
+
+                ? `
+                    <div
+                        class="bo-rating"
+                        aria-label="${formatRating(CONFIG.rating)} / 5"
+                    >
+
+                        <span
+                            class="bo-stars"
+                            aria-hidden="true"
+                        >
+                            ★★★★★
+                        </span>
+
+                        <span class="bo-rating-value">
+                            ${formatRating(CONFIG.rating)}
+                        </span>
+
+                    </div>
+                `
+
+                : "";
+
+
+            /* ORIGINAL PRICE */
+
+            const originalPriceHTML = hasDiscount
+
+                ? `
+                    <span class="bo-original-price">
+                        ${formatMoney(offer.originalPrice)}
+                    </span>
+
+                    <span class="bo-price-separator">
+                        ·
+                    </span>
+                `
+
+                : "";
+
+
+            /* DISCOUNT BADGE */
+
+            const savingsLabels = [];
+
+            if (hasDiscount && offer.discount > 0) {
+
+                savingsLabels.push(
+                    `${labels.save} ${offer.discount} %`
+                );
+
+            }
+
+            if (CONFIG.freeShipping) {
+
+                savingsLabels.push(labels.freeShipping);
+
+            }
+
+            const savingsHTML = savingsLabels.length
+
+                ? `
+                    <div class="bo-savings">
+                        ${escapeHTML(savingsLabels.join(" · "))}
+                    </div>
+                `
+
+                : "";
+
+
+            /* TOTAL SAVINGS */
+
+            const totalSavingsHTML =
+
+                CONFIG.showTotalSavings && hasDiscount
+
+                ? `
+                    <p class="bo-total-savings">
+                        ${escapeHTML(labels.totalSavings)}
+                        ${formatMoney(offer.savings)}
+                    </p>
+                `
+
+                : "";
+
+
+            /* ====================================
+               INDIVIDUAL CHECKOUT URL
+            ==================================== */
+
+            const buttonHTML = offer.validCheckout
+
+                ? `
+                    <a
+                        class="bo-button"
+                        href="${escapeHTML(offer.validCheckout)}"
+                        target="_self"
+                        aria-label="${escapeHTML(labels.buyNow)}: ${offer.quantity} ${escapeHTML(labels.set)}"
+                    >
+
+                        <span>
+                            ${escapeHTML(labels.buyNow)}
+                        </span>
+
+                        <span
+                            class="bo-arrow"
+                            aria-hidden="true"
+                        >
+                            →
+                        </span>
+
+                    </a>
+                `
+
+                : `
+                    <button
+                        class="bo-button"
+                        type="button"
+                        disabled
+                    >
+                        ${escapeHTML(labels.buyNow)}
+                        <span class="bo-arrow">→</span>
+                    </button>
+                `;
+
+
+            /* COMPLETE CARD */
+
+            return `
+
+                <article class="bo-card ${isFeatured ? "is-featured" : ""}">
+
+                    <div class="bo-header">
+
+                        ${escapeHTML(headerText)}
+
+                    </div>
+
+
+                    <div class="bo-body">
+
+
+                        <div class="bo-image-wrapper">
+
+                            ${imageHTML}
+
+                        </div>
+
+
+                        <div class="bo-information">
+
+
+                            <h3 class="bo-title">
+
+                                ${offer.quantity}
+                                ${escapeHTML(labels.set)}
+
+                            </h3>
+
+
+                            ${piecesHTML}
+
+
+                            ${ratingHTML}
+
+
+                            <p class="bo-price">
+
+                                ${formatMoney(offer.price)}
+
+                            </p>
+
+
+                            <div class="bo-price-details">
+
+                                ${originalPriceHTML}
+
+                                <span class="bo-unit-price">
+
+                                    ${formatMoney(offer.unitPrice)}/${escapeHTML(labels.unit)}
+
+                                </span>
+
+                            </div>
+
+
+                            ${savingsHTML}
+
+
+                            ${totalSavingsHTML}
+
+
+                        </div>
+
+
+                    </div>
+
+
+                    <div class="bo-footer">
+
+                        ${buttonHTML}
+
+                    </div>
+
+
+                </article>
+
+            `;
+
+        }
+
+
+        /* RENDER COMPONENT */
+
+        grid.innerHTML = offers.map(renderOffer).join("");
+
+    }
+
+
+    /* WAIT UNTIL HTML IS AVAILABLE */
+
+    if (document.readyState === "loading") {
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            initialize,
+            { once: true }
+        );
+
+    } else {
+
+        requestAnimationFrame(initialize);
+
+    }
+
+})();
+</script>
+
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+
+/* ========================================
+   02. DESIGN SYSTEM
+======================================== */
+
+.bundle-offers {
+
+    /* AUTOMATIC COLOR FALLBACKS */
+
+    --brand-color: #514536;
+    --brand-hover: #453B2E;
+    --brand-dark: #2D261E;
+    --brand-light: #E5E3E1;
+    --brand-soft: #F3F2F1;
+
+    --text-color: #292929;
+    --muted-color: #666666;
+
+    --border-color: #E3DED7;
+
+    --shadow-color: rgba(0,0,0,0.07);
+    --shadow-hover: rgba(0,0,0,0.13);
+
+    --button-text: #FFFFFF;
+    --hover-text: #FFFFFF;
+
+
+    /* FIXED SEMANTIC COLORS */
+
+    --savings-background: #EAF5E9;
+    --savings-color: #34763B;
+
+    --original-price-color: #888888;
+    --stars-color: #F2AE00;
+
+    --card-background: #FFFFFF;
+
+
+    /* LAYOUT */
+
+    --card-radius: 20px;
+    --card-gap: 16px;
+    --image-width: 76%;
+    --max-width: 1200px;
+
+    width: 100%;
+    max-width: var(--max-width);
+
+    margin: 0 auto;
+    padding: 18px 4px;
+
+    font-family: 'Poppins', sans-serif !important;
+
+    box-sizing: border-box;
+}
+
+.bundle-offers * {
+
+    box-sizing: border-box;
+
+    font-family: 'Poppins', sans-serif !important;
+
+}
+
+
+/* ========================================
+   03. GRID
+======================================== */
+
+.bundle-offers .bo-grid {
+
+    display: grid;
+
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+
+    align-items: stretch;
+
+    gap: var(--card-gap);
+
+    width: 100%;
+
+}
+
+
+/* ========================================
+   04. CARDS
+======================================== */
+
+.bundle-offers .bo-card {
+
+    position: relative;
+
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+
+    background: var(--card-background);
+
+    border: 1px solid var(--border-color);
+    border-radius: var(--card-radius);
+
+    box-shadow:
+        0 5px 18px var(--shadow-color);
+
+    overflow: hidden;
+
+    transition:
+        transform 0.25s ease,
+        box-shadow 0.25s ease,
+        border-color 0.25s ease;
+
+}
+
+.bundle-offers .bo-card.is-featured {
+
+    border: 2px solid var(--brand-color);
+
+    box-shadow:
+        0 8px 26px var(--shadow-hover);
+
+}
+
+
+/* ========================================
+   05. CARD HEADER
+======================================== */
+
+.bundle-offers .bo-header {
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    min-height: 48px;
+
+    padding: 12px 8px;
+
+    background: var(--brand-soft);
+    color: var(--brand-dark);
+
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0.3px;
+
+    text-align: center;
+    text-transform: uppercase;
+
+}
+
+.bundle-offers .is-featured .bo-header {
+
+    background: var(--brand-color);
+
+    color: var(--button-text);
+
+}
+
+
+/* ========================================
+   06. CARD BODY
+======================================== */
+
+.bundle-offers .bo-body {
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    flex: 1;
+
+    padding: 16px 16px 18px;
+
+    text-align: center;
+
+}
+
+.bundle-offers .bo-information {
+
+    width: 100%;
+    min-width: 0;
+
+}
+
+
+/* ========================================
+   07. PRODUCT IMAGE
+======================================== */
+
+.bundle-offers .bo-image-wrapper {
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: var(--image-width);
+
+    aspect-ratio: 1 / 1;
+
+    margin: 0 auto 12px;
+
+    overflow: hidden;
+
+    border-radius: 8px;
+
+}
+
+.bundle-offers .bo-image {
+
+    display: block !important;
+
+    width: 100% !important;
+    height: 100% !important;
+
+    max-width: none !important;
+    max-height: none !important;
+
+    object-fit: contain !important;
+    object-position: center;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    border: none !important;
+
+}
+
+.bundle-offers .bo-image-placeholder {
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 100%;
+    height: 100%;
+
+    background: var(--brand-soft);
+
+    color: var(--brand-dark);
+
+    font-size: 14px;
+    font-weight: 600;
+
+    border-radius: 8px;
+
+}
+
+
+/* ========================================
+   08. BUNDLE TITLE
+======================================== */
+
+.bundle-offers .bo-title {
+
+    color: var(--text-color);
+
+    font-size: 27px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.8px;
+
+    margin: 0 0 4px !important;
+    padding: 0 !important;
+
+}
+
+.bundle-offers .bo-pieces {
+
+    color: var(--muted-color);
+
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+
+    margin: 0 0 12px !important;
+
+}
+
+
+/* ========================================
+   09. RATING
+======================================== */
+
+.bundle-offers .bo-rating {
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 5px;
+
+    margin: 0 0 12px;
+
+}
+
+.bundle-offers .bo-stars {
+
+    color: var(--stars-color) !important;
+
+    font-size: 18px;
+    line-height: 1;
+
+    letter-spacing: 0;
+    white-space: nowrap;
+
+}
+
+.bundle-offers .bo-rating-value {
+
+    color: var(--text-color);
+
+    font-size: 12px;
+    font-weight: 500;
+
+}
+
+
+/* ========================================
+   10. PRICING
+======================================== */
+
+.bundle-offers .bo-price {
+
+    color: var(--brand-dark);
+
+    font-size: clamp(24px, 2.5vw, 36px);
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -1px;
+
+    white-space: nowrap;
+
+    margin: 0 0 10px !important;
+
+}
+
+.bundle-offers .bo-price-details {
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+
+    gap: 4px 7px;
+
+    margin: 0 0 12px;
+
+}
+
+.bundle-offers .bo-original-price {
+
+    color: var(--original-price-color) !important;
+
+    font-size: 13px;
+    font-weight: 400;
+
+    text-decoration: line-through;
+
+}
+
+.bundle-offers .bo-unit-price {
+
+    color: var(--muted-color);
+
+    font-size: 12px;
+    font-weight: 500;
+
+}
+
+.bundle-offers .bo-price-separator {
+
+    color: var(--muted-color);
+
+    opacity: 0.6;
+
+    font-size: 12px;
+
+}
+
+
+/* ========================================
+   11. DISCOUNTS
+   ALWAYS GREEN
+======================================== */
+
+.bundle-offers .bo-savings {
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+
+    gap: 4px;
+
+    padding: 7px 12px;
+
+    background: var(--savings-background);
+
+    color: var(--savings-color) !important;
+
+    border-radius: 30px;
+
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+
+}
+
+.bundle-offers .bo-total-savings {
+
+    color: var(--savings-color) !important;
+
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+
+    margin: 7px 0 0 !important;
+
+}
+
+
+/* ========================================
+   12. CHECKOUT BUTTON
+======================================== */
+
+.bundle-offers .bo-footer {
+
+    margin-top: auto;
+
+    padding: 0 16px 16px;
+
+}
+
+.bundle-offers .bo-button {
+
+    display: flex !important;
+
+    align-items: center;
+    justify-content: center;
+
+    gap: 10px;
+
+    width: 100%;
+    min-height: 49px;
+
+    padding: 12px 16px !important;
+
+    background: #FFFFFF;
+
+    color: var(--brand-dark) !important;
+
+    border: 2px solid var(--brand-color);
+    border-radius: 9px;
+
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+
+    text-align: center;
+    text-decoration: none !important;
+
+    cursor: pointer;
+
+    transition:
+        background 0.2s ease,
+        color 0.2s ease,
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+
+}
+
+.bundle-offers .is-featured .bo-button {
+
+    background: var(--brand-color);
+
+    color: var(--button-text) !important;
+
+}
+
+.bundle-offers .bo-arrow {
+
+    display: inline-block;
+
+    font-size: 19px;
+
+    transition: transform 0.2s ease;
+
+}
+
+.bundle-offers .bo-button:focus-visible {
+
+    outline: 2px solid var(--brand-dark);
+    outline-offset: 3px;
+
+}
+
+.bundle-offers .bo-button:disabled {
+
+    opacity: 0.5;
+
+    cursor: not-allowed;
+
+}
+
+
+/* ========================================
+   13. HOVER INTERACTIONS
+======================================== */
+
+@media (hover: hover) {
+
+    .bundle-offers .bo-card:hover {
+
+        transform: translateY(-5px);
+
+        border-color: var(--brand-color);
+
+        box-shadow:
+            0 12px 30px var(--shadow-hover);
+
+    }
+
+    .bundle-offers a.bo-button:hover {
+
+        background: var(--brand-color);
+
+        color: var(--button-text) !important;
+
+        box-shadow:
+            0 4px 12px var(--shadow-hover);
+
+    }
+
+    .bundle-offers .is-featured a.bo-button:hover {
+
+        background: var(--brand-hover);
+
+        color: var(--hover-text) !important;
+
+    }
+
+    .bundle-offers a.bo-button:hover .bo-arrow {
+
+        transform: translateX(4px);
+
+    }
+
+}
+
+.bundle-offers a.bo-button:active {
+
+    transform: scale(0.98);
+
+}
+
+
+/* ========================================
+   14. TABLET
+======================================== */
+
+@media (max-width: 900px) {
+
+    .bundle-offers {
+
+        --card-gap: 10px;
+        --card-radius: 15px;
+        --image-width: 90%;
+
+    }
+
+    .bundle-offers .bo-body {
+
+        padding: 12px 10px 14px;
+
+    }
+
+    .bundle-offers .bo-title {
+
+        font-size: 23px;
+
+    }
+
+    .bundle-offers .bo-header {
+
+        font-size: 11px;
+
+    }
+
+    .bundle-offers .bo-price {
+
+        font-size: 25px;
+
+    }
+
+    .bundle-offers .bo-footer {
+
+        padding: 0 10px 12px;
+
+    }
+
+    .bundle-offers .bo-savings {
+
+        font-size: 11px;
+
+        padding: 6px 8px;
+
+    }
+
+}
+
+
+/* ========================================
+   15. MOBILE
+======================================== */
+
+@media (max-width: 600px) {
+
+    .bundle-offers {
+
+        --card-gap: 16px;
+        --card-radius: 16px;
+
+        padding: 10px 2px;
+
+    }
+
+    .bundle-offers .bo-grid {
+
+        grid-template-columns: minmax(0, 1fr);
+
+    }
+
+    .bundle-offers .bo-header {
+
+        min-height: 40px;
+
+        padding: 10px;
+
+        font-size: 12px;
+
+    }
+
+    .bundle-offers .bo-body {
+
+        display: grid;
+
+        grid-template-columns:
+            minmax(0, 40%)
+            minmax(0, 1fr);
+
+        column-gap: 14px;
+
+        align-items: center;
+
+        padding: 16px 14px;
+
+    }
+
+    .bundle-offers .bo-image-wrapper {
+
+        grid-column: 1;
+        grid-row: 1;
+
+        width: 100%;
+
+        margin: 0;
+
+    }
+
+    .bundle-offers .bo-information {
+
+        grid-column: 2;
+
+        min-width: 0;
+
+    }
+
+    .bundle-offers .bo-title {
+
+        font-size: 22px;
+
+        margin: 0 0 4px !important;
+
+    }
+
+    .bundle-offers .bo-pieces {
+
+        font-size: 11px;
+
+        margin: 0 0 6px !important;
+
+    }
+
+    .bundle-offers .bo-rating {
+
+        margin: 3px 0 8px;
+
+    }
+
+    .bundle-offers .bo-stars {
+
+        font-size: 15px;
+
+    }
+
+    .bundle-offers .bo-price {
+
+        font-size: 25px;
+
+        margin: 0 0 5px !important;
+
+    }
+
+    .bundle-offers .bo-price-details {
+
+        gap: 3px 5px;
+
+        margin: 0 0 8px;
+
+    }
+
+    .bundle-offers .bo-original-price,
+    .bundle-offers .bo-unit-price {
+
+        font-size: 11px;
+
+    }
+
+    .bundle-offers .bo-savings {
+
+        font-size: 10px;
+
+        padding: 6px 8px;
+
+    }
+
+    .bundle-offers .bo-total-savings {
+
+        font-size: 10px;
+
+        margin: 5px 0 0 !important;
+
+    }
+
+    .bundle-offers .bo-footer {
+
+        padding: 0 14px 14px;
+
+    }
+
+    .bundle-offers .bo-button {
+
+        min-height: 46px;
+
+        font-size: 14px;
+
+    }
+
+}
+
+@media (max-width: 350px) {
+
+    .bundle-offers .bo-body {
+
+        column-gap: 8px;
+
+        padding: 12px 10px;
+
+    }
+
+    .bundle-offers .bo-price {
+
+        font-size: 22px;
+
+    }
+
+}
+
+
+/* ========================================
+   16. ACCESSIBILITY
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .bundle-offers *,
+    .bundle-offers *::before,
+    .bundle-offers *::after {
+
+        transition: none !important;
+        animation: none !important;
+
+    }
+
+}
+
+</style>
+
+
+<!-- ========================================
+     17. HTML CONTAINER
+======================================== -->
+
+<section class="bundle-offers">
+
+    <div class="bo-grid"></div>
+
+</section>

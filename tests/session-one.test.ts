@@ -158,7 +158,7 @@ test("API blocks unapproved product and preserves approved inputs", async () => 
     const runtime = await (
       await fetch(`${base}/api/status`, { headers: authenticatedHeaders })
     ).json();
-    assert.equal(runtime.inputSchema, 8);
+    assert.equal(runtime.inputSchema, 10);
     const deployedOrigin = `https://127.0.0.1:${(server.address() as { port: number }).port}`;
     assert.equal(
       (
@@ -185,4 +185,17 @@ test("API blocks unapproved product and preserves approved inputs", async () => 
     );
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("payments are optional, validated and never redo the brand", async () => {
+  const { brandInputs, paymentsOf } = await import("../backend/services/inputs.js");
+  const base = { competitors: [{ advertorialUrl: null, salesPageUrl: "https://example.com/p" }], createBrand: false, productImage: null, locale: "nb-NO", currency: "NOK" };
+  const old = validateInputs(base), shopify = validateInputs({ ...base, payments: "shopify", bundleUnit: { name: " sett ", pieces: "8" } });
+  assert.equal("payments" in old, false);
+  assert.equal(paymentsOf(old), "both");
+  assert.equal(shopify.payments, "shopify");
+  assert.deepEqual(shopify.bundleUnit, { name: "sett", pieces: 8 });
+  assert.deepEqual(brandInputs(shopify), brandInputs(old));
+  assert.throws(() => validateInputs({ ...base, payments: "paypal" }), /pagamentos/);
+  assert.throws(() => validateInputs({ ...base, bundleUnit: { pieces: "1,5" } }), /Peças/);
 });

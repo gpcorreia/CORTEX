@@ -11,19 +11,67 @@
         "element": 575649,
         "cssId": "comments",
         "revision": "01M9ZHFTTFVB5RPKAJY68JSSE4",
-        "savedAt": "2026-12-16"
+        "savedAt": "2026-12-16",
+        "editedBy": "utilizador, Towella, 2026-12-25 (sombra, foto, bandeira, nome sem cidade, texto sem aspas, linha de compra verificada)"
       },
       "detect": "Secção com título, linha de avaliação opcional e 2 ou mais cartões; cada cartão tem foto, nome curto e texto de avaliação (bandeira e estrelas opcionais). Todos os textos da secção têm de caber nestes campos.",
       "slots": {
-        "title": { "path": [0, 0, 0, 0], "note": "headline: mantém as estrelas do topo; o título aprovado entra num <h3><strong>" },
-        "rating": { "path": [0, 0, 0, 1], "note": "headline: linha de avaliação aprovada num <h2>; escondida se não existir" },
-        "cards": { "path": [0, 1], "note": "container: uma caixa (%) por cartão; repete a última ou retira as que sobram" },
+        "title": {
+          "path": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "note": "headline: mantém as estrelas do topo; o título aprovado entra num <h3><strong>"
+        },
+        "rating": {
+          "path": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "note": "headline: linha de avaliação aprovada num <h2>; escondida se não existir"
+        },
+        "cards": {
+          "path": [
+            0,
+            1
+          ],
+          "note": "container: uma caixa (%) por cartão; repete a última ou retira as que sobram"
+        },
         "card": {
-          "photo": [0, 0],
-          "flag": [0, 1, 0, 0],
-          "name": [0, 1, 1, 0],
-          "stars": [0, 1, 2, 0],
-          "text": [1, 0]
+          "photo": [
+            0,
+            0
+          ],
+          "flag": [
+            0,
+            1,
+            0,
+            0
+          ],
+          "name": [
+            0,
+            1,
+            1,
+            0
+          ],
+          "stars": [
+            0,
+            1,
+            2,
+            0
+          ],
+          "text": [
+            1,
+            0
+          ],
+          "verified": [
+            1,
+            1
+          ]
         }
       }
     },
@@ -31,7 +79,11 @@
       "id": "comparison-table",
       "kind": "custom-html",
       "file": "comparison-table/component.html",
-      "source": { "product": "Veloma", "providedBy": "utilizador", "savedAt": "2026-12-16" },
+      "source": {
+        "product": "Veloma",
+        "providedBy": "utilizador",
+        "savedAt": "2026-12-16"
+      },
       "detect": "Secção com título e 3 ou mais linhas de comparação (texto + ícone da alternativa + ícone do produto), com cabeçalho opcional (nome da alternativa / produto) e imagem do produto opcional.",
       "slots": {
         "title": ".vc-title (o nome do produto, se aparecer no título, fica no <span> de destaque)",
@@ -42,6 +94,20 @@
         "productImage": ".vc-product .vc-product-image",
         "features": ".vc-feature (repetida por linha aprovada; a alternativa leva ✗, o produto ✓)",
         "colours": "variáveis --section-bg … --cross-bg derivadas da cor da marca (cor dos CTAs aprovados)"
+      }
+    },
+    {
+      "id": "shopify-bundles",
+      "kind": "custom-html",
+      "file": "shopify-bundles/component.html",
+      "source": {
+        "product": "Towella",
+        "providedBy": "utilizador",
+        "savedAt": "2026-12-25"
+      },
+      "detect": "Não vem da página aprovada: entra na variante Shopify da sales page, por baixo dos comentários, quando os pagamentos incluem Shopify Payments. É o destino (#bundles) de todos os botões de compra.",
+      "slots": {
+        "config": "__BUNDLES_CONFIG__: preços e quantidades dos parâmetros, fotografias do Brand & Media, cor da marca, textos no idioma do mercado e link do carrinho de cada bundle"
       }
     }
   ]

@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { plainProductName, readCortexLink, syncCortexCampaign, syncCortexProduct, type CortexRepository } from "../backend/services/cortexSync.js";
 import { campaignFromAds } from "../backend/services/workflowAutomation.js";
-import { saveInputs, shopifyId, validateInputs } from "../backend/services/inputs.js";
+import { brandInputs, bundleCosts, saveInputs, shopifyId, validateInputs } from "../backend/services/inputs.js";
 import type { JobPaths } from "../backend/services/mediaJobs.js";
 
 const ID = "a1b2c3d4e5f6a1b2c3d4e5f6";
@@ -29,6 +29,21 @@ function fakeRepo() {
   };
   return { repo, calls, products, campaigns };
 }
+
+test("the workflow forwards the selected store and currency on insert and update", async () => {
+  const { root, paths } = await workspace();
+  const storeId = "12345678-1234-4234-8234-123456789012";
+  const selected: unknown[] = [];
+  const { repo } = fakeRepo();
+  const insert = repo.insertProduct, update = repo.updateProduct;
+  repo.insertProduct = (fields, store) => { selected.push(store); return insert(fields); };
+  repo.updateProduct = (id, fields, store) => { selected.push(store); return update(id, fields); };
+  try {
+    await saveInputs(paths.inputsDir, ID, validateInputs({ ...base, locale: "nb-NO", currency: "NOK", storeId }), "Norway", paths.projectsDir);
+    await syncCortexProduct(ID, repo, paths, { create: true });
+    assert.deepEqual(selected, [{ storeId, currency: "NOK" }, { storeId, currency: "NOK" }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 async function workspace() {
   const root = await mkdtemp(path.join(tmpdir(), "cortex-"));
@@ -57,7 +72,7 @@ test("A new workflow creates its product, takes the brand name and creates one a
 
   const link = await syncCortexProduct(ID, repo, paths, { create: true });
   assert.equal(link!.productId, "p1");
-  assert.deepEqual({ ...products.p1, image_url: undefined }, { name: "Signals Remover", shopify_product_id: null, unit_cost_eur: 4.2, default_shipping_eur: 3.5, status: "active", image_url: undefined });
+  assert.deepEqual({ ...products.p1, image_url: undefined }, { name: "Signals Remover", shopify_product_id: null, bundle_costs_eur: null, unit_cost_eur: 4.2, default_shipping_eur: 3.5, status: "active", image_url: undefined });
   assert.match(products.p1.image_url, /^https:\/\/storage\.example\/products\/p1-[a-f0-9]{16}\.png$/);
 
   // Brand chosen: same row, plain name; the same photo is not uploaded again.
@@ -102,4 +117,33 @@ test("Workflows from before this feature never get a product or a campaign", asy
   const { repo, calls } = fakeRepo();
   assert.equal(await syncCortexCampaign(ID, { market: "NL", funnelUrl: "https://x.example/a", startDate: "2026-12-22", dailyBudget: 50 }, repo, paths), null);
   assert.equal(calls.length, 0);
+});
+
+test("Total costs per bundle are all or none, reach the order import and never redo the brand", async () => {
+  const bundles = [2, 4].map((quantity) => ({ quantity, price: 29.95, compareAtPrice: 60 }));
+  const make = (bundleCostsEur: any) => validateInputs({ ...base, bundles, product: { bundleCostsEur } } as any);
+  const costs = make({ "1": "6,44", "2": "7,34", "4": 9.1 });
+  assert.deepEqual(costs.product!.bundleCostsEur, { "1": 6.44, "2": 7.34, "4": 9.1 });
+  assert.equal(make({ "2": "", "4": "" }).product!.bundleCostsEur, undefined);
+  assert.throws(() => make({ "2": 7.34 }), /falta: 4/);
+  assert.throws(() => make({ "2": 0, "4": 1 }), /maior que zero/);
+  assert.throws(() => make({ "13": 5 }));
+  assert.deepEqual(brandInputs(costs), brandInputs(make({})));
+
+  // Typed totals; unit cost + shipping summed here; the upsell's single unit only when no bundle has it.
+  const upsell = { price: 19.95, compareAtPrice: 30 };
+  assert.deepEqual(bundleCosts(costs), [{ quantity: 1, cost_eur: 6.44 }, { quantity: 2, cost_eur: 7.34 }, { quantity: 4, cost_eur: 9.1 }]);
+  const summed = validateInputs({ ...base, bundles, upsell, product: { unitCostEur: 0.9, defaultShippingEur: 5.54 } } as any);
+  assert.deepEqual(bundleCosts(summed), [{ quantity: 1, cost_eur: 6.44 }, { quantity: 2, cost_eur: 7.34 }, { quantity: 4, cost_eur: 9.14 }]);
+  assert.equal(bundleCosts({ ...summed, upsell: undefined })!.length, bundles.length);
+  assert.equal(bundleCosts(make({})), null);
+
+  const { paths } = await workspace(), { repo, products } = fakeRepo();
+  await saveInputs(paths.inputsDir, ID, costs, "Dentiva", paths.projectsDir);
+  await syncCortexProduct(ID, repo, paths, { create: true });
+  assert.deepEqual(products.p1.bundle_costs_eur, bundleCosts(costs));
+  assert.ok(!("unit_cost_eur" in products.p1));
+  await saveInputs(paths.inputsDir, ID, make({}), "Dentiva", paths.projectsDir);
+  await syncCortexProduct(ID, repo, paths);
+  assert.equal(products.p1.bundle_costs_eur, null);
 });

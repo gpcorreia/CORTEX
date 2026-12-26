@@ -13,14 +13,19 @@ type CachedShopifyToken = {
   refreshAt: number;
 };
 
-let cachedToken: CachedShopifyToken | undefined;
-let pendingTokenRequest: Promise<string> | undefined;
+// One token per store.
+const cachedTokens = new Map<string, CachedShopifyToken>();
+const pendingTokens = new Map<string, Promise<string>>();
 
-export function shopifyConfiguration() {
-  const domain = env.shopifyDomain.toLowerCase();
-  const staticToken = env.shopifyToken;
-  const clientId = env.shopifyClientId;
-  const clientSecret = env.shopifyClientSecret;
+/** `country`: market whose store is wanted ("NO"); without a store of its own it is the main one.
+ *  Stores of the same Shopify account share the app, so only the domain has to be set. */
+export function shopifyConfiguration(country = "") {
+  const market = env.shopifyMarket(country);
+  const domain = (market.domain || env.shopifyDomain).toLowerCase();
+  // A token belongs to one store: never send the main store's to another.
+  const staticToken = market.domain ? market.token : env.shopifyToken;
+  const clientId = (market.domain && market.clientId) || env.shopifyClientId;
+  const clientSecret = (market.domain && market.clientSecret) || env.shopifyClientSecret;
   const hasClientCredentials = Boolean(clientId && clientSecret);
 
   if (!domain || (!staticToken && !hasClientCredentials))
@@ -73,14 +78,15 @@ export function shopifyStatus() {
 }
 
 export function clearShopifyTokenCache() {
-  cachedToken = undefined;
-  pendingTokenRequest = undefined;
+  cachedTokens.clear();
+  pendingTokens.clear();
 }
 
 async function requestClientCredentialsToken(
   request: typeof fetch,
+  country: string,
 ): Promise<string> {
-  const { domain, clientId, clientSecret } = shopifyConfiguration();
+  const { domain, clientId, clientSecret } = shopifyConfiguration(country);
   let response: Response;
 
   try {
@@ -90,6 +96,8 @@ async function requestClientCredentialsToken(
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
+          // Without it Shopify answers an HTML page and the reason is lost.
+          Accept: "application/json",
         },
         body: new URLSearchParams({
           client_id: clientId,
@@ -123,7 +131,7 @@ async function requestClientCredentialsToken(
       ? "O Client Secret está em falta ou não corresponde ao Client ID configurado."
       : shopifyReason.includes("app_not_installed") ||
           shopifyReason.includes("not installed")
-        ? "A app não está instalada nesta loja."
+        ? `A app não está instalada na loja ${domain}. Instala-a a partir do Dev Dashboard do Shopify.`
         : shopifyReason.includes("client id")
           ? "O Client ID é inválido para esta app."
           : "Verifica o Client ID, o Client Secret e a instalação da app na loja.";
@@ -146,27 +154,30 @@ async function requestClientCredentialsToken(
 
   const lifetimeMs = expiresIn * 1000;
   const refreshMarginMs = Math.min(5 * 60 * 1000, lifetimeMs * 0.1);
-  cachedToken = {
+  cachedTokens.set(domain, {
     accessToken,
     refreshAt: Date.now() + lifetimeMs - refreshMarginMs,
-  };
+  });
   return accessToken;
 }
 
 export async function getShopifyAccessToken(
   request: typeof fetch = fetch,
+  country = "",
 ): Promise<string> {
-  const configuration = shopifyConfiguration();
+  const configuration = shopifyConfiguration(country);
 
   // Client credentials take precedence so a stale static token cannot mask them.
   if (!configuration.hasClientCredentials) return configuration.staticToken;
-  if (cachedToken && Date.now() < cachedToken.refreshAt)
-    return cachedToken.accessToken;
+  const { domain } = configuration, cached = cachedTokens.get(domain);
+  if (cached && Date.now() < cached.refreshAt) return cached.accessToken;
 
-  pendingTokenRequest ??= requestClientCredentialsToken(request).finally(() => {
-    pendingTokenRequest = undefined;
-  });
-  return pendingTokenRequest;
+  let pending = pendingTokens.get(domain);
+  if (!pending) {
+    pending = requestClientCredentialsToken(request, country).finally(() => pendingTokens.delete(domain));
+    pendingTokens.set(domain, pending);
+  }
+  return pending;
 }
 
 async function executeShopifyQuery<T>(
@@ -174,8 +185,9 @@ async function executeShopifyQuery<T>(
   variables: Record<string, unknown>,
   request: typeof fetch,
   token: string,
+  country: string,
 ): Promise<Response> {
-  const { domain, version } = shopifyConfiguration();
+  const { domain, version } = shopifyConfiguration(country);
   return request(`https://${domain}/admin/api/${version}/graphql.json`, {
     method: "POST",
     headers: {
@@ -192,6 +204,7 @@ export async function shopifyQuery<T>(
   query: string,
   variables: Record<string, unknown>,
   request: typeof fetch = fetch,
+  country = "",
 ): Promise<T> {
   let response: Response;
   try {
@@ -199,17 +212,19 @@ export async function shopifyQuery<T>(
       query,
       variables,
       request,
-      await getShopifyAccessToken(request),
+      await getShopifyAccessToken(request, country),
+      country,
     );
 
     // A cached client-credentials token can be revoked early. Re-acquire it once.
-    if (response.status === 401 && shopifyConfiguration().hasClientCredentials) {
+    if (response.status === 401 && shopifyConfiguration(country).hasClientCredentials) {
       clearShopifyTokenCache();
       response = await executeShopifyQuery(
         query,
         variables,
         request,
-        await getShopifyAccessToken(request),
+        await getShopifyAccessToken(request, country),
+      country,
       );
     }
   } catch (error) {

@@ -13,6 +13,7 @@ export const getProducts = async (_req: Request, res: Response) => {
 
 export const handleProductCreation = async (req: Request, res: Response) => {
     
+  const store_id = typeof req.body?.store_id === "string" ? req.body.store_id : undefined;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const sku = typeof req.body?.sku === "string" ? req.body.sku.trim() : "";
   const shopifyProductValue = typeof req.body?.shopify_product_id === "string" ? req.body.shopify_product_id.trim() : "";
@@ -32,7 +33,7 @@ export const handleProductCreation = async (req: Request, res: Response) => {
     }
     
     try{
-        const newProduct = await createProduct({ name: name.trim(), sku: sku, shopify_product_id: shopify_product_id, supplier_url: supplier_url, unit_cost_eur: unit_cost_eur, default_shipping_eur: default_shipping_eur, status: status }, image);
+        const newProduct = await createProduct({ store_id, name: name.trim(), sku: sku, shopify_product_id: shopify_product_id, supplier_url: supplier_url, unit_cost_eur: unit_cost_eur, default_shipping_eur: default_shipping_eur, status: status }, image);
 
 
         res.status(201).json({
@@ -41,7 +42,7 @@ export const handleProductCreation = async (req: Request, res: Response) => {
         });
     }catch (error) {
         console.error("Erro ao criar o produto:", error);
-        res.status(500).json({ 
+        res.status((error as Error & { status?: number }).status ?? 500).json({ 
             message: error instanceof Error ? error.message : "Erro ao criar o produto.",
         });
     }

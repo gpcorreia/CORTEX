@@ -1,11 +1,12 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { atomicWrite } from "./atomicWrite.js";
-import { readInputs } from "./inputs.js";
+import { paymentsOf, readInputs } from "./inputs.js";
 import { getMediaJob, jobPaths, type JobPaths } from "./mediaJobs.js";
 import { readApprovedTranslation, getTranslationState } from "./siteTranslation.js";
 import { captureToken, funnelishApi } from "./funnelishApi.js";
-import { loadLibrary } from "./funnelishLibrary.js";
+import { loadLibrary, type StoreOffers } from "./funnelishLibrary.js";
+import { readStoreLinks, refreshStoreLinks } from "./storeLinks.js";
 import { buildTranslationContext } from "./translationContext.js";
 import { conversionFingerprint, readSaveRecord, saveApprovedPages, type SaveRecord } from "./funnelishSave.js";
 import { logWorkflowEvent } from "./workflowRun.js";
@@ -59,6 +60,8 @@ export interface FunnelSetupDeps {
   offers?: (id: string, paths: JobPaths, projectPath: string, funnelId: number) => Promise<ApplyInput | null>;
   /** Set the step products (after the pages are saved). */
   setProducts?: (session: FunnelishSession, input: ApplyInput, log: (m: string) => void) => Promise<ProductsRecord>;
+  /** Shopify checkout link of each bundle, looked up in the store of the market before anything is sent. */
+  storeLinks?: (id: string, paths: JobPaths) => Promise<unknown>;
   /** Fingerprint of the conversion the pages would be saved with now (see conversionFingerprint). */
   converter?: (id: string, paths: JobPaths) => Promise<string>;
 }
@@ -85,7 +88,11 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
   },
   target: (id, paths) => productTarget(id, paths),
   approved: (id, paths) => readApprovedTranslation(id, paths),
-  converter: async (id, paths) => conversionFingerprint(loadLibrary(paths.root), await themeColour(id, paths)),
+  storeLinks: (id, paths) => refreshStoreLinks(id, paths),
+  converter: async (id, paths) => {
+    const sale = await saleInput(id, paths);
+    return conversionFingerprint(loadLibrary(paths.root), await themeColour(id, paths), sale.payments, sale.storeOffers);
+  },
   offers: (id, paths, projectPath, funnelId) => offersInput(id, paths, projectPath, funnelId),
   setProducts: async (session, input, log) => applyStepProducts(funnelishApi(await captureToken(session)), input, log),
   savePages: async (session, { productId, projectPath, funnelId, paths, logDir, log }) => {
@@ -95,7 +102,7 @@ export const defaultFunnelSetupDeps: FunnelSetupDeps = {
     const productName = await brandName(productId, paths);
     const library = loadLibrary(paths.root);
     const brandColour = await themeColour(productId, paths);
-    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {}, productName, brandColour, library }, logDir, log);
+    return saveApprovedPages(session, api, { projectPath, funnelId, approved, assets: translation?.assets ?? {}, productName, brandColour, library, ...(await saleInput(productId, paths)) }, logDir, log);
   },
 };
 
@@ -151,6 +158,25 @@ async function themeColour(id: string, paths: JobPaths): Promise<string | undefi
   return typeof colour === "string" && /^#[0-9a-f]{3,8}$/i.test(colour) ? colour : undefined;
 }
 
+/** Where the customer pays and, with Shopify Payments, the bundles sold on the sales page itself. */
+async function saleInput(id: string, paths: JobPaths) {
+  const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
+  const inputs = record?.inputs, payments = paymentsOf(inputs);
+  if (!inputs?.bundles?.length || payments === "stripe") return { payments, locale: inputs?.locale as string | undefined };
+  const brand: any = await readFile(path.join(paths.root, "data/branding", id + ".json"), "utf8").then((t) => JSON.parse(t), () => ({}));
+  const images: Record<number, string> = {};
+  for (const b of brand.bundles ?? []) if (b?.quantity && b?.path) images[b.quantity] = b.path;
+  const storeOffers: StoreOffers = { bundles: inputs.bundles, locale: inputs.locale, currency: inputs.currency, brand: brand.brandName ?? "", unit: inputs.bundleUnit, images,
+    links: record?.projectPath ? await readStoreLinks(record.projectPath, inputs) : undefined };
+  return { payments, storeOffers, locale: inputs.locale as string };
+}
+
+/** What the local Sales Page needs to show the bundles as the Shopify variant will have them. */
+export async function storePreviewInput(id: string, paths: JobPaths) {
+  const { payments, storeOffers } = await saleInput(id, paths), library = loadLibrary(paths.root).bundles;
+  return storeOffers && library ? { payments, offers: storeOffers, library, brandColour: (await themeColour(id, paths)) ?? "" } : null;
+}
+
 /** Bundles and upsell of the parameters sheet, with the bundle photos created in Brand & Media. */
 async function offersInput(id: string, paths: JobPaths, projectPath: string, funnelId: number): Promise<ApplyInput | null> {
   const record = await readInputs(paths.inputsDir, id, paths.projectsDir);
@@ -196,6 +222,7 @@ export async function startFunnelSetup(id: string, paths = jobPaths, deps = defa
   let resolved: Awaited<ReturnType<FunnelSetupDeps["target"]>>;
   try {
     resolved = await deps.target(id, paths);
+    await deps.storeLinks?.(id, paths);
   } catch (error) {
     // Shown in the monitor with a Retomar button (an automatic start must not fail silently).
     const failed: FunnelSetupState = {
